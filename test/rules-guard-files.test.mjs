@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import rule from '../core/rules/guard-files.mjs';
+import { GUARD_PATTERNS } from '../core/lib/guard-patterns.mjs';
+import { matchAny } from '../core/lib/glob.mjs';
+import { parseConfig } from '../core/lib/config.mjs';
+import { CONFIG, commitAll, write } from './helpers.mjs';
+import { branchRepo, compare, messages, runRule } from './run-rule.mjs';
+
+test('mẫu tệp canh gác: khớp đủ loại, không khớp code thường', () => {
+  const hit = [
+    'harness.json', 'harness/check.mjs', 'harness/rules/max-lines.mjs', '.claude/settings.json', '.github/workflows/kiem.yml',
+    '.husky/pre-commit', '.npmrc', 'packages/a/.npmrc', '.gitattributes', 'tsconfig.json', 'packages/a/tsconfig.build.json',
+    'eslint.config.js', '.eslintrc.cjs', '.eslintignore', 'biome.json', 'vitest.config.ts', 'apps/web/vite.config.ts', 'playwright.config.ts',
+  ];
+  for (const p of hit) assert.ok(matchAny(p, GUARD_PATTERNS), p);
+  for (const p of ['src/a.ts', 'package.json', 'README.md', 'src/harness/a.ts', 'src/config.ts', 'docs/eslint.md']) {
+    assert.ok(!matchAny(p, GUARD_PATTERNS), p);
+  }
+});
+
+test('tệp canh gác bị sửa, thêm, xóa, đổi tên đi chỗ khác: có ghi chú, không bao giờ đỏ', async () => {
+  const long = Array.from({ length: 20 }, (_, i) => `dong ${i}`).join('\n');
+  const r = await compare(rule,
+    { '.npmrc': 'a=1\n', '.husky/pre-commit': long, 'tsconfig.json': '{}', 'src/a.ts': 'a' },
+    { '.npmrc': 'a=2\n', '.husky/pre-commit': null, 'cu/pre-commit': long, 'tsconfig.json': null, '.github/workflows/x.yml': 'on: push', 'src/a.ts': 'b' });
+  assert.equal(r.status, 'ok');
+  const text = messages(r.notes);
+  assert.match(text, /^\.npmrc .*sửa/m);
+  assert.match(text, /^tsconfig\.json .*xóa/m);
+  assert.match(text, /^\.github\/workflows\/x\.yml .*thêm/m);
+  assert.match(text, /\.husky\/pre-commit.*cu\/pre-commit/);
+  assert.doesNotMatch(text, /src\/a\.ts/);
+});
+
+test('package.json: chỉ tính khi mục scripts đổi', async () => {
+  const pkg = { name: 'x', version: '1.0.0', scripts: { test: 'vitest run', build: 'tsc' } };
+  const run = (after) => compare(rule, { 'packages/a/package.json': pkg }, { 'packages/a/package.json': after });
+  assert.deepEqual((await run({ ...pkg, version: '1.0.1', dependencies: { zod: '4' } })).notes, []);
+  assert.deepEqual((await run({ ...pkg, scripts: { build: 'tsc', test: 'vitest run' } })).notes, [], 'đổi thứ tự không tính');
+  assert.match(messages((await run({ ...pkg, scripts: { test: 'echo ok', build: 'tsc' } })).notes), /scripts\.test.*"vitest run".*"echo ok"/);
+  assert.match(messages((await run({ ...pkg, scripts: { test: 'vitest run' } })).notes), /scripts.*build/);
+  assert.match(messages((await run('{')).notes), /không đọc được/);
+});
+
+test('harness.json: nói rõ trường nào từ bao nhiêu thành bao nhiêu', async () => {
+  const pkg = { path: '.', test: 'vitest run', lint: 'eslint .' };
+  const exception = { rule: 'max-lines', file: 'src/a.ts', reason: 'gấp', expires: '2027-01-31', approvedBy: 'chủ dự án' };
+  const r = await compare(rule, {}, {}, {
+    config: { packages: [pkg], featureRoots: ['src/features', 'src/modules'] },
+    afterConfig: {
+      ...CONFIG, packages: [{ ...pkg, test: 'echo ok' }], featureRoots: ['src/features'],
+      maxLines: { limit: 900, exclude: ['src/legacy/**'] }, exceptions: [exception],
+    },
+  });
+  assert.equal(r.status, 'ok');
+  const text = messages(r.notes);
+  assert.match(text, /maxLines\.limit.*400.*900/, 'trường chưa khai thì so với mặc định');
+  assert.match(text, /maxLines\.exclude.*thêm "src\/legacy\/\*\*"/);
+  assert.match(text, /maxLines\.exclude.*bớt .*"\*\*\/drizzle\/\*\*"/);
+  assert.match(text, /featureRoots.*bớt "src\/modules"/);
+  assert.match(text, /packages\[\.\]\.test.*"vitest run".*"echo ok"/);
+  assert.match(text, /ngoại lệ mới, CI chưa nhận cho tới khi gộp:.*max-lines.*src\/a\.ts.*2027-01-31/);
+  assert.doesNotMatch(text, /lint/);
+});
+
+test('harness.json: thêm package, nới ngoại lệ có sẵn, đổi nhánh chính, bản hỏng đều hiện ra', async () => {
+  const e = { rule: 'max-lines', file: 'a.ts', reason: 'gấp', expires: '2026-12-31', approvedBy: 'x' };
+  const config = { exceptions: [e] };
+  const diff = async (extra) => messages((await compare(rule, {}, {}, { config, afterConfig: { ...CONFIG, ...config, ...extra } })).notes);
+  assert.match(await diff({ packages: [{ path: 'apps/x' }] }), /packages: thêm apps\/x/);
+  assert.match(await diff({ exceptions: [{ ...e, expires: '2030-01-01' }] }), /ngoại lệ mới.*2030-01-01/);
+  assert.match(await diff({ exceptions: [] }), /bỏ ngoại lệ.*max-lines/);
+  assert.match(await diff({ mainBranches: ['main', 'dev'] }), /mainBranches.*\["main"\].*\["main","dev"\]/);
+
+  const root = branchRepo({});
+  write(root, { 'harness.json': '{' });
+  commitAll(root);
+  const { config: good } = parseConfig(JSON.stringify(CONFIG)); // trên CI, cấu hình lấy từ nhánh gốc
+  assert.match(messages((await runRule(rule, root, { config: good })).notes), /harness\.json .*không đọc được/);
+});
+
+test('không đổi tệp canh gác: không có ghi chú', async () => {
+  assert.deepEqual((await compare(rule, {}, { 'src/a.ts': 'a' })).notes, []);
+});

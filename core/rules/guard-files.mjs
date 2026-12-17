@@ -1,0 +1,98 @@
+// Tệp canh gác bị đổi: luôn báo cho người xem, không bao giờ tự đỏ.
+import { CONFIG_FILE, DEFAULTS, DEFAULT_MAX_LINES } from '../lib/config.mjs';
+import { matchAny } from '../lib/glob.mjs';
+import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const show = (v) => (v === undefined ? 'không có' : JSON.stringify(v));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function parseObject(text) {
+  try {
+    const v = JSON.parse(text ?? '');
+    return isObj(v) ? v : null;
+  } catch { return null; }
+}
+
+/** harness.json đã điền mặc định, để 400 ngầm định đổi thành 900 cũng hiện ra. Không đọc được thì null. */
+function effective(text) {
+  const raw = parseObject(text);
+  if (!raw) return null;
+  return { ...DEFAULTS, ...raw, maxLines: { ...DEFAULT_MAX_LINES, ...(isObj(raw.maxLines) ? raw.maxLines : {}) } };
+}
+
+const exceptionText = (e) => `luật ${e?.rule}, tệp ${e?.file}, tới ${e?.expires}, lý do: ${e?.reason}, người duyệt: ${e?.approvedBy}${e?.maxDrop ? `, bớt tối đa ${e.maxDrop} test` : ''}`;
+
+// Danh sách có phần tử là đối tượng: ghép cặp theo trường này thay vì theo thứ tự.
+const LIST_KEY = { packages: 'path', migrations: 'files' };
+
+/** Liệt kê từng chỗ khác nhau bằng lời. */
+function describe(at, a, b) {
+  if (same(a, b)) return [];
+  if (isObj(a) && isObj(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => describe(at ? `${at}.${k}` : k, a[k], b[k]));
+  }
+  // Thứ tự của mainBranches có nghĩa (nhánh đầu dùng để tính mốc) nên in nguyên cả hai.
+  if (!Array.isArray(a) || !Array.isArray(b) || at === 'mainBranches') return [`${at}: từ ${show(a)} thành ${show(b)}`];
+  const added = b.filter((x) => !a.some((y) => same(x, y)));
+  const removed = a.filter((x) => !b.some((y) => same(x, y)));
+  if (at === 'exceptions') {
+    return [
+      ...added.map((e) => `ngoại lệ mới, CI chưa nhận cho tới khi gộp: ${exceptionText(e)}`),
+      ...removed.map((e) => `bỏ ngoại lệ: ${exceptionText(e)}`),
+    ];
+  }
+  const key = LIST_KEY[at];
+  if (key) {
+    const name = (x) => x?.[key];
+    return [
+      ...added.flatMap((x) => {
+        const old = removed.find((y) => name(y) === name(x));
+        return old ? describe(`${at}[${name(x)}]`, old, x) : [`${at}: thêm ${name(x)}`];
+      }),
+      ...removed.filter((y) => !added.some((x) => name(x) === name(y))).map((y) => `${at}: bớt ${name(y)}`),
+    ];
+  }
+  const parts = [added.length && `thêm ${added.map(show).join(', ')}`, removed.length && `bớt ${removed.map(show).join(', ')}`].filter(Boolean);
+  return [`${at}: ${parts.join('; ') || 'đổi thứ tự'}`];
+}
+
+function configNotes(oldText, newText) {
+  const before = effective(oldText);
+  const after = effective(newText);
+  if (!before || !after) return ['bị đổi nhưng một trong hai bản không đọc được, phải xem trực tiếp'];
+  const details = describe('', before, after);
+  return details.length ? details : ['chỉ đổi cách trình bày'];
+}
+
+function scriptNotes(oldText, newText) {
+  const read = (text) => (text === null ? {} : parseObject(text));
+  const before = read(oldText);
+  const after = read(newText);
+  if (!before || !after) return ['bị đổi nhưng không đọc được JSON, phải xem mục scripts'];
+  return describe('scripts', before.scripts ?? {}, after.scripts ?? {});
+}
+
+const ACTION = { A: 'được thêm', M: 'bị sửa', D: 'bị xóa' };
+
+export default {
+  id: 'guard-files',
+  title: 'Tệp canh gác',
+  modes: ['fast', 'full'],
+  async run(ctx) {
+    if (!ctx.base.sha) return { status: 'ok' };
+    const notes = [];
+    for (const c of ctx.changes) {
+      const oldPath = c.oldPath ?? c.path;
+      const add = (file, list) => notes.push(...list.map((message) => ({ file, message })));
+      if ([c.path, oldPath].some((p) => p === 'package.json' || p.endsWith('/package.json'))) {
+        add(c.path, scriptNotes(c.status === 'A' ? null : ctx.readBase(oldPath), c.status === 'D' ? null : ctx.read(c.path)));
+      } else if (c.path === CONFIG_FILE && c.status === 'M') {
+        add(c.path, configNotes(ctx.readBase(c.path), ctx.read(c.path)));
+      } else if (matchAny(c.path, GUARD_PATTERNS) || matchAny(oldPath, GUARD_PATTERNS)) {
+        add(oldPath, [c.status === 'R' ? `bị đổi tên thành ${c.path}` : ACTION[c.status] ?? 'bị đổi']);
+      }
+    }
+    return { status: 'ok', notes };
+  },
+};

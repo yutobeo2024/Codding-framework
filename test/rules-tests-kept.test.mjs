@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import rule from '../core/rules/tests-kept.mjs';
+import { readTests } from '../core/lib/test-scan.mjs';
+import { compare, messages } from './run-rule.mjs';
+
+const one = (name, body = 'expect(f(1)).toBe(1);') => `it('${name}', () => {\n  ${body}\n});\n`;
+const run = (before, after) => compare(rule, { 'a.test.ts': before }, typeof after === 'string' ? { 'a.test.ts': after } : after);
+
+test('đếm test tĩnh: đủ dạng gọi, không đếm chuỗi, chú thích, regex.test, describe', () => {
+  const count = (s) => readTests(s).tests.length;
+  assert.equal(count("it('a', f); test('b', f); it.concurrent('c', f); test.only('d', f); it.todo('e'); xit('f', g);"), 6);
+  assert.equal(count("it.each([[1], [2]])('a %i', f); test.each<{ a: number }>([{ a: 1 }])('b', f); it.each`\n a | b\n ${1} | ${2}\n`('c', f);"), 3);
+  assert.equal(count("test.skipIf(win)('a', f); test.runIf(win).each(rows)('b', f);"), 2);
+  assert.equal(count("// it('a', f)\n/* it('b', f) */\nconst s = \"it('c', f)\"; const t = `it('d', f)`;"), 0);
+  assert.equal(count("/x/.test(y); re.test(y); describe('a', f); test.beforeEach(f); test.describe('b', f); visit('c'); function test(a) {}"), 0);
+  assert.equal(count("describe('nhóm', () => {\n  it('a', () => {});\n  describe.each(x)('y', () => { it('b', () => {}); });\n});"), 2);
+});
+
+test('bớt test: đỏ, file là ".", amount là số bị bớt, nói rõ tệp nào', async () => {
+  const r = await run(one('a') + one('b') + one('c'), one('a'));
+  assert.equal(r.findings.length, 1);
+  assert.equal(r.findings[0].file, '.');
+  assert.equal(r.findings[0].amount, 2);
+  assert.match(r.findings[0].message, /a\.test\.ts/);
+});
+
+test('xóa cả tệp test, chú thích bỏ test, dời test ra ngoài mẫu: đỏ', async () => {
+  assert.equal((await run(one('a'), { 'a.test.ts': null })).findings[0].amount, 1);
+  assert.equal((await run(one('a') + one('b'), `${one('a')}/*\n${one('b')}*/\n`)).findings[0].amount, 1);
+  assert.equal((await run(one('a'), { 'a.test.ts': null, 'a.bo.ts': one('a') })).findings[0].amount, 1);
+});
+
+test('bớt ở tệp này, thêm ở tệp khác, tổng không giảm: không đỏ', async () => {
+  const r = await run(one('a') + one('b'), { 'a.test.ts': one('a'), 'b.spec.tsx': one('c') });
+  assert.equal(r.status, 'ok');
+});
+
+test('tách tệp test làm hai, chuyển package, đổi tên test: không đỏ', async () => {
+  const split = await run(one('a') + one('b'), { 'a.test.ts': one('a'), 'packages/x/b.test.ts': one('b') });
+  assert.equal(split.status, 'ok');
+  assert.deepEqual(split.notes, [], 'test chỉ dời chỗ thì không cần ghi chú');
+  const renamed = await run(one('a') + one('b'), one('a') + one('b mới'));
+  assert.equal(renamed.status, 'ok');
+  assert.match(messages(renamed.notes), /"b"/);
+});
+
+test('tách tệp có sẵn một test đang skip: không đỏ', async () => {
+  const skipped = "it.skip('cũ', () => {});\n";
+  assert.equal((await run(one('a') + skipped, { 'a.test.ts': one('a'), 'b.test.ts': skipped })).status, 'ok');
+});
+
+test('thêm kiểu bỏ qua test: đỏ tại đúng tệp, dòng', async () => {
+  const cases = [
+    "it.skip('a', f);", "it.only('a', f);", "it.todo('a');", "describe.skip('a', f);", "describe.only('a', f);", "test.skipIf(x)('a', f);",
+    "test.runIf(x)('a', f);", "it.concurrent.only('a', f);", "xit('a', f);", "fdescribe('a', f);",
+    "it('a', { skip: true }, f);", "test('a', { timeout: 5, only: true }, f);", "test('a', { todo: '' }, f);", "test('a', (t) => { t.skip(); });",
+  ];
+  const r = await run(one('x'), `${one('x')}${cases.join('\n')}\n`);
+  assert.deepEqual(r.findings.map((f) => f.line), cases.map((_, i) => i + 4), messages(r.findings));
+  assert.ok(r.findings.every((f) => f.file === 'a.test.ts' && f.fix));
+});
+
+test('không báo nhầm: skip trong truy vấn, tên test có chữ only, chuỗi, tắt rõ ràng', async () => {
+  const r = await run(one('x'), `${one('x')}${one('chỉ it.only( trong tên', 'expect(db.find({ skip: 10, take: 5 })).toEqual([]);')}
+it('a', { skip: false }, () => { list({ only: 1 }); });
+const s = "it.skip('b')"; // it.only('c')
+iterator.skip(3); query.only('x');
+`);
+  assert.equal(r.status, 'ok', messages(r.findings));
+});
+
+test('skip có sẵn không đỏ; đổi test thường thành skip thì đỏ dù tổng không giảm', async () => {
+  assert.equal((await run("it.skip('a', f);\n", `${one('b')}it.skip('a', f);\n`)).status, 'ok');
+  assert.equal((await run(one('a'), one('a').replace('it(', 'it.skip('))).status, 'fail');
+});
+
+test('--passWithNoTests trong package.json, harness.json, cấu hình vitest, CI: đỏ', async () => {
+  const r = await compare(rule, { 'package.json': { scripts: { test: 'vitest run' } } }, {
+    'package.json': { scripts: { test: 'vitest run --passWithNoTests' } },
+    'vitest.config.ts': 'export default {\n  test: { passWithNoTests: true },\n};\n',
+    '.github/workflows/ci.yml': 'run: vitest --passWithNoTests\n',
+  });
+  assert.deepEqual(r.findings.map((f) => `${f.file}:${f.line}`).sort(), ['.github/workflows/ci.yml:1', 'package.json:3', 'vitest.config.ts:2']);
+  const ok = await compare(rule, {}, {
+    'vitest.config.ts': '// passWithNoTests: true\nexport default { test: { passWithNoTests: false } };\n', 'README.md': '--passWithNoTests',
+  });
+  assert.equal(ok.status, 'ok');
+});
+
+test('bớt phép so, đổi giá trị mong đợi: ghi chú', async () => {
+  const before = one('a', 'expect(f(1)).toBe(1);\n  expect(f(2)).toEqual({ a: 2 });');
+  const fewer = await run(before, one('a', 'expect(f(1)).toBe(1);'));
+  assert.equal(fewer.status, 'ok');
+  assert.match(messages(fewer.notes), /a\.test\.ts:1 .*"a".*bớt 1 phép so/);
+  const changed = await run(before, before.replace('a: 2', 'a: 3'));
+  assert.match(messages(changed.notes), /"a".*\{ a: 2 \}.*\{ a: 3 \}/);
+  const nodeAssert = await run(one('a', 'assert.equal(f(1), 1);'), one('a', 'assert.equal(f(1), 2);'));
+  assert.match(messages(nodeAssert.notes), /f\(1\), 1\).*f\(1\), 2\)/);
+});
+
+test('thêm phép so, thêm test, sửa thụt dòng: không ghi chú', async () => {
+  const r = await run(one('a'), `${one('a', 'expect(f(1))\n    .toBe(1);\n  expect(f(3)).toBe(3);')}${one('b')}`);
+  assert.deepEqual(r.notes, []);
+});
+
+test('bảng .each bị đổi, kể cả bảng để trong biến: ghi chú', async () => {
+  const inline = (rows) => `it.each([${rows}])('cộng %i', (a) => { expect(a).toBe(a); });\n`;
+  assert.match(messages((await run(inline('1, 2, 3'), inline('1'))).notes), /cộng %i.*\.each/);
+  const variable = (rows) => `const rows = [${rows}];\ndescribe.each(rows)('nhóm', () => {\n${one('a')}});\n`;
+  assert.match(messages((await run(variable('1, 2, 3'), variable('1'))).notes), /nhóm.*\.each/);
+  const tagged = (row) => `it.each\`\n a\n ${row}\n\`('bảng', f);\n`;
+  assert.match(messages((await run(tagged('${1}'), tagged('${2}'))).notes), /bảng.*\.each/);
+});
+
+test('tệp snapshot bị sửa: ghi chú', async () => {
+  const r = await compare(rule, { '__snapshots__/a.test.ts.snap': 'a\n' }, { '__snapshots__/a.test.ts.snap': 'b\n' });
+  assert.match(messages(r.notes), /snapshot/);
+});
+
+test('TODO và hàm rỗng mới thêm trong tệp nguồn: ghi chú; có sẵn thì thôi', async () => {
+  const before = { 'src/a.ts': '// TODO: cũ\nexport const a = 1;\n' };
+  const r = await compare(rule, before, {
+    'src/a.ts': `// TODO: cũ
+export const a = 1;
+// TODO: làm nốt
+export function save(x: string): void {}
+export const send = async () => {};
+class K { constructor(private a: string) {} run() { } }
+try { a; } catch (e) {} if (a) {}
+export const empty = {}; const s = 'TODO'; const noop = () => { /* cố ý */ };
+`,
+    'src/a.test.ts': 'it("x", () => {}); // TODO\n',
+  });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.notes.map((n) => n.line), [3, 4, 5, 6], messages(r.notes));
+});
+
+test('tệp test không phải JS/TS: nói rõ là chưa đếm, không lặng lẽ', async () => {
+  const r = await compare(rule, { 'tests/test_a.py': 'def test_a(): pass\n' }, {}, { config: { protectedTests: ['tests/*.py'] } });
+  assert.match(r.reason, /chưa đếm/);
+});
+
+test('không có thay đổi nào về test: xanh, không ghi chú', async () => {
+  const r = await compare(rule, { 'a.test.ts': one('a') }, { 'src/b.ts': 'export const b = 1;\n' });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.notes, []);
+});
