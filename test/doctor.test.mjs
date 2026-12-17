@@ -3,31 +3,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { runDoctor } from '../core/doctor.mjs';
-import { EXPECTED_RULES } from '../core/rules/expected.mjs';
-import { copyDir } from '../core/lib/copy-dir.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { gitHookOperations } from '../init/git-hook.mjs';
+import { installHarness, readKit } from './guard-helpers.mjs';
 import { gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
-const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const readTemplate = () => JSON.parse(fs.readFileSync(path.join(REPO, 'templates/settings.json'), 'utf8'));
+const readTemplate = () => JSON.parse(readKit('templates/settings.json'));
 const HOME = tmpDir('home'); // không đọc cấu hình thật của máy
 
-// Luật giả, để test này không phụ thuộc luật thật: chỉ max-lines làm việc.
-const ruleStub = (id) => `export default { id: '${id}', title: '${id}', modes: ['fast', 'full'], async run(ctx) {
-  const bad = '${id}' !== 'max-lines' ? [] : ctx.changes.filter((c) => c.path.endsWith('.ts') && ctx.read(c.path).split('\\n').length > 401);
-  return bad.length ? { status: 'fail', findings: bad.map((c) => ({ file: c.path, message: 'quá dài' })) } : { status: 'ok' };
-} };
-`;
-
-/** Repo cài như init sẽ cài. edit sửa settings trước khi ghi. */
+/** Repo cài như init sẽ cài. */
 function installed({ settings = readTemplate(), gitHook = true } = {}) {
   const root = makeRepo();
-  copyDir(path.join(REPO, 'core'), path.join(root, 'harness'));
-  for (const id of EXPECTED_RULES) write(root, { [`harness/rules/${id}.mjs`]: ruleStub(id) });
+  installHarness(root);
   write(root, { '.claude/settings.json': settings });
   for (const op of gitHook ? gitHookOperations(root) : []) {
     fs.mkdirSync(path.dirname(op.path), { recursive: true });
@@ -112,6 +101,6 @@ test('chế độ quyền: in đúng nơi khai; thiếu settings hoặc harness.
 });
 
 test('mẫu settings khớp danh sách luật mà --doctor đòi', () => {
-  const { deny, ask } = JSON.parse(fs.readFileSync(path.join(REPO, 'core/hooks/permissions.json'), 'utf8'));
+  const { deny, ask } = JSON.parse(readKit('core/hooks/permissions.json'));
   assert.deepEqual(readTemplate().permissions, { deny, ask });
 });
