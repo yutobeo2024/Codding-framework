@@ -1,0 +1,5 @@
+# Không lấy bản vừa phát hành dưới 7 ngày (đơn vị: phút)
+minimumReleaseAge: 10080
+
+onlyBuiltDependencies:
+  - esbuild

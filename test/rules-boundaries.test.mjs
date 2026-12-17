@@ -1,0 +1,130 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import boundaries, { collectViolations } from '../core/rules/boundaries.mjs';
+import browserSafe from '../core/rules/browser-safe.mjs';
+import { KNOWN_FILE } from '../core/lib/known-violations.mjs';
+import { commitAll, write } from './helpers.mjs';
+import { configOf, featureRepo, runRule, skip } from './feature-repo.mjs';
+
+const INSIDE = 'src/features/orders/data/orders.ts';
+const bad = { 'src/features/stock/api/routes.ts': `import { listOrders } from '../../orders/data/orders.ts';\nexport const stockRoutes = { listOrders };\n` };
+const violation = { rule: 'boundaries', from: 'src/features/stock/api/routes.ts', to: INSIDE };
+const failed = (r) => r.findings.map((f) => `${f.file}:${f.line ?? ''}`);
+
+test('gọi nhau qua cửa máy chủ và cửa giao diện: xanh', { skip }, async () => {
+  const root = featureRepo({
+    'src/features/stock/api/routes.ts': "import { orderRoutes } from '../../orders/index.ts';\nexport const stockRoutes = { orderRoutes };\n",
+    'src/features/stock/ui/StockPage.tsx': "import { OrderButton } from '../../orders/ui/index.ts';\nexport const StockPage = () => <OrderButton />;\n",
+  });
+  const r = await runRule(boundaries, root);
+  assert.deepEqual([r.status, r.findings, r.notes], ['ok', [], []]);
+});
+
+test('import thẳng vào ruột tính năng khác: đỏ, có dòng và cách sửa', { skip }, async () => {
+  const r = await runRule(boundaries, featureRepo(bad));
+  assert.equal(r.status, 'fail');
+  assert.deepEqual(failed(r), ['src/features/stock/api/routes.ts:1']);
+  assert.match(r.findings[0].message, /bên trong tính năng src\/features\/orders/);
+  assert.match(r.findings[0].fix, /orders\/index\.ts.*orders\/ui\/index\.ts/);
+});
+
+test('code cũ ngoài tính năng, import type, bí danh, import động, xuất lại: đều bị bắt', { skip }, async () => {
+  const r = await runRule(boundaries, featureRepo({
+    'src/old-a.ts': `export const a = 1;\nimport type { Order } from './features/orders/data/orders.ts';\nexport type X = Order;\n`,
+    'src/old-b.ts': "import { listOrders } from '@/features/orders/data/orders';\nexport const b = listOrders;\n",
+    'src/old-c.ts': "export const c = () => import('./features/orders/data/orders.ts');\n",
+    'src/old-d.ts': "export * from './features/orders/ui/OrderButton.js';\n",
+    'src/old-e.cjs': "module.exports = require('./features/orders/api/routes.ts');\n",
+  }));
+  assert.deepEqual(failed(r).sort(), ['src/old-a.ts:2', 'src/old-b.ts:1', 'src/old-c.ts:1', 'src/old-d.ts:1', 'src/old-e.cjs:1']);
+});
+
+test('tên tệp có dấu ngoặc vuông vẫn được quét', { skip }, async () => {
+  const r = await runRule(boundaries, featureRepo({ 'src/features/stock/ui/[id].tsx': `import { listOrders } from '../../orders/data/orders.ts';\nexport const P = () => <p>{listOrders.length}</p>;\n` }));
+  assert.deepEqual(failed(r), ['src/features/stock/ui/[id].tsx:1']);
+});
+
+test('import trông như trỏ vào repo mà không lần ra được: ghi chú cho người xem', { skip }, async () => {
+  const r = await runRule(boundaries, featureRepo({ 'src/old.ts': "import x from '~/features/orders/data/orders.ts';\nimport y from 'goi-npm-chua-cai';\nexport { x, y };\n" }));
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.notes.map((n) => [n.file, n.line]), [['src/old.ts', 1]]);
+});
+
+test('nhiều package, mỗi package một tsconfig có bí danh riêng', { skip }, async () => {
+  const commands = { types: 'x', lint: 'x', test: 'x', testFast: 'x', build: 'x' };
+  const tsconfig = { compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', paths: { '#f/*': ['./features/*'] } } };
+  const r = await runRule(boundaries, featureRepo({
+    'apps/web/tsconfig.app.json': tsconfig,
+    'apps/web/features/a/data/a.ts': 'export const a = 1;\n',
+    'apps/web/features/b/index.ts': "import { a } from '#f/a/data/a';\nexport const b = a;\n",
+  }, { config: { featureRoots: ['./apps/web/features/', 'src/features'], packages: [{ path: 'apps/web', tsconfig: 'tsconfig.app.json', ...commands }] } }));
+  assert.deepEqual(failed(r), ['apps/web/features/b/index.ts:1']);
+});
+
+test('featureRoots trống: chưa áp dụng; thiếu công cụ hoặc TypeScript 7: chưa kiểm, không xanh giả', { skip }, async () => {
+  for (const rule of [boundaries, browserSafe]) {
+    const empty = await runRule(rule, featureRepo(bad, { config: { featureRoots: [] } }));
+    assert.equal(empty.status, 'not-applicable');
+    assert.match(empty.reason, /ranh giới tính năng/);
+    const noTool = await runRule(rule, featureRepo(bad, { modules: 'none' }));
+    assert.deepEqual([noTool.status, /dependency-cruiser/.test(noTool.reason)], ['unchecked', true]);
+    const ts7 = await runRule(rule, featureRepo(bad, { modules: { typescript: '7.0.2' } }));
+    assert.deepEqual([ts7.status, /TypeScript 6/.test(ts7.reason)], ['unchecked', true]);
+  }
+  await assert.rejects(collectViolations(await repoArgs(featureRepo(bad, { modules: 'none' }))), /chưa đo được/);
+});
+
+test('số tệp quét được lệch số tệp nguồn, hoặc featureRoots trỏ sai chỗ: đỏ', { skip }, async () => {
+  const unreadable = await runRule(boundaries, featureRepo({ 'src/features/stock/ui/Old.vue': '<template><p/></template>\n' }));
+  assert.equal(unreadable.status, 'fail');
+  assert.deepEqual(failed(unreadable), ['src/features/stock/ui/Old.vue:']);
+  const typo = await runRule(boundaries, featureRepo({}, { config: { featureRoots: ['src/feature'] } }));
+  assert.match(typo.findings[0].message, /không có tệp nguồn nào/);
+});
+
+test('bản chưa git add không làm kẹt pre-commit', { skip }, async () => {
+  const root = featureRepo();
+  write(root, { 'src/nhap.ts': `import './features/orders/data/orders.ts';\n` });
+  assert.equal((await runRule(boundaries, root, 'fast')).status, 'ok');
+  assert.equal((await runRule(boundaries, root, 'full')).status, 'fail');
+});
+
+const repoArgs = async (root) => ({ root, config: configOf(root) });
+
+test('vi phạm cũ: nằm trong danh sách ở mốc thì là ghi chú, vi phạm mới vẫn đỏ', { skip }, async () => {
+  const root = featureRepo({ ...bad, [KNOWN_FILE]: [violation] });
+  assert.deepEqual(await collectViolations(await repoArgs(root)), [violation], 'init sinh đúng danh sách này');
+  write(root, { 'src/moi.ts': `import { listOrders } from './features/orders/data/orders.ts';\nexport const m = listOrders;\n` });
+  const r = await runRule(boundaries, root);
+  assert.deepEqual(failed(r), ['src/moi.ts:1']);
+  assert.deepEqual(r.notes.map((n) => n.file), [violation.from]);
+});
+
+test('thêm mục vào danh sách vi phạm cũ: đỏ; bớt mục: xanh; mục thừa: nhắc xóa', { skip }, async () => {
+  const root = featureRepo({ [KNOWN_FILE]: [] });
+  commitAll(root, 'đã có mốc');
+  write(root, { ...bad, [KNOWN_FILE]: [violation] });
+  const added = await runRule(boundaries, root);
+  assert.deepEqual(failed(added), [`${KNOWN_FILE}:`, `${violation.from}:1`]);
+
+  const listed = featureRepo({ ...bad, [KNOWN_FILE]: [violation] });
+  write(listed, { [violation.from]: 'export const stockRoutes = {};\n' });
+  const stale = await runRule(boundaries, listed);
+  assert.equal(stale.status, 'ok');
+  assert.match(stale.notes[0].message, /xóa mục này/);
+  write(listed, { [KNOWN_FILE]: [] });
+  assert.deepEqual((await runRule(boundaries, listed)).notes, []);
+});
+
+test('lần đầu bật luật thì danh sách hiện trạng được nhận; danh sách sai định dạng thì báo lỗi', { skip }, async () => {
+  const root = featureRepo(bad, { config: { featureRoots: [] } });
+  commitAll(root, 'chưa bật');
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'harness.json'), 'utf8'));
+  write(root, { 'harness.json': { ...config, featureRoots: ['src/features'] }, [KNOWN_FILE]: [violation] });
+  assert.equal((await runRule(boundaries, root)).status, 'ok');
+  write(root, { [KNOWN_FILE]: [{ ...violation, rule: 'boundary' }] });
+  await assert.rejects(runRule(boundaries, root), /known-violations\.json phải là danh sách/);
+});
