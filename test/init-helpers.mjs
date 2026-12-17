@@ -52,7 +52,7 @@ export function fakeKit({ violations = '[]', omit = [], realCore = false } = {})
     'core/rules/expected.mjs': fs.readFileSync(path.join(CORE, 'rules', 'expected.mjs'), 'utf8'),
     ...Object.fromEntries(EXPECTED_RULES.map((id) => [`core/rules/${id}.mjs`, `export default { id: '${id}', title: '${id}', modes: ['fast', 'full'], async run() { return { status: 'ok' }; } };\n`])),
     ...(realCore ? {} : { 'core/check.mjs': '// check giả\n', 'core/lib/run.mjs': '// run giả\n' }),
-    'core/rules/boundaries.mjs': `export async function collectViolations({ config }) { if (!config.featureRoots.length) throw new Error('không được gọi'); return ${violations}; }
+    'core/rules/boundaries.mjs': `export async function collectViolations({ config }) { if (![config.featureRoots, config.browserRoots, config.serverRoots].some((r) => r.length)) throw new Error('không được gọi'); return ${violations}; }
 export default { id: 'boundaries', title: 'boundaries', modes: ['fast', 'full'], async run() { return { status: 'ok' }; } };\n`,
     'templates/settings.json': KIT_SETTINGS,
     'templates/workflows/harness-check.yml': 'on:\n  push:\n    branches: [main]\n',
