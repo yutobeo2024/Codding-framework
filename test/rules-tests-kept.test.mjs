@@ -152,10 +152,34 @@ class K { constructor(private a: string) {} run() { } }
 try { a; } catch (e) {} if (a) {}
 export const empty = {}; const s = 'TODO'; const noop = () => { /* cố ý */ };
 `,
-    'src/a.test.ts': 'it("x", () => {}); // TODO\n',
   });
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.notes.map((n) => n.line), [3, 4, 5, 6], messages(r.notes));
+});
+
+test('TODO và test rỗng mới thêm trong tệp test: ghi chú, không đỏ; hàm giả rỗng thì thôi', async () => {
+  const old = `// TODO: cũ\nit('rỗng sẵn', () => {});\n${one('a')}`;
+  const r = await run(old, `${old}// TODO: viết nốt
+test('x', () => {});
+test('y', async function () { /* để sau */ }, 5000);
+test('z');
+it('có làm', () => { const spy = vi.fn(() => {}); run(spy, () => {}); expect(spy).toHaveBeenCalled(); });
+`);
+  assert.equal(r.status, 'ok', messages(r.findings));
+  assert.deepEqual(r.notes.map((n) => n.line).sort((a, b) => a - b), [6, 7, 8, 9], messages(r.notes));
+  assert.match(messages(r.notes), /test rỗng.*"x"/);
+  const fresh = await compare(rule, {}, { 'moi.test.ts': "// FIXME\ntest('x', () => {});\n" });
+  assert.equal(fresh.notes.length, 2, 'tệp test mới cũng vậy');
+});
+
+test("test['skip'], describe[\"only\"]: báo là bị bỏ qua, không phải bớt test", async () => {
+  const r = await run(one('a') + one('b'), `${one('a').replace('it(', "it['skip'](")}${one('b')}describe["only"]('c', f);\n`);
+  assert.deepEqual(r.findings.map((f) => [f.line, f.message.match(/"(\w+)"/)[1]]), [[1, 'skip'], [7, 'only']], messages(r.findings));
+});
+
+test('lời báo nói rõ mã luật khi chỉ cách xin ngoại lệ', async () => {
+  const r = await run(one('a'), one('a').replace('it(', 'it.skip('));
+  assert.match(r.findings[0].fix, /tests-kept/);
 });
 
 test('tệp test không phải JS/TS: nói rõ là chưa đếm, không lặng lẽ', async () => {
