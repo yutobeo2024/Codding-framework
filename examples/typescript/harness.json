@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "profile": "typescript",
+  "packages": [
+    {
+      "path": ".",
+      "tsconfig": "tsconfig.json",
+      "types": "pnpm types",
+      "lint": "pnpm lint",
+      "test": "pnpm test",
+      "testFast": "pnpm test",
+      "build": "pnpm build"
+    }
+  ],
+  "mainBranches": ["main"],
+  "migrations": [{ "files": "drizzle/*.sql", "journal": "drizzle/meta/_journal.json" }],
+  "featureRoots": ["src/features"],
+  "exampleFeature": "src/features/loans",
+  "maxLines": { "limit": 400 }
+}
