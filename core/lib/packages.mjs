@@ -1,0 +1,70 @@
+// Tìm package chứa một tệp, và chạy lệnh mà package khai trong harness.json.
+import fs from 'node:fs';
+import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import { matchAny } from './glob.mjs';
+import { runShell } from './run.mjs';
+
+const TIMEOUT_MS = 20 * 60 * 1000;
+const TAIL_LINES = 12;
+const LINE_WIDTH = 200;
+
+/** Đường dẫn package viết gọn: "./apps/web/" thành "apps/web", gốc repo là ".". */
+export const packageDir = (pkg) => path.posix.normalize(pkg.path.replaceAll('\\', '/')).replace(/(.)\/$/, '$1');
+
+/** Package chứa tệp: lấy đường dẫn dài nhất, nên package ở gốc chỉ nhận phần còn lại. Không có thì null. */
+export function packageOf(file, packages) {
+  const inside = packages.filter((p) => packageDir(p) === '.' || file.startsWith(`${packageDir(p)}/`));
+  return inside.sort((a, b) => packageDir(b).length - packageDir(a).length)[0] ?? null;
+}
+
+/** Vì sao không chạy được gì trong package này; null là dùng được. */
+export function packageProblem(root, pkg, profile) {
+  const dir = packageDir(pkg);
+  if (path.posix.isAbsolute(dir) || /^[a-z]:/i.test(dir) || dir === '..' || dir.startsWith('../')) return 'nằm ngoài repo';
+  const abs = path.join(root, dir);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return 'không có thư mục này';
+  // Thiếu package.json thì npm leo lên thư mục cha và chạy nhầm lệnh của package khác.
+  if (profile === 'typescript' && !fs.existsSync(path.join(abs, 'package.json'))) return 'thư mục này không có package.json';
+  return null;
+}
+
+export const packageFile = (pkg) => path.posix.join(packageDir(pkg), 'package.json');
+
+export const concurrentTestFiles = (ctx) => ctx.files().filter((f) => matchAny(f, ctx.config.concurrentTests));
+
+/** Che mật khẩu trong địa chỉ kết nối, và mọi dạng của DATABASE_URL_TEST. */
+export function maskSecrets(text, databaseUrl = process.env.DATABASE_URL_TEST) {
+  let out = text;
+  if (databaseUrl) {
+    out = out.replaceAll(databaseUrl, '***');
+    const password = /^[a-z][a-z0-9+.-]*:\/\/[^:/@\s]*:(.+)@/i.exec(databaseUrl)?.[1];
+    if (password) {
+      let decoded = password;
+      try { decoded = decodeURIComponent(password); } catch { /* mật khẩu có dấu % lẻ: giữ nguyên dạng thô */ }
+      for (const p of [password, decoded]) out = out.replaceAll(p, '***');
+    }
+  }
+  return out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1***@');
+}
+
+function tail(text) {
+  const lines = maskSecrets(stripVTControlCharacters(text)).split(/\r?\n/).filter((l) => l.trim());
+  return lines.slice(-TAIL_LINES).map((l) => `    ${l.length > LINE_WIDTH ? `${l.slice(0, LINE_WIDTH)}…` : l}`);
+}
+
+/**
+ * Chạy pkg[name]. Đạt thì trả null, lỗi thì trả một finding kèm phần cuối output.
+ * Bỏ các biến GIT_* do pre-commit đặt: để lại thì test nào tự gọi git sẽ ghi nhầm vào repo này.
+ */
+export function runPackageCommand(root, pkg, name) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX)$/i.test(k)));
+  const r = runShell(pkg[name], { cwd: path.join(root, packageDir(pkg)), env, timeoutMs: TIMEOUT_MS });
+  if (r.code === 0 && !r.error) return null;
+  const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
+  return {
+    file: packageFile(pkg),
+    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...tail(r.stdout), ...tail(r.stderr)].join('\n'),
+    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.`,
+  };
+}
