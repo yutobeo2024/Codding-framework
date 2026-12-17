@@ -7,6 +7,8 @@ export const DEFAULTS = {
   concurrentTests: ['*.pg.test.ts'],
   migrations: [],
   featureRoots: [],
+  browserRoots: [],
+  serverRoots: [],
   exampleFeature: null,
   exceptions: [],
 };
@@ -30,6 +32,8 @@ const TOP = {
   concurrentTests: [isStrList, 'danh sách mẫu đường dẫn'],
   migrations: [Array.isArray, 'danh sách { files, journal }'],
   featureRoots: [isStrList, 'danh sách thư mục'],
+  browserRoots: [isStrList, 'danh sách thư mục chỉ chạy trong trình duyệt, ví dụ "src/web"'],
+  serverRoots: [isStrList, 'danh sách thư mục chỉ chạy ở máy chủ, ví dụ "src/server"'],
   exampleFeature: [(v) => v === null || isStr(v), 'đường dẫn hoặc null'],
   maxLines: [isObj, '{ limit, exclude }'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
