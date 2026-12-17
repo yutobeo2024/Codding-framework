@@ -6,6 +6,7 @@ import { git } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
+import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putReleaseAge, subtractJson } from './merge.mjs';
 
@@ -157,6 +158,10 @@ export async function planInstall(root, kit) {
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);
+  const shared = sharedHooksDir(root);
+  if (shared) {
+    plan.manual.push(`git ở đây đang dùng thư mục hook chung cho nhiều repo (${shared}), init không sửa chỗ đó nên repo này CHƯA được kiểm trước khi commit. Muốn kiểm: chạy "git config core.hooksPath .git/hooks" trong repo này rồi chạy lại init; khi đó hook chung không còn chạy ở repo này`);
+  }
 
   lintAdvice(root, facts, plan.config, plan);
   const maxLines = { ...DEFAULT_MAX_LINES, ...plan.config.maxLines };

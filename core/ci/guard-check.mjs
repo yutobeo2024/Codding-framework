@@ -8,21 +8,25 @@ import { fileURLToPath } from 'node:url';
 
 import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
+import { guardedParts } from '../lib/package-guard.mjs';
 
 const PAGE = 100;
 
 /** Tên tệp do PR đặt: bỏ ký tự điều khiển để không chen được lệnh "::…" của GitHub Actions vào log. */
 const safe = (name) => String(name).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, '?').replaceAll('##[', '##(');
 
-function scriptsOf(text) {
-  return text === null ? {} : JSON.parse(text).scripts ?? {};
-}
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const changedKeys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 
-/** Tên các lệnh trong mục scripts khác nhau giữa hai bản package.json. null nghĩa là không có tệp. */
-export function changedScripts(before, after) {
-  const a = scriptsOf(before);
-  const b = scriptsOf(after);
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+/** Các mục canh gác khác nhau giữa hai bản package.json, ví dụ "mục scripts: test, lint". null nghĩa là không có tệp. */
+export function changedParts(before, after) {
+  const [a, b] = [guardedParts(before), guardedParts(after)];
+  return changedKeys(a, b).flatMap((k) => {
+    const [x, y] = [a[k] ?? {}, b[k] ?? {}];
+    if (!isObj(x) || !isObj(y)) return [`mục ${k}`];
+    const keys = changedKeys(x, y);
+    return keys.length ? [`mục ${k}: ${keys.join(', ')}`] : []; // chỉ đổi thứ tự thì không tính
+  });
 }
 
 /**
@@ -40,10 +44,10 @@ export async function guardFindings({ files, readBase, readHead, patterns = GUAR
       const isPackage = (n) => path.posix.basename(n) === 'package.json';
       const before = isPackage(old ?? filename) ? await readBase(old ?? filename) : null;
       const after = isPackage(filename) ? await readHead(filename) : null;
-      let scripts;
-      try { scripts = changedScripts(before, after); } catch { scripts = null; }
-      if (scripts === null) out.push(`${safe(filename)}: không đọc được mục scripts`);
-      else if (scripts.length) out.push(`${safe(filename)}, mục scripts: ${scripts.map(safe).join(', ')}`);
+      let parts;
+      try { parts = changedParts(before, after); } catch { parts = null; }
+      if (parts === null) out.push(`${safe(filename)}: không đọc được nội dung`);
+      else out.push(...parts.map((p) => `${safe(filename)}, ${safe(p)}`));
     }
   }
   return out;

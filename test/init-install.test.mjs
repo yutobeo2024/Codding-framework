@@ -6,7 +6,7 @@ import path from 'node:path';
 import { runInit } from '../init/init.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { runFile } from '../core/lib/run.mjs';
-import { commitAll, lines, write } from './helpers.mjs';
+import { commitAll, gitIn, lines, tmpDir, write } from './helpers.mjs';
 import { KIT_SETTINGS, fakeKit, packageJson, snapshot, target } from './init-helpers.mjs';
 
 const TS = { 'package.json': packageJson(), 'tsconfig.json': { compilerOptions: { strict: true } } };
@@ -68,6 +68,13 @@ test('CLAUDE.md có dấu mốc bị hỏng: dừng, không ghi gì', async () =
   assert.equal(exitCode, 1);
   assert.match(text, /CLAUDE\.md/);
   assert.deepEqual(snapshot(root), before);
+});
+
+test('hook chung của cả máy: nói rõ repo này chưa được kiểm trước khi commit', async () => {
+  const root = target(TS);
+  gitIn(root, 'config', 'core.hooksPath', tmpDir('hook-chung'));
+  const { text } = await runInit({ root, sourceDir: fakeKit() });
+  assert.match(text, /Việc bạn cần làm tay:[\s\S]*hook chung[\s\S]*CHƯA được kiểm trước khi commit/);
 });
 
 test('settings.json có sẵn: trộn thêm, không mất và không lặp mục của người dùng', async () => {

@@ -38,8 +38,18 @@ test('package.json: so riêng scripts, gồm thêm, bớt, sửa, package con v�
     ['apps/a/package.json, mục scripts: test, lint, build']);
   assert.deepEqual(await find(['package.json'], none, pkg({ postinstall: 'node x' })), ['package.json, mục scripts: postinstall']);
   assert.deepEqual(await find(['package.json'], none, pkg(undefined)), []);
-  assert.deepEqual(await find(['package.json'], pkg({}), async () => '{ hỏng'), ['package.json: không đọc được mục scripts']);
+  assert.deepEqual(await find(['package.json'], pkg({}), async () => '{ hỏng'), ['package.json: không đọc được nội dung']);
   assert.equal((await find([{ filename: 'p.json', previous_filename: 'package.json' }], pkg({ test: 'vitest' }))).length, 1);
+});
+
+test('package.json: tráo nguồn gói, ép phiên bản, cấu hình công cụ đều hiện ra; thư viện thường thì không', async () => {
+  const base = { devDependencies: { vitest: '^5.0.0' } };
+  const diff = (more) => find(['package.json'], pkg({}, base), pkg({}, { ...base, ...more }));
+  for (const spec of ['npm:goi-rong@1', 'file:./gia', 'nguoi/kho', 'git+https://example.invalid/x.git', 'https://example.invalid/x.tgz']) {
+    assert.deepEqual(await diff({ devDependencies: { vitest: spec } }), ['package.json, mục nguồn gói: vitest'], spec);
+  }
+  assert.deepEqual(await diff({ pnpm: { overrides: { vitest: '1' } }, eslintIgnore: ['src'] }), ['package.json, mục pnpm: overrides', 'package.json, mục eslintIgnore']);
+  assert.deepEqual(await diff({ devDependencies: { vitest: '^5.1.0' }, dependencies: { '@app/ui': 'workspace:*', react: 'catalog:', zod: '>=4 <5 || 6.x' } }), []);
 });
 
 test('tên tệp do PR đặt không chen được lệnh vào log của GitHub Actions', async () => {

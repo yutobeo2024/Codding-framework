@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { gitHookOperations, gitHookRemoval } from '../init/git-hook.mjs';
+import { gitHookOperations, gitHookRemoval, sharedHooksDir } from '../init/git-hook.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
@@ -70,6 +70,23 @@ test('core.hooksPath: cài vào đúng thư mục git đọc, không phải .git
   gitIn(root, 'config', 'core.hooksPath', 'cong cu/hook');
   const [op] = assertInstalls(root);
   assert.equal(op.path, path.join(root, 'cong cu', 'hook', 'pre-commit'));
+});
+
+test('core.hooksPath trỏ ra ngoài repo: là hook chung của máy, không cài, không gỡ', () => {
+  const root = repo();
+  const shared = tmpDir('hook-chung');
+  const mine = '#!/bin/sh\necho chung\n';
+  write(shared, { 'pre-commit': mine });
+  gitIn(root, 'config', 'core.hooksPath', shared);
+  assert.equal(path.basename(sharedHooksDir(root)), path.basename(shared));
+  assert.deepEqual(gitHookOperations(root), []);
+  assert.deepEqual(gitHookRemoval(root), []);
+  write(root, { '.husky/pre-commit': 'npm test\n' });
+  assert.deepEqual(gitHookOperations(root).map((o) => o.path), [path.join(root, '.husky', 'pre-commit')]);
+  for (const own of ['.husky/_', path.join(root, '.git', 'hooks'), 'chua co/hook']) {
+    gitIn(root, 'config', 'core.hooksPath', own);
+    assert.equal(sharedHooksDir(root), null, own);
+  }
 });
 
 test('hook có sẵn kết bằng exit 0: vẫn chạy cả hai, gỡ ra thì y nguyên', () => {

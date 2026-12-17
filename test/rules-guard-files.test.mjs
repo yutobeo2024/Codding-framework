@@ -13,6 +13,7 @@ test('mẫu tệp canh gác: khớp đủ loại, không khớp code thường',
     'harness.json', 'harness/check.mjs', 'harness/rules/max-lines.mjs', '.claude/settings.json', '.github/workflows/kiem.yml',
     '.husky/pre-commit', '.npmrc', 'packages/a/.npmrc', '.gitattributes', 'tsconfig.json', 'packages/a/tsconfig.build.json',
     'eslint.config.js', '.eslintrc.cjs', '.eslintignore', 'biome.json', 'vitest.config.ts', 'apps/web/vite.config.ts', 'playwright.config.ts',
+    '.pnpmfile.cjs', 'patches/vitest@5.0.0.patch', '.yarn/patches/vitest.patch',
   ];
   for (const p of hit) assert.ok(matchAny(p, GUARD_PATTERNS), p);
   for (const p of ['src/a.ts', 'package.json', 'README.md', 'src/harness/a.ts', 'src/config.ts', 'docs/eslint.md']) {
@@ -42,6 +43,11 @@ test('package.json: chỉ tính khi mục scripts đổi', async () => {
   assert.match(messages((await run({ ...pkg, scripts: { test: 'echo ok', build: 'tsc' } })).notes), /scripts\.test.*"vitest run".*"echo ok"/);
   assert.match(messages((await run({ ...pkg, scripts: { test: 'vitest run' } })).notes), /scripts.*build/);
   assert.match(messages((await run('{')).notes), /không đọc được/);
+  const swapped = { ...pkg, devDependencies: { vitest: 'npm:goi-rong@1.0.0', zod: '^4.1.0' }, jest: { testMatch: [] } };
+  const text = messages((await run(swapped)).notes);
+  assert.match(text, /nguồn gói.*vitest.*npm:goi-rong@1\.0\.0/, 'công cụ test bị tráo bằng gói khác');
+  assert.match(text, /jest.*testMatch/);
+  assert.doesNotMatch(text, /zod/);
 });
 
 test('harness.json: nói rõ trường nào từ bao nhiêu thành bao nhiêu', async () => {

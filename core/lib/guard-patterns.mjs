@@ -1,8 +1,8 @@
 // Tệp canh gác: đổi chúng là có thể nới chính phép kiểm, nên người phải xem.
-// Workflow tep-canh-gac chép danh sách này. package.json không nằm ở đây vì chỉ mục scripts mới tính.
+// package.json không nằm ở đây vì chỉ vài mục của nó mới tính: xem package-guard.mjs.
 export const GUARD_PATTERNS = [
   'harness.json', 'harness/**', '.claude/**', '.github/**', '.husky/**', '.npmrc', '.gitattributes',
-  'pnpm-workspace.yaml', '.yarnrc.yml', 'lefthook.{yml,yaml}',
+  'pnpm-workspace.yaml', '.pnpmfile.*', '.yarnrc.yml', 'patches/**', '.yarn/**','lefthook.{yml,yaml}',
   'tsconfig*.json', 'jsconfig*.json',
   'eslint.config.*', '.eslintrc*', '.eslintignore', 'biome.{json,jsonc}', '.prettierrc*', 'prettier.config.*', '.prettierignore',
   'vitest.config.*', 'vitest.workspace.*', 'jest.config.*', 'playwright.config.*',

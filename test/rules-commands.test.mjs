@@ -51,6 +51,13 @@ test('lệnh lỗi thì đỏ, kèm phần cuối output đã rút gọn và b�
   assert.doesNotMatch(message, /dòng 1\n/);
 });
 
+test('không có chương trình đó, hoặc thoát mã 127 như Linux báo: đỏ, không phải đạt', async () => {
+  const r = repo([pkg('apps/web', { types: 'khong-co-lenh-nay-dau', lint: 'node -e "process.exit(127)"', test: 'node -e "process.exit(3)"' })]);
+  const { status, findings } = await run(r, 'full');
+  assert.equal(status, 'fail');
+  assert.deepEqual(findings.map((f) => /lệnh (\w+) lỗi/.exec(f.message)[1]), ['types', 'lint', 'test']);
+});
+
 test('full: chạy types, lint, format nếu khai, test, build của mọi package', async () => {
   const r = repo([pkg('apps/web', { format: 'node gia.mjs format' }), pkg('apps/api')]);
   assert.equal((await run(r, 'full')).status, 'ok');

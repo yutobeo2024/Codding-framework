@@ -11,18 +11,43 @@ const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 const BLOCK = /^# >>> harness >>>[\s\S]*?^# <<< harness <<<\r?\n?/m;
 const SHEBANG = /^#!.*(?:\r?\n|$)/;
 
-function hooksDir(root) {
-  const r = runFile('git', ['rev-parse', '--git-path', 'hooks'], { cwd: root });
+function gitPath(root, ...args) {
+  const r = runFile('git', ['rev-parse', ...args], { cwd: root });
   if (r.code !== 0) throw new Error(`${root} không phải kho git nên không cài được pre-commit`);
   return path.resolve(root, r.stdout.trim());
+}
+
+const hooksDir = (root) => gitPath(root, '--git-path', 'hooks');
+
+/** Đường dẫn thật, để tên ngắn kiểu Windows và liên kết không làm so sai. Phần chưa có trên đĩa giữ nguyên. */
+function realPath(p) {
+  if (fs.existsSync(p)) return fs.realpathSync.native(p);
+  const parent = path.dirname(p);
+  return parent === p ? p : path.join(realPath(parent), path.basename(p));
+}
+
+function isInside(dir, parent) {
+  const rel = path.relative(realPath(parent), realPath(dir));
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Thư mục hook nằm ngoài kho này (core.hooksPath dùng chung cả máy) thì trả đường dẫn, không thì null.
+ * Sửa tệp ở đó là đổi hook của mọi kho khác, nên bộ khung không bao giờ đụng vào.
+ */
+export function sharedHooksDir(root) {
+  const dir = hooksDir(root);
+  const common = gitPath(root, '--git-common-dir'); // với worktree, đây là .git của bản chính
+  const own = [gitPath(root, '--show-toplevel'), common, ...(path.basename(common) === '.git' ? [path.dirname(common)] : [])];
+  return own.some((p) => isInside(dir, p)) ? null : dir;
 }
 
 /** Các tệp pre-commit cần sửa. Thường là một; repo có husky thì phải đặt đúng chỗ husky đọc. */
 function targets(root) {
   const dir = hooksDir(root);
   // husky từ bản 9 tự sinh .husky/_ và gọi tệp cùng tên ở .husky; sửa trong "_" sẽ bị ghi đè.
-  if (path.basename(dir) === '_' && path.basename(path.dirname(dir)) === '.husky') return [path.join(path.dirname(dir), 'pre-commit')];
-  const list = [path.join(dir, 'pre-commit')];
+  if (!sharedHooksDir(root) && path.basename(dir) === '_' && path.basename(path.dirname(dir)) === '.husky') return [path.join(path.dirname(dir), 'pre-commit')];
+  const list = sharedHooksDir(root) ? [] : [path.join(dir, 'pre-commit')];
   // Có .husky nhưng husky chưa kích hoạt (chưa npm install): sau này git sẽ chuyển sang đọc .husky.
   const husky = path.join(root, '.husky');
   if (fs.existsSync(husky) && path.resolve(dir) !== path.resolve(husky)) list.push(path.join(husky, 'pre-commit'));

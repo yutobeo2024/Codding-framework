@@ -2,6 +2,7 @@
 import { CONFIG_FILE, DEFAULTS, DEFAULT_MAX_LINES } from '../lib/config.mjs';
 import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
+import { guardedParts } from '../lib/package-guard.mjs';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const show = (v) => (v === undefined ? 'không có' : JSON.stringify(v));
@@ -65,12 +66,10 @@ function configNotes(oldText, newText) {
   return details.length ? details : ['chỉ đổi cách trình bày'];
 }
 
-function scriptNotes(oldText, newText) {
-  const read = (text) => (text === null ? {} : parseObject(text));
-  const before = read(oldText);
-  const after = read(newText);
-  if (!before || !after) return ['bị đổi nhưng không đọc được JSON, phải xem mục scripts'];
-  return describe('scripts', before.scripts ?? {}, after.scripts ?? {});
+function packageNotes(oldText, newText) {
+  try {
+    return describe('', guardedParts(oldText), guardedParts(newText));
+  } catch { return ['bị đổi nhưng không đọc được JSON, phải xem trực tiếp']; }
 }
 
 const ACTION = { A: 'được thêm', M: 'bị sửa', D: 'bị xóa' };
@@ -86,7 +85,7 @@ export default {
       const oldPath = c.oldPath ?? c.path;
       const add = (file, list) => notes.push(...list.map((message) => ({ file, message })));
       if ([c.path, oldPath].some((p) => p === 'package.json' || p.endsWith('/package.json'))) {
-        add(c.path, scriptNotes(c.status === 'A' ? null : ctx.readBase(oldPath), c.status === 'D' ? null : ctx.read(c.path)));
+        add(c.path, packageNotes(c.status === 'A' ? null : ctx.readBase(oldPath), c.status === 'D' ? null : ctx.read(c.path)));
       } else if (c.path === CONFIG_FILE && c.status === 'M') {
         add(c.path, configNotes(ctx.readBase(c.path), ctx.read(c.path)));
       } else if (matchAny(c.path, GUARD_PATTERNS) || matchAny(oldPath, GUARD_PATTERNS)) {
