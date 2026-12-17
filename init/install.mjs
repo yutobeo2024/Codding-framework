@@ -1,0 +1,169 @@
+// Dựng kế hoạch cài: danh sách thao tác, chỗ phải dừng, lưu ý, việc phải làm tay. Không ghi gì ở đây.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_MAX_LINES, parseConfig } from '../core/lib/config.mjs';
+import { git, showFile } from '../core/lib/git.mjs';
+import { runFile } from '../core/lib/run.mjs';
+import { VERSION, buildConfig, configDifferences } from './config.mjs';
+import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
+import { claudeBlock, mergeJson, printJson, putBlock, putReleaseAge, subtractJson } from './merge.mjs';
+
+export const RECORD = 'harness/installed.json';
+export const KNOWN = 'harness/known-violations.json';
+export const SETTINGS = '.claude/settings.json';
+
+const ADD_DEV = { npm: 'npm install -D', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' };
+const sameText = (a, b) => a?.replaceAll('\r\n', '\n') === b?.replaceAll('\r\n', '\n');
+
+/** Một thao tác ghi tệp; trả null khi nội dung đã đúng, kể cả khi chỉ khác kiểu xuống dòng. */
+export function fileOp(root, file, content, reason, executable) {
+  const abs = path.resolve(root, file);
+  const before = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  if (sameText(before, content)) return null;
+  return { path: abs, action: before === null ? 'create' : 'update', content, reason, ...(executable ? { executable } : {}) };
+}
+
+const place = (dir) => (dir === '.' ? 'gốc repo' : dir);
+
+/** Tính năng mẫu chỉ dành cho repo mới đã có đủ gói. Trả { files, reason }. */
+function chooseExample(root, facts, kit) {
+  const { example } = kit;
+  if (!facts.isNew) return { files: [], reason: `repo đang chạy (${facts.sourceCount} tệp nguồn) nên không chèn code mẫu` };
+  if (facts.packages.length !== 1 || facts.packages[0].dir !== '.') return { files: [], reason: 'repo không phải dạng một package ở gốc nên không chép tính năng mẫu' };
+  const lacking = example.requires.filter((n) => !facts.packages[0].deps[n]);
+  if (lacking.length) return { files: [], reason: `không chép tính năng mẫu vì repo chưa có ${lacking.join(', ')}` };
+  const clash = example.files.filter((f) => fs.existsSync(path.join(root, f.path)));
+  if (clash.length) return { files: [], reason: `không chép tính năng mẫu vì đã có ${clash[0].path}` };
+  return { files: example.files, reason: null };
+}
+
+/** Lần đầu bật luật ranh giới: bản đã commit chưa khai featureRoots. Sau đó thì không nhận thêm vi phạm cũ nữa. */
+function boundariesAreNew(root) {
+  const text = showFile(root, 'HEAD', 'harness.json');
+  try { return !JSON.parse(text ?? '{}').featureRoots?.length; } catch { return false; }
+}
+
+async function knownViolations(root, kit, facts, config, plan, firstInstall) {
+  if (!config.featureRoots.length || readText(root, KNOWN) !== null || !boundariesAreNew(root)) return;
+  const dirs = ['.', ...config.packages.map((p) => p.path)];
+  if (!dirs.some((d) => fs.existsSync(path.join(root, d, 'node_modules', 'dependency-cruiser')))) {
+    const message = `chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${ADD_DEV[facts.manager.name]} dependency-cruiser, rồi chạy lại init`;
+    (firstInstall ? plan.blockers : plan.manual).push(message);
+    return;
+  }
+  let list;
+  try { list = await kit.collectViolations({ root, config }); } catch (e) {
+    plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${e.message}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
+    return;
+  }
+  plan.notes.push(`Ranh giới tính năng: ${list.length} vi phạm có từ trước${list.length ? ', ghi vào danh sách, chỉ chặn vi phạm mới' : ''}.`);
+  if (list.length) plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${list.length} vi phạm ranh giới có từ trước`));
+}
+
+function settingsOps(root, kit, record, plan) {
+  const before = readText(root, SETTINGS);
+  // Mục bản cũ của bộ khung đã thêm mà bản này không còn thì bỏ; mục người dùng tự có không nằm trong record.
+  const stale = subtractJson(record?.settings, kit.settings);
+  const cleaned = subtractJson(readJson(root, SETTINGS) ?? undefined, stale);
+  const { value, added, conflicts } = mergeJson(cleaned, kit.settings);
+  const owned = mergeJson(subtractJson(record?.settings, stale), added ?? {}).value;
+  for (const c of conflicts) plan.notes.push(`${SETTINGS}: giữ ${c} của bạn, khác với bản của bộ khung.`);
+  const changed = added !== undefined || stale !== undefined;
+  if (changed || before === null) plan.ops.push(fileOp(root, SETTINGS, printJson(value, before), 'luật quyền và hook của bộ khung, mục sẵn có giữ nguyên'));
+  return owned;
+}
+
+function pnpmOps(root, facts, plan) {
+  const { name, version } = facts.manager;
+  const file = 'pnpm-workspace.yaml';
+  const hint = {
+    npm: 'npm từ 11.10: thêm "min-release-age=7" vào .npmrc',
+    yarn: 'yarn từ 4.10: đặt npmMinimalAgeGate: "7d" trong .yarnrc.yml',
+    bun: 'bun từ 1.3: đặt minimumReleaseAge = 604800 ở mục [install] của bunfig.toml',
+    pnpm: 'pnpm từ 10.16: đặt minimumReleaseAge: 10080 trong pnpm-workspace.yaml',
+  }[name];
+  const text = readText(root, file);
+  const [major, minor] = (version ?? '').split('.').map(Number);
+  // Bản pnpm cũ báo lỗi khi tệp này không có mục packages, nên chỉ tạo mới khi biết chắc phiên bản.
+  if (name !== 'pnpm' || (text === null && !(major > 10 || (major === 10 && minor >= 16)))) {
+    plan.notes.push(`Nên chờ 7 ngày mới nhận bản mới của gói. ${hint}.`);
+    return;
+  }
+  const next = putReleaseAge(text);
+  if (next !== null) plan.ops.push(fileOp(root, file, next, 'chờ 7 ngày mới nhận bản mới của gói'));
+}
+
+/** Công cụ soi cả gốc repo sẽ soi luôn harness/ theo luật của repo và đỏ oan. Không tự sửa cấu hình của người dùng. */
+function lintAdvice(root, facts, config, plan) {
+  if (!config.packages.some((p) => p.path === '.')) return;
+  const eslint = facts.files.find((f) => /^eslint\.config\.[cm]?[jt]s$/.test(f));
+  if (eslint && !readText(root, eslint)?.includes('harness')) plan.manual.push(`${eslint}: thêm { ignores: ['harness/**'] } để ESLint không soi code của bộ khung`);
+  if (config.packages.some((p) => p.format) && !readText(root, '.prettierignore')?.includes('harness')) plan.manual.push('nếu lệnh format là Prettier: thêm dòng harness/ vào .prettierignore');
+}
+
+const forBranch = (text, branch) => text.replace(/^(\s*branches:\s*)\[\s*["']?main["']?\s*\]/gm, (_, head) => `${head}[${/^[\w./-]+$/.test(branch) ? branch : JSON.stringify(branch)}]`);
+
+export async function planInstall(root, kit) {
+  let facts = detectRepo(root);
+  const plan = { facts, ops: [], blockers: [], notes: [...facts.manager.notes], manual: [], config: null };
+  const currentText = readText(root, 'harness.json');
+  const record = readJson(root, RECORD);
+  if (currentText === null && !record && facts.files.some((f) => f.startsWith('harness/'))) {
+    plan.blockers.push('repo đã có thư mục harness/ không phải của bộ khung; đổi tên thư mục đó rồi chạy lại');
+    return plan;
+  }
+
+  if (currentText === null) {
+    const example = chooseExample(root, facts, kit);
+    if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
+    else {
+      facts = withExtraFiles(facts, root, example.files.map((f) => f.path));
+      plan.ops.push(...example.files.map((f) => fileOp(root, f.path, f.content, 'tính năng mẫu')));
+      const lacking = kit.example.devDependencies.filter((d) => !facts.packages[0].deps[d.name]);
+      if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${lacking.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ')}`);
+    }
+    const built = buildConfig(facts, example.reason ? null : kit.example.feature);
+    plan.config = built.config;
+    plan.notes.push(...built.notes);
+    if (!facts.mainBranch.sure) plan.notes.push(`Chưa chắc nhánh chính, tạm ghi "${facts.mainBranch.name}" vào mainBranches; kiểm lại.`);
+    for (const m of built.missing) {
+      plan.blockers.push(`thiếu lệnh ${m.kind} ở ${place(m.dir)}${m.rejected.length ? ` (script ${m.rejected.join(', ')})` : ''}. Đề xuất thêm vào scripts của package.json: ${m.proposal}`);
+    }
+    if (!built.missing.length) {
+      const { errors } = parseConfig(JSON.stringify(built.config));
+      plan.blockers.push(...errors.map((e) => `chưa dựng được harness.json hợp lệ: ${e}`));
+    }
+    plan.ops.push(fileOp(root, 'harness.json', `${JSON.stringify(built.config, null, 2)}\n`, 'repo tự khai'));
+    if (example.reason && !plan.blockers.length) await knownViolations(root, kit, facts, plan.config, plan, true);
+  } else {
+    const { config, errors } = parseConfig(currentText);
+    if (errors.length) {
+      plan.blockers.push(...errors.map((e) => `${e}. Sửa harness.json rồi chạy lại`));
+      return plan;
+    }
+    plan.config = config;
+    plan.notes.push(...configDifferences(config, buildConfig(facts).config));
+    await knownViolations(root, kit, facts, config, plan, false);
+  }
+
+  plan.ops.push(...kit.core.map((f) => fileOp(root, f.path, f.content, 'máy kiểm')));
+  const current = new Set(kit.core.map((f) => f.path));
+  for (const p of (record?.files ?? []).filter((f) => !current.has(f) && fs.existsSync(path.join(root, f)))) {
+    plan.ops.push({ path: path.resolve(root, p), action: 'delete', reason: 'tệp của bản bộ khung cũ, bản này không còn dùng' });
+  }
+  const settings = settingsOps(root, kit, record, plan);
+  plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings }, null, 2)}\n`, 'ghi lại phần đã thêm, để gỡ ra không đụng phần của bạn'));
+  plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
+  plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature)), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
+  pnpmOps(root, facts, plan);
+  plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast trước khi commit', o.executable)));
+  plan.ops = plan.ops.filter(Boolean);
+
+  lintAdvice(root, facts, plan.config, plan);
+  const maxLines = { ...DEFAULT_MAX_LINES, ...plan.config.maxLines };
+  plan.tooLong = { limit: maxLines.limit, files: filesOverLimit(root, facts.files, maxLines) };
+  if (runFile('gitleaks', ['version']).missing) plan.manual.push('cài gitleaks để dò bí mật ngay tại máy (Windows: winget install Gitleaks.Gitleaks). Chưa cài thì mục này là "CHƯA KIỂM", chờ CI');
+  const ignored = git(root, ['check-ignore', '-z', '--stdin'], { input: plan.ops.map((o) => path.relative(root, o.path).replaceAll('\\', '/')).filter((p) => !p.startsWith('..') && !p.startsWith('.git/')).join('\0') });
+  for (const p of ignored.stdout.split('\0').filter(Boolean)) plan.notes.push(`${p} đang bị .gitignore nên sẽ không vào kho và CI không thấy; sửa .gitignore.`);
+  return plan;
+}
