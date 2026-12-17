@@ -1,45 +1,20 @@
 // Tính đích thật của "git push": đẩy lên nhánh nào, có ép đẩy không, có xóa nhánh không.
 // Không tính được đích thì ném PushError: hook chặn và chỉ cách viết rõ, không đoán.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { CONFIG_FILE, parseConfig } from './config.mjs';
+import { Aliases, GIT_TIMEOUT, commitReason, nativePath, resolveGit } from './git-command.mjs';
 import { runFile } from './run.mjs';
 import { CURRENT_BRANCH, ENTER, LEAVE, REPO_TOP, UNKNOWN, programName, splitCommands } from './shell-words.mjs';
 
 class PushError extends Error {}
 
-const GLOBAL_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source']);
 const PUSH_WITH_VALUE = new Set(['--push-option', '--receive-pack', '--exec', '--repo', '--recurse-submodules']);
 const PUSH_LONG = ['--all', '--atomic', '--branches', '--delete', '--dry-run', '--exec', '--follow-tags', '--force',
   '--force-if-includes', '--force-with-lease', '--ipv4', '--ipv6', '--mirror', '--porcelain', '--progress', '--prune',
   '--push-option', '--quiet', '--receive-pack', '--recurse-submodules', '--repo', '--set-upstream', '--signed',
   '--tags', '--thin', '--verbose', '--verify'];
-const GIT_TIMEOUT = 5000;
-
-/** Đường dẫn kiểu Git Bash (/d/app, ~) thành đường dẫn Node hiểu được. */
-function nativePath(dir, p) {
-  let target = p.replace(/^~(?=$|[\\/])/, os.homedir());
-  if (process.platform === 'win32') target = target.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:/');
-  return path.resolve(dir, target);
-}
-
-/** Tách phần tham số chung của git: git -C x -c a=b push … */
-function parseGit(words, state) {
-  let { dir, dirKnown } = state;
-  const globals = [];
-  let i = 1;
-  for (; i < words.length && words[i].startsWith('-'); i++) {
-    const option = words[i];
-    const value = GLOBAL_WITH_VALUE.has(option) ? words[++i] ?? '' : null;
-    if (option === '-C') {
-      if (value.includes(UNKNOWN)) dirKnown = false;
-      else if (value !== REPO_TOP) dir = nativePath(dir, value);
-    } else if (!`${option}${value}`.includes(UNKNOWN)) globals.push(option, ...(value === null ? [] : [value]));
-  }
-  return { dir, dirKnown, globals, sub: words[i], args: words.slice(i + 1) };
-}
 
 /** Một repo đang được hỏi. checkedOut ghi nhánh mà lệnh đứng trước trong cùng dòng vừa chuyển sang. */
 class Repo {
@@ -216,24 +191,37 @@ function pushReason(repo, args, projectDir) {
 const CD = new Set(['cd', 'chdir', 'pushd', 'set-location', 'push-location', 'sl']);
 
 /**
- * Xét cả dòng lệnh. Trả { reason }: lý do chặn, hoặc null khi được qua.
+ * Xét cả dòng lệnh. Trả { action, reason }: việc bị chặn ('git push' hoặc 'git commit') và lý do; reason null là được qua.
  * Theo dõi cd và git switch đứng trước trong cùng dòng, vì chúng đổi đích của lệnh push đứng sau.
  */
-export function judgeCommand(text, options) {
-  try { return judge(text, options); } catch (e) {
+export function judgeCommand(text, { cwd, powershell = false, projectDir = null }) {
+  const run = { projectDir, aliases: new Aliases(cwd), checkouts: [] };
+  return walk(splitCommands(text, { powershell }), { dir: cwd, dirKnown: true }, run, 0) ?? { action: null, reason: null };
+}
+
+/** Lệnh git switch đứng trước chỉ được xét khi gặp push, để dòng lệnh không có push khỏi phải hỏi git. */
+function judgePush(call, { projectDir, checkouts }) {
+  try {
+    const checkedOut = new Map();
+    for (const c of checkouts) new Repo(c, checkedOut).noteCheckout(c.sub, c.args);
+    return pushReason(new Repo(call, checkedOut), call.args, projectDir);
+  } catch (e) {
     if (!(e instanceof PushError)) throw e;
-    return { reason: e.message };
+    return e.message;
   }
 }
 
-function judge(text, { cwd, powershell = false, projectDir = null }) {
-  const commands = splitCommands(text, { powershell });
-  const isGit = (c) => Array.isArray(c) && programName(c[0]) === 'git';
-  if (!commands.some((c) => isGit(c) && parseGit(c, { dir: cwd, dirKnown: true }).sub === 'push')) return { reason: null };
+/** Alias chạy shell: có push thì chặn luôn vì tham số lồng trong hàm khó tính đúng; còn lại xét như dòng lệnh thường. */
+function judgeScript(script, state, run, depth) {
+  if (/\bpush\b/.test(script.replace(/\bstash\s+push\b/g, ''))) {
+    return { action: 'git push', reason: 'alias này chạy shell và có push bên trong nên không tính được đích; hãy gõ thẳng lệnh git push' };
+  }
+  return depth < 5 ? walk(splitCommands(script), state, run, depth + 1) : null;
+}
 
-  const checkedOut = new Map();
+function walk(commands, start, run, depth) {
   const stack = [];
-  let state = { dir: cwd, dirKnown: true };
+  let state = start;
   for (const command of commands) {
     if (command === ENTER) stack.push({ ...state });
     else if (command === LEAVE) state = stack.pop();
@@ -241,13 +229,15 @@ function judge(text, { cwd, powershell = false, projectDir = null }) {
       const target = command.slice(1).find((w) => !/^-(?:-|P|L|Path|LiteralPath)?$/i.test(w));
       if (!target || target === '-' || target.includes(UNKNOWN)) state = { ...state, dirKnown: false };
       else if (target !== REPO_TOP) state = { ...state, dir: nativePath(state.dir, target) };
-    } else if (isGit(command)) {
-      const call = parseGit(command, state);
-      if (call.sub === 'push') {
-        const reason = pushReason(new Repo(call, checkedOut), call.args, projectDir);
-        if (reason) return { reason };
-      } else if (call.sub === 'switch' || call.sub === 'checkout') new Repo(call, checkedOut).noteCheckout(call.sub, call.args);
+    } else if (programName(command[0]) === 'git') {
+      const { call, script, via } = resolveGit(command, state, run.aliases);
+      let verdict = null;
+      if (script !== null) verdict = judgeScript(script, state, run, depth);
+      else if (call?.sub === 'push') verdict = { action: 'git push', reason: judgePush(call, run) };
+      else if (call?.sub === 'commit') verdict = { action: 'git commit', reason: commitReason(call) };
+      else if (call?.sub === 'switch' || call?.sub === 'checkout') run.checkouts.push(call);
+      if (verdict?.reason) return { action: verdict.action, reason: via + verdict.reason };
     }
   }
-  return { reason: null };
+  return null;
 }
