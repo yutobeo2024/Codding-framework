@@ -56,7 +56,9 @@ test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ', { skip
 test('full: thấy tệp chưa add, bỏ qua tệp bị .gitignore như .env ở máy', { skip }, async () => {
   const root = branch();
   write(root, { 'moi.ts': leak(KEY), '.env': `TOKEN=${KEY_2}\n` });
-  assert.deepEqual(places(await run(root, 'full')), ['moi.ts:1']);
+  const result = await run(root, 'full');
+  assert.deepEqual(places(result), ['moi.ts:1']);
+  assert.deepEqual(result.notes, []);
 });
 
 test('full: cùng một chỗ ở commit và ngoài đĩa chỉ báo một lần', { skip }, async () => {

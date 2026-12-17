@@ -213,6 +213,9 @@ test('kho bộ khung thiếu phần nào thì báo đúng phần đó', async ()
     assert.equal(exitCode, 1, p);
     assert.ok(text.includes(p), p);
   }
+  const kit = fakeKit();
+  write(kit, { 'core/lib/depcruise.mjs': 'export {};\n' });
+  assert.match((await install(target(TS), kit)).text, /thiếu hàm collectViolations/);
 });
 
 test('repo rỗng chưa có package.json: profile none; bộ khung thật chạy được --validate và --full', async () => {

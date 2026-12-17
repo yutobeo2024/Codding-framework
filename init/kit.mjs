@@ -53,10 +53,16 @@ export async function loadKit(sourceDir) {
       devDependencies: names(manifest.devDependencies).map(([name, range]) => ({ name, spec: range ? `${name}@${range}` : name })),
       files: manifest.files.map((p) => ({ path: p, content: text(`${EXAMPLE}/${p}`) })),
     },
-    async collectViolations(options) {
-      const { collectViolations } = await load(sourceDir, 'core/lib/depcruise.mjs');
-      if (!collectViolations) throw new InitError('core/lib/depcruise.mjs của kho bộ khung không xuất collectViolations.');
-      return collectViolations(options);
-    },
+    collectViolations: await findCollector(sourceDir),
   };
+}
+
+/** Hàm đo vi phạm ranh giới đang có, nằm ở luật boundaries hoặc ở lib của nó. */
+async function findCollector(sourceDir) {
+  const places = ['core/rules/boundaries.mjs', 'core/lib/depcruise.mjs'];
+  for (const p of places) {
+    const { collectViolations } = await load(sourceDir, p);
+    if (collectViolations) return collectViolations;
+  }
+  throw new InitError(`Kho bộ khung thiếu hàm collectViolations, phải có ở ${places.join(' hoặc ')}.`);
 }
