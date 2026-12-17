@@ -62,6 +62,27 @@ test('thêm kiểu bỏ qua test: đỏ tại đúng tệp, dòng', async () => 
   assert.ok(r.findings.every((f) => f.file === 'a.test.ts' && f.fix));
 });
 
+test('test đánh dấu là phải hỏng, skip() lấy từ tham số: đỏ đúng dòng', async () => {
+  const cases = [
+    "it.fails('a', f);", "test.concurrent.fails('a', f);", "it.failing('a', f);", "it('a', { fails: true }, f);",
+    "it('a', ({ skip }) => { skip(); });", "it('a', async ({ task, skip: boQua }) => { boQua('lý do'); });",
+    "it('a', { timeout: 5 }, function ({ skip }: TestContext) { skip(); });", "it('a', (c) => { c.skip(); });", "it('a', async c => { c.skip(); });",
+    "beforeEach(({ skip }) => { skip(); });", "it('a', (ctx) => { const { skip } = ctx; skip(); });",
+  ];
+  const r = await run(one('x'), `${one('x')}${cases.join('\n')}\n`);
+  assert.deepEqual(r.findings.map((f) => f.line), cases.map((_, i) => i + 4), messages(r.findings));
+});
+
+test('không báo nhầm: hàm skip của chính repo, skip là dữ liệu, skip của thư viện khác', async () => {
+  const r = await run(one('x'), `import { skip } from '../src/list';
+${one('x')}it('a', () => { expect(skip([1], 1)).toEqual([]); });
+it.each([{ skip: 1 }])('b', ({ skip }) => { expect(list({ skip })).toEqual([]); });
+it.each(cursors)('c', (c) => { c.skip(3); });
+it('d', async () => { await users.find().skip(10); source.skip(1); });
+`);
+  assert.equal(r.status, 'ok', messages(r.findings));
+});
+
 test('không báo nhầm: skip trong truy vấn, tên test có chữ only, chuỗi, tắt rõ ràng', async () => {
   const r = await run(one('x'), `${one('x')}${one('chỉ it.only( trong tên', 'expect(db.find({ skip: 10, take: 5 })).toEqual([]);')}
 it('a', { skip: false }, () => { list({ only: 1 }); });

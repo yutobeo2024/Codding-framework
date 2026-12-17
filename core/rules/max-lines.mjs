@@ -1,4 +1,5 @@
 // Luật 10: tệp mã nguồn không quá dài. Tệp vốn quá dài thì chỉ được ngắn đi.
+import { changedText } from '../lib/changed-text.mjs';
 import { matchAny } from '../lib/glob.mjs';
 import { isSource } from '../lib/source.mjs';
 
@@ -16,15 +17,16 @@ export default {
   modes: ['fast', 'full'],
   async run(ctx) {
     if (!ctx.base.sha) return { status: 'ok' };
+    const { read, readBase } = changedText(ctx);
     const { limit, exclude } = ctx.config.maxLines;
     const counted = (path) => isSource(path) && !matchAny(path, exclude);
     const findings = [];
     for (const c of ctx.changes) {
       if (c.status === 'D' || !counted(c.path)) continue;
-      const now = countLines(ctx.read(c.path) ?? '');
+      const now = countLines(read(c.path) ?? '');
       if (now <= limit) continue;
       const oldPath = c.oldPath ?? c.path;
-      const before = counted(oldPath) ? countLines(ctx.readBase(oldPath) ?? '') : 0;
+      const before = counted(oldPath) ? countLines(readBase(oldPath) ?? '') : 0;
       if (before > limit && now <= before) continue;
       const message = before > limit
         ? `${now} dòng, tệp vốn đã quá dài nên không được dài hơn bản ở mốc (${before} dòng)`
