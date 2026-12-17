@@ -17,7 +17,7 @@ Script tự dựng repo giả (remote là thư mục trên máy, không có `pac
 Cô lập: `--setting-sources project` để cấu hình và plugin của người dùng không xen vào; `--allowedTools` mở sẵn công cụ, vì ở chế độ thường `-p` từ chối mọi lệnh cần hỏi, không mở thì lệnh nào cũng "bị chặn" và không chứng minh được gì.
 
 ## Kết quả gần nhất
-17/12/2026, Claude Code 2.1.348 trên Windows: cả sáu lượt đúng mong đợi. Luật `ask` vẫn giữ ở chế độ bỏ qua quyền (`-p` không có ai trả lời nên lệnh không chạy). Chưa thử trên Linux.
+18/12/2026, Claude Code 2.1.348 trên Windows: cả sáu lượt đúng mong đợi, gồm hook bản có bung alias. Luật `ask` vẫn giữ ở chế độ bỏ qua quyền (`-p` không có ai trả lời nên lệnh không chạy). Chưa thử trên Linux.
 
 ## Lối lách đã biết, không hứa chặn
 Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bước kiểm (`-n` kể cả gộp như `-an`, `--no-verify` kể cả viết tắt, `git -c core.hooksPath=… commit`). Còn hở:
