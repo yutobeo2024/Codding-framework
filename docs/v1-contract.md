@@ -1,0 +1,53 @@
+# Hợp đồng giữa các phần của bộ khung 1.0
+
+Dành cho người viết từng phần. Phần lõi (`core/lib/`, `core/check.mjs`, `core/rules/expected.mjs`, `test/helpers.mjs`) đã có test; cần đổi thì báo người điều phối, không tự sửa.
+
+## Thư mục
+| Ở kho này | Cài vào repo đích |
+|---|---|
+| `core/` | `harness/` (chép nguyên thư mục) |
+| `templates/` | `.claude/settings.json`, `.github/workflows/`, git hook, đoạn trong CLAUDE.md |
+| `examples/typescript/` | tính năng mẫu cho repo mới |
+| `init/` | không chép; chạy từ kho này |
+
+## Một luật
+Mỗi luật một tệp `core/rules/<id>.mjs`, `id` lấy trong `expected.mjs`, tối đa 400 dòng. Phần phụ đặt ở `core/lib/<tên>.mjs` riêng, không sửa tệp lib có sẵn.
+
+```js
+export default {
+  id: 'max-lines',
+  title: 'Độ dài tệp',          // tiếng Việt, người không đọc code hiểu được
+  modes: ['fast', 'full'],
+  async run(ctx) {
+    return { status, reason, findings, notes };
+  },
+};
+```
+
+| Trả về | Nghĩa |
+|---|---|
+| `status` | `ok`, `fail`, `unchecked` (thiếu công cụ), `not-applicable` (repo không khai) |
+| `reason` | Bắt buộc với `unchecked` và `not-applicable`: một câu ngắn |
+| `findings[]` | `{ file, line, message, fix, amount }`. Có phần tử thì `status` phải là `fail`. `fix` nói cách sửa đúng |
+| `notes[]` | `{ file, line, message }`: cần người xem, không tính là lỗi |
+
+Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exceptions`. Luật ném lỗi thì lõi tính là đỏ.
+
+## `ctx`
+| Trường | Nghĩa |
+|---|---|
+| `root`, `mode`, `ci`, `config` | `mode` là `fast` hoặc `full`; `config` đã điền mặc định |
+| `base` | `{ sha, kind }`; `sha` là `null` khi repo chưa có mốc |
+| `changes[]` | `{ status: 'A' 'M' 'D' 'R', path, oldPath }` so với mốc, toàn repo, đã dò đổi tên. **Lọc sau, không gọi lại git với đường dẫn** |
+| `files()`, `baseFiles()` | Mọi tệp hiện tại, mọi tệp ở mốc |
+| `read(path)` | Bản đang xét: `fast` là bản đã `git add`, `full` là ngoài đĩa. Không có thì `null` |
+| `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
+
+Trên CI, `check.mjs` và `harness.json` lấy từ nhánh gốc, còn `ctx.root` là code của PR. Vì vậy luật không được giả định `root/harness` là nơi nó đang chạy.
+
+## Quy ước chung
+- Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
+- Chạy được trên Windows và Linux, đường dẫn có dấu cách và tiếng Việt. Đường dẫn trong kết quả dùng `/`.
+- Tên biến, hàm tiếng Anh; lời cho người đọc và chú thích tiếng Việt có dấu.
+- Test: `node --test`, đặt ở `test/<tên>.test.mjs`, dùng `test/helpers.mjs`. Mỗi luật có ít nhất một ca đỏ và một ca xanh.
+- Kho này công khai: không tên, đường dẫn hay số liệu của dự án thật.

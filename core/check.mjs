@@ -1,0 +1,150 @@
+#!/usr/bin/env node
+// Một lệnh kiểm, chạy giống nhau ở máy và CI. Không dùng thư viện ngoài.
+//   node harness/check.mjs --fast      tệp đang commit (bản đã git add)
+//   node harness/check.mjs --full      mọi thứ
+//   node harness/check.mjs --doctor    tự thử các lớp chặn
+//   node harness/check.mjs --validate  chỉ kiểm harness.json
+// Cho CI: --ci, --root <repo cần kiểm>, --config <harness.json của nhánh gốc>, --base <commit mốc>
+// Mã thoát: 0 xanh, 1 đỏ, 3 chưa kiểm đủ (trên CI là 1).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
+import { BaselineError, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
+import { applyExceptions } from './lib/exceptions.mjs';
+import { EXIT, formatReport, overall } from './lib/report.mjs';
+import { EXPECTED_RULES } from './rules/expected.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const MODES = ['--fast', '--full', '--doctor', '--validate'];
+
+export function parseArgs(argv) {
+  const opts = { mode: null, root: process.cwd(), config: null, base: null, ci: false };
+  const value = (i, name) => {
+    if (argv[i + 1] === undefined) throw new Error(`thiếu giá trị cho ${name}`);
+    return argv[i + 1];
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (MODES.includes(a)) {
+      if (opts.mode) throw new Error(`chỉ chọn một trong ${MODES.join(', ')}`);
+      opts.mode = a.slice(2);
+    } else if (a === '--ci') opts.ci = true;
+    else if (a === '--root') opts.root = path.resolve(value(i++, a));
+    else if (a === '--config') opts.config = path.resolve(value(i++, a));
+    else if (a === '--base') opts.base = value(i++, a);
+    else throw new Error(`tham số lạ: ${a}`);
+  }
+  if (!opts.mode) throw new Error(`cần một trong ${MODES.join(', ')}`);
+  return opts;
+}
+
+/** Chỉ kiểm harness.json. CI dùng để báo sớm bản của PR bị hỏng, vì phần kiem đọc bản của nhánh gốc. */
+export function runValidate({ root, config }) {
+  const file = config ?? path.join(root, CONFIG_FILE);
+  const errors = fs.existsSync(file) ? parseConfig(fs.readFileSync(file, 'utf8')).errors : [`${CONFIG_FILE}: không có tệp`];
+  return errors.length
+    ? { text: `harness.json SAI:\n${errors.map((e) => `  - ${e}`).join('\n')}`, exitCode: EXIT.red }
+    : { text: 'harness.json hợp lệ', exitCode: EXIT.green };
+}
+
+/** Nạp mọi tệp trong rules/. Thiếu luật nào so với danh sách mong đợi thì trả vào missing. */
+export async function loadRules(dir = path.join(HERE, 'rules')) {
+  const names = fs.readdirSync(dir).filter((n) => n.endsWith('.mjs') && n !== 'expected.mjs').sort();
+  const rules = [];
+  for (const n of names) rules.push((await import(pathToFileURL(path.join(dir, n)).href)).default);
+  const have = new Set(rules.map((r) => r.id));
+  rules.sort((a, b) => EXPECTED_RULES.indexOf(a.id) - EXPECTED_RULES.indexOf(b.id));
+  return { rules, missing: EXPECTED_RULES.filter((id) => !have.has(id)) };
+}
+
+const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: [finding], notes: [], ms: 0 });
+
+export function buildContext({ root, mode, ci, config, base }) {
+  const changes = listChanges(root, base, mode);
+  const readDisk = (p) => {
+    const abs = path.join(root, p);
+    return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  };
+  return {
+    root, mode, ci, config, base, changes,
+    files: () => listFiles(root, mode),
+    baseFiles: () => listFilesAt(root, base.sha),
+    read: (p) => (mode === 'fast' ? showFile(root, '', p) : readDisk(p)),
+    readBase: (p) => (base.sha ? showFile(root, base.sha, p) : null),
+  };
+}
+
+async function runRule(rule, ctx, shared) {
+  const started = Date.now();
+  let result;
+  if (!rule.modes.includes(ctx.mode)) return null;
+  try {
+    result = { findings: [], notes: [], ...(await rule.run(ctx)), id: rule.id, title: rule.title };
+    if (result.findings.length && result.status === 'ok') throw new Error('luật trả lỗi nhưng lại ghi là đạt');
+  } catch (e) {
+    result = problem(rule.id, rule.title, { message: `phép kiểm không chạy được: ${e.message}`, fix: 'Đây là lỗi của bộ khung hoặc của môi trường, không được bỏ qua.' });
+  }
+  return { ...applyExceptions(result, shared), ms: Date.now() - started };
+}
+
+/** Trả { results, text, exitCode }. now đổi được để test. */
+export async function runCheck({ root, mode, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
+  const done = (results) => {
+    const kind = overall(results);
+    const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
+    return { results, text: formatReport(results, { ci }), exitCode };
+  };
+
+  const file = configPath ?? path.join(root, CONFIG_FILE);
+  if (!fs.existsSync(file)) {
+    return done([problem('config', 'Cấu hình', { file: CONFIG_FILE, message: 'không có tệp cấu hình', fix: 'Chạy init để cài bộ khung.' })]);
+  }
+  const { config, errors } = parseConfig(fs.readFileSync(file, 'utf8'));
+  if (errors.length) {
+    return done([{ ...problem('config', 'Cấu hình', null), findings: errors.map((message) => ({ message })) }]);
+  }
+
+  let base;
+  try {
+    base = resolveBase(root, { mode, mainBranches: config.mainBranches, explicit });
+  } catch (e) {
+    if (!(e instanceof BaselineError)) throw e;
+    return done([problem('baseline', 'Mốc so sánh', { message: e.message, fix: e.fix })]);
+  }
+
+  const { rules, missing } = await loadRules(rulesDir);
+  const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
+  const ctx = buildContext({ root, mode, ci, config, base });
+  const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
+  for (const rule of rules) {
+    const r = await runRule(rule, ctx, shared);
+    if (r) results.push(r);
+  }
+  const baseReason = {
+    initial: 'repo chưa có mốc, lần này được lấy làm mốc đầu tiên',
+    'head-fallback': 'không tính được điểm rẽ khỏi nhánh chính nên chỉ so với commit trước; CI sẽ so đủ',
+  }[base.kind];
+  if (baseReason) results.push({ id: 'baseline', title: 'Mốc so sánh', status: 'ok', reason: baseReason, findings: [], notes: [], ms: 0 });
+  return done(results);
+}
+
+async function main() {
+  let opts;
+  try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`Lỗi tham số: ${e.message}`); process.exit(EXIT.red); }
+  try {
+    const runners = {
+      doctor: async () => (await import('./doctor.mjs')).runDoctor(opts),
+      validate: async () => runValidate(opts),
+    };
+    const { text, exitCode } = await (runners[opts.mode] ?? (() => runCheck(opts)))();
+    console.log(text);
+    process.exitCode = exitCode;
+  } catch (e) {
+    console.error(`ĐỎ: phép kiểm bị hỏng giữa chừng: ${e.stack ?? e.message}`);
+    process.exitCode = EXIT.red;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
