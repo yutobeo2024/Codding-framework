@@ -6,7 +6,7 @@ import path from 'node:path';
 import boundaries, { collectViolations } from '../core/rules/boundaries.mjs';
 import browserSafe from '../core/rules/browser-safe.mjs';
 import { KNOWN_FILE } from '../core/lib/known-violations.mjs';
-import { commitAll, write } from './helpers.mjs';
+import { commitAll, tmpDir, write } from './helpers.mjs';
 import { configOf, featureRepo, runRule } from './feature-repo.mjs';
 
 const INSIDE = 'src/features/orders/data/orders.ts';
@@ -82,7 +82,23 @@ test('số tệp quét được lệch số tệp nguồn, hoặc featureRoots t
   assert.equal(unreadable.status, 'fail');
   assert.deepEqual(failed(unreadable), ['src/features/stock/ui/Old.vue:']);
   const typo = await runRule(boundaries, featureRepo({}, { config: { featureRoots: ['src/feature'] } }));
-  assert.match(typo.findings[0].message, /không có tệp nguồn nào/);
+  assert.match(typo.findings[0].message, /"src\/feature" ở mục featureRoots.*không có tệp code nào/);
+});
+
+test('xóa tính năng cuối cùng: ghi chú nhắc gỡ khỏi harness.json; quên gỡ thì lần sau đỏ, gỡ rồi thì hết đỏ',async () => {
+  const root = featureRepo({ 'src/main.ts': 'export const app = {};\n' });
+  commitAll(root, 'việc trước');
+  fs.renameSync(path.join(root, 'src/features'), path.join(tmpDir('da-xoa'), 'features'));
+  const r = await runRule(boundaries, root);
+  assert.deepEqual([r.status, r.findings], ['ok', []]);
+  assert.match(r.notes[0].message, /src\/features.*vừa hết tệp.*featureRoots trong harness\.json/);
+
+  commitAll(root, 'xóa tính năng');
+  commitAll(root, 'việc sau');
+  assert.equal((await runRule(boundaries, root)).status, 'fail');
+  const stale = configOf(root);
+  write(root, { 'harness.json': { ...stale, featureRoots: [] } });
+  assert.equal((await runRule(boundaries, root, 'full', stale)).status, 'ok', 'CI vẫn dùng harness.json cũ của nhánh gốc, PR sửa nó không được kẹt');
 });
 
 test('bản chưa git add không làm kẹt pre-commit',async () => {

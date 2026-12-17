@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import browserSafe from '../core/rules/browser-safe.mjs';
 import boundaries, { collectViolations } from '../core/rules/boundaries.mjs';
 import { KNOWN_FILE } from '../core/lib/known-violations.mjs';
-import { commitAll, write } from './helpers.mjs';
+import { commitAll, tmpDir, write } from './helpers.mjs';
 import { configOf, featureRepo, runRule } from './feature-repo.mjs';
 
 const PAGE = 'src/features/stock/ui/StockPage.tsx';
@@ -123,9 +125,19 @@ test('thư mục lồng nhau: khai hẹp hơn thắng; trỏ sai chỗ hoặc kh
     assert.ok(chains(await runRule(browserSafe, webRepo(bad, roots))).includes(`${MAIN} -> src/server/db.ts`), JSON.stringify(roots));
   }
   for (const roots of [{ browserRoots: ['src/wed'] }, { serverRoots: ['src/sever'] }]) {
-    assert.match((await runRule(browserSafe, webRepo({}, roots))).findings[0].message, /không có tệp nguồn nào/);
+    assert.match((await runRule(browserSafe, webRepo({}, roots))).findings[0].message, /không có tệp code nào/);
   }
   assert.match((await runRule(browserSafe, webRepo({}, { serverRoots: ['src/web', 'src/server'] }))).findings[0].message, /khai ở cả/);
+});
+
+test('thay đổi này vừa dọn hết thư mục web và máy chủ: ghi chú, không đỏ',async () => {
+  const root = webRepo({ 'src/shared/rows.ts': 'export const rows = [];\n' });
+  commitAll(root, 'việc trước');
+  const away = tmpDir('da-xoa');
+  for (const d of ['web', 'server']) fs.renameSync(path.join(root, 'src', d), path.join(away, d));
+  const r = await runRule(browserSafe, root);
+  assert.deepEqual([r.status, r.findings], ['ok', []]);
+  assert.deepEqual(r.notes.map((n) => /browserRoots|serverRoots/.exec(n.message)[0]), ['browserRoots', 'serverRoots']);
 });
 
 test('mở rộng phạm vi ở repo đang chạy: vi phạm vừa lọt vào phạm vi thì ghi danh sách được, trong phạm vi cũ thì không',async () => {
