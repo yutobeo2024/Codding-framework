@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { emptyRoots, featureRoots, findTool, isSource, lineOf, locate, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
 import { listFiles } from '../lib/git.mjs';
+import { globEdges } from '../lib/import-glob.mjs';
 import { judge } from '../lib/known-violations.mjs';
 import { collectBrowserUnsafe } from './browser-safe.mjs';
 
@@ -13,7 +14,7 @@ const DOORS = ['index.ts', 'ui/index.ts'];
 const LOCAL_SPECIFIER = /^(?:\.{0,2}\/|[@~#]\/|[~#])/;
 
 /** Trả { violations, findings, notes }, hoặc { status, reason } khi không quét được. */
-function collect({ root, config, files }) {
+function collect({ root, config, files, ctx }) {
   const roots = featureRoots(config);
   if (!roots.length) return { status: 'not-applicable', reason: 'ranh giới tính năng: featureRoots đang trống' };
   const { tool, ...stop } = findTool(root, config);
@@ -23,7 +24,7 @@ function collect({ root, config, files }) {
   const result = scan({ root, config, tool, files: [...new Set([...tracked, ...onDisk])], typeImports: true });
   if (result.status) return result;
 
-  const findings = emptyRoots(root, config, 'featureRoots');
+  const { findings, notes } = emptyRoots({ root, config, ctx }, 'featureRoots');
   const scanned = new Set(result.groups.flatMap((g) => [...g.graph.keys()]).filter((f) => isSource(f) && locateRoot(f, roots)));
   const missed = [...onDisk].filter((f) => !scanned.has(f));
   const extra = [...scanned].filter((f) => !onDisk.has(f));
@@ -35,19 +36,20 @@ function collect({ root, config, files }) {
   }
 
   const violations = [];
-  const notes = [];
+  const globs = globEdges({ root, files });
+  notes.push(...globs.notes);
   for (const { files: own, graph } of result.groups) {
     for (const from of own) {
       if (!tracked.has(from)) continue;
       const home = locate(from, roots)?.feature;
-      for (const { module, resolved, couldNotResolve } of graph.get(from) ?? []) {
+      for (const { module, resolved, couldNotResolve, line, glob } of [...graph.get(from) ?? [], ...globs.edges.get(from) ?? []]) {
         if (couldNotResolve && LOCAL_SPECIFIER.test(module)) {
           notes.push({ file: from, line: lineOf(root, from, module), message: `không lần ra "${module}" trỏ tới đâu nên chưa kiểm được import này` });
         }
         const target = locate(resolved, roots);
         if (!target || target.feature === home || DOORS.includes(target.inner)) continue;
         if (violations.some((v) => v.from === from && v.to === resolved)) continue;
-        violations.push({ rule: ID, from, to: resolved, module });
+        violations.push({ rule: ID, from, to: resolved, glob, line: line ?? lineOf(root, from, module) });
       }
     }
   }
@@ -76,16 +78,16 @@ export default {
   title: 'Các tính năng gọi nhau qua cửa',
   modes: ['fast', 'full'],
   async run(ctx) {
-    const found = collect({ root: ctx.root, config: ctx.config, files: ctx.files() });
+    const found = collect({ root: ctx.root, config: ctx.config, files: ctx.files(), ctx });
     if (found.status) return found;
     const roots = featureRoots(ctx.config);
     const judged = judge(ctx, ID, found.violations.map(({ rule, from, to }) => ({ rule, from, to })), ({ from, to }) => {
       const { feature } = locate(to, roots);
-      const { module } = found.violations.find((v) => v.from === from && v.to === to);
+      const { line, glob } = found.violations.find((v) => v.from === from && v.to === to);
       return {
         file: from,
-        line: lineOf(ctx.root, from, module),
-        message: `import thẳng vào bên trong tính năng ${feature}: ${to}`,
+        line,
+        message: `${glob ? 'import.meta.glob lấy' : 'import'} thẳng vào bên trong tính năng ${feature}: ${to}`,
         fix: `Import qua ${feature}/index.ts (máy chủ) hoặc ${feature}/ui/index.ts (giao diện). Thiếu gì thì cho cửa đó xuất ra, không chép code sang.`,
       };
     }, (v, config) => locate(v.to, featureRoots(config)) !== null);

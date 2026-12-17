@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CONFIG_FILE } from './config.mjs';
 import { runFile } from './run.mjs';
 
 const CHILD = fileURLToPath(new URL('./depcruise-child.mjs', import.meta.url));
@@ -40,13 +41,39 @@ export function sourcesOnDisk(root, roots) {
   return found;
 }
 
-/** Thư mục khai trong config[field] mà không có tệp nguồn nào: gõ nhầm thì phép kiểm sẽ xanh giả. */
-export function emptyRoots(root, config, field) {
-  return rootsOf(config, field).filter((r) => !sourcesOnDisk(root, [r]).size).map((r) => ({
-    file: r,
-    message: `${field} trỏ tới thư mục không có tệp nguồn nào`,
-    fix: 'Sửa lại đường dẫn trong harness.json. Muốn xóa hay đổi tên thư mục thì sửa harness.json bằng một PR trước.',
-  }));
+const MEANING = {
+  featureRoots: 'nơi chứa các tính năng',
+  browserRoots: 'code chỉ chạy trong trình duyệt',
+  serverRoots: 'code chỉ chạy ở máy chủ',
+};
+
+/** harness.json trong chính thay đổi đang xét. Trên CI nó khác config, vì config lấy từ nhánh gốc. */
+function configInChange(ctx) {
+  try { return JSON.parse(ctx.read(CONFIG_FILE)); } catch { return null; }
+}
+
+/**
+ * Thư mục khai trong config[field] mà không có tệp nguồn nào: gõ nhầm thì phép kiểm sẽ xanh giả, nên đỏ.
+ * Chỉ ghi chú khi chính thay đổi này vừa dọn hết tệp ở đó, hoặc đã gỡ thư mục khỏi harness.json.
+ * ctx không có (init đo hiện trạng) thì không có mốc để so.
+ */
+export function emptyRoots({ root, config, ctx }, field) {
+  const findings = [];
+  const notes = [];
+  for (const dir of rootsOf(config, field).filter((r) => !sourcesOnDisk(root, [r]).size)) {
+    const declared = ctx && configInChange(ctx);
+    if (declared && !rootsOf(declared, field).includes(dir)) continue;
+    if (ctx?.baseFiles().some((f) => isSource(f) && within(f, dir))) {
+      notes.push({ file: dir, message: `thư mục "${dir}" vừa hết tệp, gỡ nó khỏi ${field} trong harness.json ngay trong lần này, nếu không lần sau sẽ đỏ` });
+      continue;
+    }
+    findings.push({
+      file: dir,
+      message: `harness.json khai thư mục "${dir}" ở mục ${field} (${MEANING[field]}), nhưng ở đó không có tệp code nào nên không có gì để kiểm`,
+      fix: `Gõ nhầm tên thư mục thì sửa lại mục ${field} trong harness.json cho đúng. Thư mục đã xóa thì gỡ nó khỏi mục đó.`,
+    });
+  }
+  return { findings, notes };
 }
 
 /**
