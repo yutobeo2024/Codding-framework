@@ -68,7 +68,7 @@ test('featureRoots trống: chưa áp dụng; thiếu công cụ hoặc TypeScri
   for (const rule of [boundaries, browserSafe]) {
     const empty = await runRule(rule, featureRepo(bad, { config: { featureRoots: [] } }));
     assert.equal(empty.status, 'not-applicable');
-    assert.match(empty.reason, /ranh giới tính năng/);
+    assert.match(empty.reason, /ranh giới.*trống/);
     const noTool = await runRule(rule, featureRepo(bad, { modules: 'none' }));
     assert.deepEqual([noTool.status, /dependency-cruiser/.test(noTool.reason)], ['unchecked', true]);
     const ts7 = await runRule(rule, featureRepo(bad, { modules: { typescript: '7.0.2' } }));

@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { scan } from '../core/lib/depcruise.mjs';
-import { runShell } from '../core/lib/run.mjs';
+import { runFile, runShell } from '../core/lib/run.mjs';
 import boundaries from '../core/rules/boundaries.mjs';
 import browserSafe from '../core/rules/browser-safe.mjs';
 import { configOf, EXAMPLE, skip } from './feature-repo.mjs';
-import { tmpDir } from './helpers.mjs';
+import { commitAll, gitIn, tmpDir } from './helpers.mjs';
 
 const config = configOf(EXAMPLE);
 const manifest = JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'manifest.json'), 'utf8'));
@@ -22,6 +22,26 @@ test('mẫu đạt luật 8 và 9', { skip }, async () => {
   for (const rule of [boundaries, browserSafe]) {
     assert.deepEqual(await rule.run(ctx), { status: 'ok', findings: [], notes: [] }, rule.id);
   }
+});
+
+test('mẫu đạt check --full ở một repo riêng; không có Postgres thì chỉ mục đó chưa kiểm', { skip }, async (t) => {
+  const root = tmpDir('mau');
+  const own = new Set(['node_modules', 'dist', '.data']);
+  fs.cpSync(EXAMPLE, root, { recursive: true, filter: (p) => !own.has(path.relative(EXAMPLE, p)) });
+  // Có filter thì Node chép bằng mã JavaScript; bản không filter ghi sai chỗ khi đường dẫn Windows có dấu.
+  fs.cpSync(new URL('../core/', import.meta.url), path.join(root, 'harness'), { recursive: true, filter: () => true });
+  fs.symlinkSync(path.join(EXAMPLE, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  gitIn(root, 'init', '-q', '-b', 'main');
+  for (const [k, v] of [['user.name', 'Nguoi Thu'], ['user.email', 'nguoi-thu@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', '.git/hooks']]) gitIn(root, 'config', k, v);
+  commitAll(root, 'mẫu');
+
+  const { DATABASE_URL_TEST: _, ...env } = process.env;
+  const r = runFile(process.execPath, ['harness/check.mjs', '--full'], { cwd: root, env });
+  t.diagnostic(`\n${r.stdout}${r.stderr}`);
+  assert.equal(r.code, 3, r.stdout);
+  const unchecked = r.stdout.split('\n').filter((l) => l.startsWith('  CHƯA KIỂM'));
+  assert.ok(unchecked.some((l) => l.includes('DATABASE_URL_TEST')));
+  assert.deepEqual(unchecked.filter((l) => !/DATABASE_URL_TEST|gitleaks/.test(l)), []);
 });
 
 test('gói gửi cho trình duyệt không có mã cơ sở dữ liệu', { skip }, () => {

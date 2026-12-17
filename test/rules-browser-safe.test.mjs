@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import browserSafe from '../core/rules/browser-safe.mjs';
 import boundaries, { collectViolations } from '../core/rules/boundaries.mjs';
 import { KNOWN_FILE } from '../core/lib/known-violations.mjs';
-import { write } from './helpers.mjs';
+import { commitAll, write } from './helpers.mjs';
 import { configOf, featureRepo, runRule, skip } from './feature-repo.mjs';
 
 const PAGE = 'src/features/stock/ui/StockPage.tsx';
@@ -70,6 +70,75 @@ test('import động và tệp test trong ui/: động thì đỏ, test thì kh�
     'src/features/stock/ui/StockPage.test.tsx': "import { stockRoutes } from '../index.ts';\nvoid stockRoutes;\n",
   }));
   assert.deepEqual(r.findings.map((f) => f.file), [PAGE]);
+});
+
+// Thư mục web và máy chủ nằm ngoài các tính năng.
+const ROOTS = { browserRoots: ['src/web'], serverRoots: ['src/server'] };
+const MAIN = 'src/web/main.tsx';
+const SERVER = {
+  'src/server/db.ts': 'export type Row = { id: number };\nexport const db = {};\n',
+  'src/shared/rows.ts': "export { db } from '../server/db.ts';\nexport type { Row } from '../server/db.ts';\n",
+  [MAIN]: "import { StockPage } from '../features/stock/ui/index.ts';\nexport const app = <StockPage />;\n",
+};
+const webRepo = (files, config = {}) => featureRepo({ ...SERVER, ...files }, { config: { ...ROOTS, ...config } });
+
+test('trang web ngoài tính năng import cửa máy chủ: đỏ', { skip }, async () => {
+  const r = await runRule(browserSafe, webRepo({ [MAIN]: "import { orderRoutes } from '../features/orders/index.ts';\nexport const app = orderRoutes;\n" }));
+  assert.deepEqual(chains(r), [`${MAIN} -> src/features/orders/index.ts`]);
+});
+
+test('trang web đi vòng qua thư mục dùng chung tới thư mục máy chủ: đỏ', { skip }, async () => {
+  const r = await runRule(browserSafe, webRepo({ [MAIN]: "import { db } from '../shared/rows.ts';\nexport const app = db;\n" }));
+  assert.deepEqual(chains(r), [`${MAIN} -> src/shared/rows.ts -> src/server/db.ts`]);
+});
+
+test('ui/ của tính năng import thư mục máy chủ: đỏ', { skip }, async () => {
+  const r = await runRule(browserSafe, webRepo(page("import { db } from '../../../server/db.ts';", '<p>{String(db)}</p>')));
+  assert.deepEqual(chains(r), [`${PAGE} -> src/server/db.ts`]);
+});
+
+test('chỉ import type qua cả ba đường đó: xanh; test và tệp khai kiểu của trang web không làm nhiễu', { skip }, async () => {
+  const r = await runRule(browserSafe, webRepo({
+    ...page("import type { Row } from '../../../server/db.ts';\nexport type R = Row;"),
+    [MAIN]: "import type { orderRoutes } from '../features/orders/index.ts';\nimport type { Row } from '../shared/rows.ts';\nexport type X = [typeof orderRoutes, Row];\n",
+    'src/web/main.test.ts': "import { db } from '../server/db.ts';\nvoid db;\n",
+    'src/web/env.d.ts': "declare module '*.svg';\n",
+  }));
+  assert.deepEqual([r.status, r.findings, r.notes], ['ok', [], []]);
+});
+
+test('không có tính năng nào vẫn giữ được ranh giới web và máy chủ', { skip }, async () => {
+  const files = { [MAIN]: "import { db } from '../server/db.ts';\nexport const app = db;\n" };
+  const root = webRepo(files, { featureRoots: [] });
+  assert.deepEqual(chains(await runRule(browserSafe, root)), [`${MAIN} -> src/server/db.ts`]);
+  assert.equal((await runRule(boundaries, root)).status, 'not-applicable');
+  assert.deepEqual(await collectViolations({ root, config: configOf(root) }), [{ rule: 'browser-safe', from: MAIN, to: 'src/server/db.ts' }]);
+  const noTarget = await runRule(browserSafe, webRepo(files, { featureRoots: [], serverRoots: [] }));
+  assert.match(noTarget.notes[0].message, /chưa khai serverRoots/);
+});
+
+test('thư mục lồng nhau: khai hẹp hơn thắng; trỏ sai chỗ hoặc khai cả hai bên: đỏ', { skip }, async () => {
+  const bad = { [MAIN]: "import { db } from '../server/db.ts';\nexport const app = db;\n" };
+  for (const roots of [{ browserRoots: ['src'], serverRoots: ['./src/server/'] }, { browserRoots: ['src/web'], serverRoots: ['src'] }]) {
+    assert.ok(chains(await runRule(browserSafe, webRepo(bad, roots))).includes(`${MAIN} -> src/server/db.ts`), JSON.stringify(roots));
+  }
+  for (const roots of [{ browserRoots: ['src/wed'] }, { serverRoots: ['src/sever'] }]) {
+    assert.match((await runRule(browserSafe, webRepo({}, roots))).findings[0].message, /không có tệp nguồn nào/);
+  }
+  assert.match((await runRule(browserSafe, webRepo({}, { serverRoots: ['src/web', 'src/server'] }))).findings[0].message, /khai ở cả/);
+});
+
+test('mở rộng phạm vi ở repo đang chạy: vi phạm vừa lọt vào phạm vi thì ghi danh sách được, trong phạm vi cũ thì không', { skip }, async () => {
+  const entry = { rule: 'browser-safe', from: MAIN, to: 'src/server/db.ts' };
+  const root = webRepo({ [MAIN]: "import { db } from '../server/db.ts';\nexport const app = db;\n" }, { browserRoots: [], serverRoots: [] });
+  const oldConfig = configOf(root);
+  write(root, { 'harness.json': { ...oldConfig, ...ROOTS }, [KNOWN_FILE]: [entry] });
+  assert.equal((await runRule(browserSafe, root)).status, 'ok');
+  assert.equal((await runRule(browserSafe, root, 'full', oldConfig)).status, 'ok', 'CI dùng harness.json của nhánh gốc cũng không kẹt');
+  commitAll(root, 'đã mở rộng');
+  commitAll(root, 'việc sau'); // ở nhánh chính mốc là commit trước, nên cần thêm một commit
+  write(root, { [KNOWN_FILE]: [entry, { ...entry, from: 'src/web/khac.tsx' }] });
+  assert.deepEqual((await runRule(browserSafe, root)).findings.map((f) => f.file), [KNOWN_FILE]);
 });
 
 test('vi phạm cũ trong danh sách thành ghi chú; init đo được cả hai luật', { skip }, async () => {
