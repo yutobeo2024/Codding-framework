@@ -63,7 +63,7 @@ test('lệnh: chọn script chỉ kiểm, dựng lệnh từ công cụ đã cà
 
 test('tsconfig chỉ trỏ sang tệp khác: không dựng lệnh "tsc --noEmit" vì nó kiểm 0 tệp', () => {
   const { missing, config } = build({
-    'tsconfig.json': '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }', 'tsconfig.app.json': '{}',
+    'tsconfig.json': '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }', 'tsconfig.app.json': { compilerOptions: { strict: true }, include: ['src'] },
     'package.json': packageJson({ scripts: { ...SCRIPTS, types: undefined } }),
   });
   assert.deepEqual(missing.map((m) => m.kind), ['types']);

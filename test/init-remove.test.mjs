@@ -34,12 +34,12 @@ test('gỡ ra: repo có sẵn đủ thứ trở về đúng như trước khi c�
 });
 
 test('gỡ ra: tệp do init tạo mới thì biến mất, tính năng mẫu ở lại', async () => {
-  const root = target({ 'package.json': packageJson({ dependencies: { hono: '1', react: '1' } }), 'tsconfig.json': '{}' });
+  const root = target({ 'package.json': packageJson({ dependencies: { hono: '1', react: '1' } }), 'tsconfig.json': { compilerOptions: { strict: true } } });
   const kit = fakeKit();
   await runInit({ root, sourceDir: kit, apply: true });
   const { text } = await runInit({ root, sourceDir: kit, remove: true, apply: true });
   assert.deepEqual(Object.keys(snapshot(root)).sort(), [
-    'package.json', 'src/features/ghi-chu/ghi-chu.test.ts', 'src/features/ghi-chu/index.ts', 'src/features/ghi-chu/ui/index.ts', 'tsconfig.json',
+    'package.json', 'src/features/ghi-chu/ghi-chu.test.ts', 'src/features/ghi-chu/index.ts', 'src/features/ghi-chu/ui/index.ts', 'src/server/app.ts', 'tsconfig.json', 'vitest.config.ts',
   ]);
   assert.match(text, /src\/features\/ghi-chu/);
 });

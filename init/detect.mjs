@@ -2,7 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git, listFiles } from '../core/lib/git.mjs';
-import { matchGlob } from '../core/lib/glob.mjs';
+import { matchAny, matchGlob } from '../core/lib/glob.mjs';
+import { isSource } from '../core/lib/source.mjs';
+import { countLines } from '../core/rules/max-lines.mjs';
+import { detectRuntimeRoots } from './runtime-roots.mjs';
+import { chooseTsconfig } from './tsconfig.mjs';
 
 export class InitError extends Error {}
 
@@ -68,13 +72,16 @@ function describePackage(root, dir, files, rootJson) {
   const json = readJson(root, join(dir, 'package.json')) ?? {};
   const has = (p) => fs.existsSync(path.join(root, dir, p));
   const own = files.filter((f) => dir === '.' || f.startsWith(`${dir}/`));
-  const references = has('tsconfig.json') && /"references"\s*:/.test(readText(root, join(dir, 'tsconfig.json')));
+  const tsconfig = chooseTsconfig((p) => (has(p) ? readText(root, join(dir, p)) : null));
   return {
     dir,
     scripts: json.scripts ?? {},
     deps: { ...depsOf(rootJson), ...depsOf(json) },
-    tsconfig: references && has('tsconfig.app.json') ? 'tsconfig.app.json' : has('tsconfig.json') ? 'tsconfig.json' : null,
-    references,
+    hasTsconfig: has('tsconfig.json'),
+    tsconfig: tsconfig.file,
+    tsconfigReal: tsconfig.real,
+    tsconfigNote: tsconfig.note,
+    references: tsconfig.references,
     eslintConfig: own.some((f) => /^eslint\.config\.[cm]?[jt]s$/.test(dir === '.' ? f : f.slice(dir.length + 1))),
     hasSource: own.some((f) => SOURCE.test(f)),
     hasPostgresTests: own.some((f) => matchGlob(f, '*.pg.test.ts')),
@@ -108,11 +115,9 @@ function detectMigrations(root, files) {
   return [...found.values()];
 }
 
-/** Số dòng như trình soạn thảo hiện; dấu xuống dòng ở cuối không tạo thêm dòng. */
-const countLines = (text) => text.split(/\r\n|\n|\r/).length - (/[\r\n]$/.test(text) || text === '' ? 1 : 0);
-
+/** Đếm đúng như luật max-lines, để con số in ra khớp với lúc kiểm. */
 export function filesOverLimit(root, files, { limit, exclude }) {
-  return files.filter((f) => SOURCE.test(f) && !f.startsWith('harness/') && !exclude.some((p) => matchGlob(f, p)))
+  return files.filter((f) => isSource(f) && !matchAny(f, exclude))
     .map((file) => ({ file, lines: countLines(readText(root, file) ?? '') }))
     .filter((f) => f.lines > limit)
     .sort((a, b) => b.lines - a.lines);
@@ -121,17 +126,22 @@ export function filesOverLimit(root, files, { limit, exclude }) {
 const detectFeatureRoots = (files) => [...new Set(files
   .map((f) => /^((?:.*\/)?(?:src|app)\/features)\/[^/]+\/.+\.[cm]?[jt]sx?$/.exec(f)?.[1]).filter(Boolean))].sort();
 
-/** Sự thật về repo sau khi thêm các tệp của tính năng mẫu, để harness.json khớp ngay từ đầu. */
+const detectLayout = (root, { files, packages, monorepo }, read) => ({
+  migrations: detectMigrations(root, files),
+  featureRoots: detectFeatureRoots(files),
+  ...detectRuntimeRoots({ files, packages, monorepo, read }),
+});
+
+/** Sự thật về repo sau khi thêm các tệp { path, content } của tính năng mẫu, để harness.json khớp ngay từ đầu. */
 export function withExtraFiles(facts, root, extra) {
-  const files = [...new Set([...facts.files, ...extra])];
-  const postgres = extra.some((f) => matchGlob(f, '*.pg.test.ts'));
-  return {
+  const added = new Map(extra.map((f) => [f.path, f.content]));
+  const postgres = [...added.keys()].some((f) => matchGlob(f, '*.pg.test.ts'));
+  const next = {
     ...facts,
-    files,
-    migrations: detectMigrations(root, files),
-    featureRoots: detectFeatureRoots(files),
+    files: [...new Set([...facts.files, ...added.keys()])],
     packages: facts.packages.map((p) => ({ ...p, hasPostgresTests: p.hasPostgresTests || postgres })),
   };
+  return { ...next, ...detectLayout(root, next, (p) => added.get(p) ?? readText(root, p)) };
 }
 
 export function detectRepo(root) {
@@ -157,8 +167,7 @@ export function detectRepo(root) {
     packages,
     rootPackage: rootJson ? describePackage(root, '.', files, rootJson) : null,
     mainBranch: detectMainBranch(root),
-    migrations: detectMigrations(root, files),
-    featureRoots: detectFeatureRoots(files),
+    ...detectLayout(root, { files, packages, monorepo }, (p) => readText(root, p)),
     workflows: files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)),
     hasClaudeMd: fs.existsSync(path.join(root, 'CLAUDE.md')),
   };
