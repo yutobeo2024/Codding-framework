@@ -2,15 +2,19 @@
 // Hiểu cách gọi của Vitest, Jest, Playwright và node:test.
 import { lineAt, splitSource } from './source.mjs';
 
-const MODIFIERS = 'only|skip|todo|fixme|skipIf|runIf|concurrent|sequential|serial|fails|each|for';
+const MODIFIERS = 'only|skip|todo|fixme|skipIf|runIf|concurrent|sequential|serial|fails|failing|each|for';
 const HEAD = new RegExp(`(?<![\\w$.])(it|test|xit|xtest|fit|describe|suite|xdescribe|fdescribe|t\\s*\\.\\s*test)((?:\\s*\\.\\s*(?:${MODIFIERS})\\b)*)\\s*(?=[(\`<])`, 'g');
 const MORE_MODIFIERS = new RegExp(`\\s*((?:\\.\\s*(?:${MODIFIERS})\\b\\s*)+)(?=[(\`<])`, 'y');
 const OPTIONS = /\s*,\s*\{([^{}]*)\}/y;
-const OPTION_SKIP = /(?:^|,)\s*(skip|only|todo)\s*(?=$|,|:\s*(?!false\b|undefined\b|\s))/g;
-const SKIP_IN_BODY = /(?<![\w$.])(?:t|ctx|context|this)\s*\.\s*(skip|todo)\s*\(/g;
+const OPTION_SKIP = /(?:^|,)\s*(skip|only|todo|fails)\s*(?=$|,|:\s*(?!false\b|undefined\b|\s))/g;
+const CONTEXT_NAMES = ['t', 'ctx', 'context', 'this'];
+// Tên tham số đầu của hàm test, ví dụ (c) => …, c => …, function (c) { … }.
+const FIRST_PARAM = /\s*,\s*(?:async\s*)?(?:function\s*[\w$]*\s*)?\(?\s*([\w$]+)\s*(?:[:,][^()]*)?\)?\s*(?:=>|\{)/y;
+// { skip } hay { skip: tênKhác } được tách ra ở tham số của hàm, hoặc từ một biến.
+const DESTRUCTURED = [/\{([^{}]*)\}[^(){}]*\)\s*(?::[^=(){}]*)?(?:=>|\{)/g, /\b(?:const|let|var)\s*\{([^{}]*)\}\s*(?::[^=]*)?=/g];
 const ASSERTION = /(?<![\w$.])(?:(?:expect|assert|t\s*\.\s*assert)(?:\s*\.\s*\w+)*|expectTypeOf|assertType)\s*(?:<[^()]*>\s*)?\(/g;
 const CHAIN = /\s*\.\s*\w+\s*/y;
-const SKIPPING = new Set(['skip', 'only', 'todo', 'fixme', 'skipIf', 'runIf']);
+const SKIPPING = new Set(['skip', 'only', 'todo', 'fixme', 'skipIf', 'runIf', 'fails', 'failing']);
 
 const squash = (s) => s.replace(/\s+/g, ' ').replace(/\s*\.\s*(?=\w)/g, '.').trim();
 
@@ -90,6 +94,38 @@ function readAssertions(code, text, start, end) {
   return found;
 }
 
+const literal = (name) => name.replaceAll('$', '\\$');
+
+/** Vị trí các lời gọi ctx.skip(), ctx.todo() trong một đoạn mã, với name là tên của ctx. */
+function contextSkips(code, name, start = 0, end = code.length) {
+  const re = new RegExp(`(?<![\\w$.])${literal(name)}\\s*\\.\\s*(skip|todo)\\s*\\(`, 'g');
+  return [...code.slice(start, end).matchAll(re)].map((m) => [start + m.index, m[1]]);
+}
+
+/** Hết khối đang chứa vị trí at: gặp dấu đóng mà không có dấu mở tương ứng. */
+function blockEnd(code, at) {
+  let depth = 0;
+  for (let i = at; i < code.length; i++) {
+    if ('([{'.includes(code[i])) depth++;
+    else if (')]}'.includes(code[i]) && --depth < 0) return i;
+  }
+  return code.length;
+}
+
+/** Lời gọi skip() khi skip được tách ra từ tham số của test, chỉ tìm trong phạm vi của tên đó. */
+function destructuredSkips(code) {
+  const found = [];
+  for (const m of DESTRUCTURED.flatMap((re) => [...code.matchAll(re)])) {
+    for (const [, kind, alias] of m[1].matchAll(/(?:^|,)\s*(skip|todo)\s*(?::\s*([\w$]+)\s*)?(?=,|$)/g)) {
+      const from = m.index + m[0].length;
+      const scope = code.slice(from, blockEnd(code, from));
+      const calls = scope.matchAll(new RegExp(`(?<![\\w$.])${literal(alias ?? kind)}\\s*\\(`, 'g'));
+      found.push(...[...calls].map((c) => [from + c.index, kind]));
+    }
+  }
+  return found;
+}
+
 /**
  * Trả { tests, groups, skips }.
  * tests, groups (describe): { title, line, table, assertions }; table là null nếu không dùng .each.
@@ -100,6 +136,7 @@ export function readTests(text) {
   const tests = [];
   const groups = [];
   const skips = [];
+  const inBody = new Map([...CONTEXT_NAMES.flatMap((name) => contextSkips(code, name)), ...destructuredSkips(code)]);
   for (const m of code.matchAll(HEAD)) {
     if (/\bfunction\s*\*?\s*$/.test(code.slice(Math.max(0, m.index - 20), m.index))) continue;
     const call = readCall(code, text, m.index + m[0].length, m[2]);
@@ -118,10 +155,13 @@ export function readTests(text) {
     const options = stickyMatch(OPTIONS, code, end);
     if (options) kinds.push(...[...options[1].matchAll(OPTION_SKIP)].map((o) => o[1]));
     skips.push(...kinds.map((kind) => ({ line, kind, title })));
+    // Với .each thì tham số đầu là dữ liệu của bảng, không phải ngữ cảnh của test.
+    const param = !isGroup && !call.table && stickyMatch(FIRST_PARAM, code, end + (options?.[0].length ?? 0));
+    if (param) for (const [at, kind] of contextSkips(code, param[1], call.start, call.end)) inBody.set(at, kind);
   }
-  for (const m of code.matchAll(SKIP_IN_BODY)) {
-    const line = lineAt(text, m.index);
-    skips.push({ line, kind: m[1], title: text.split('\n')[line - 1].trim() });
+  for (const [at, kind] of inBody) {
+    const line = lineAt(text, at);
+    skips.push({ line, kind, title: text.split('\n')[line - 1].trim() });
   }
   return { tests, groups, skips };
 }

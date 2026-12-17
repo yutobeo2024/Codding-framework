@@ -75,6 +75,46 @@ test('nới từ một dòng thành cả tệp: đỏ; đổi @ts-ignore thành 
   assert.equal(await status({ 'a.ts': '// @ts-ignore\nx;\n' }, { 'a.ts': '// @ts-expect-error\nx;\n' }), 'ok');
 });
 
+const next = (list, code = 'run(1);') => `// eslint-disable-next-line${list}\n${code}\n`;
+
+test('tắt luật bằng /* eslint luật: "off" */ và oxlint-disable: đỏ', async () => {
+  const r = await compare(rule, {}, {
+    'a.js': '/* eslint no-console: "off" */\n', 'b.js': '/* eslint eqeqeq: 0, "no-eval": ["off"] */\n', 'c.js': "/*\n eslint\n   curly: 'error',\n   no-var: off\n*/\n",
+    'd.ts': '// oxlint-disable-next-line no-console\n', 'e.ts': '/* oxlint-disable */\n', 'f.ts': 'x; // oxlint-disable-line\n',
+  });
+  assert.deepEqual(r.findings.map((f) => f.file).sort(), ['a.js', 'b.js', 'c.js', 'd.ts', 'e.ts', 'f.ts'], messages(r.findings));
+  assert.match(messages(r.findings), /eqeqeq, no-eval/, 'nói rõ tên luật bị tắt');
+  assert.doesNotMatch(messages(r.findings), /curly/);
+});
+
+test('/* eslint */ không tắt luật nào: không đỏ', async () => {
+  assert.equal(await status({}, {
+    'a.js': '/* eslint curly: "error", max-len: ["error", { code: 0, "tabWidth": 0 }], indent: [2, 0] */\n',
+    'b.js': '// eslint no-console: "off" chỉ có tác dụng trong chú thích khối\n/* eslint-env node */\n',
+  }), 'ok');
+});
+
+test('nới một dòng tắt có sẵn: thêm tên luật, đổi sang luật khác, bỏ danh sách để tắt hết: đều đỏ', async () => {
+  const before = { 'a.ts': next(' no-console') };
+  const r = await compare(rule, before, { 'a.ts': next(' no-console, no-eval') });
+  assert.equal(r.findings.length, 1);
+  assert.match(r.findings[0].message, /no-eval/);
+  assert.doesNotMatch(r.findings[0].message, /no-console/);
+  assert.equal(await status(before, { 'a.ts': next(' no-eval') }), 'fail');
+  assert.equal(await status({ 'a.ts': next(' no-console, no-eval') }, { 'a.ts': next('') }), 'fail');
+  assert.equal(await status({ 'a.ts': '/* eslint-disable no-console */\n' }, { 'a.ts': '/* eslint-disable\n   no-console,\n   no-eval\n*/\n' }), 'fail');
+  assert.equal(await status({ 'a.ts': '// biome-ignore lint/a/b: x\nx;\n' }, { 'a.ts': '// biome-ignore lint/a/b lint/a/c: x\nx;\n' }), 'fail');
+});
+
+test('thu hẹp hoặc chỉ sửa lời giải thích của dòng tắt có sẵn: không đỏ', async () => {
+  const before = { 'a.ts': next(' no-console, no-eval -- lý do cũ') };
+  assert.equal(await status(before, { 'a.ts': next(' no-eval, no-console -- lý do mới, rõ hơn') }), 'ok');
+  assert.equal(await status(before, { 'a.ts': next(' no-eval') }), 'ok');
+  assert.equal(await status({ 'a.ts': next('') }, { 'a.ts': next(' no-console, no-eval') }), 'ok', 'từ tắt hết còn tắt hai luật');
+  assert.equal(await status({ 'a.ts': '/* eslint-disable */\nx;\n' }, { 'a.ts': '/* eslint-disable no-console */\nx;\n' }), 'ok');
+  assert.equal(await status({ 'a.ts': next('') }, { 'a.ts': `run(1);\n${next(' no-eval', 'eval(x);')}` }), 'fail', 'dời sang dòng khác là chỗ mới');
+});
+
 test('bớt chỗ tắt: xanh; tệp cũ có chỗ tắt mà sửa dòng khác: xanh', async () => {
   assert.equal(await status({ 'a.ts': `${OFF}${OFF}` }, { 'a.ts': OFF }), 'ok');
   const r = await compare(rule, { 'a.ts': OFF }, { 'a.ts': `${OFF}const a = 1;\n` });

@@ -1,4 +1,5 @@
 // Tìm chỗ MỚI thêm so với mốc, đếm theo từng tệp để dời dòng không bị tính là thêm.
+import { changedText } from './changed-text.mjs';
 
 /** Bớt từng phần tử một: những mục của a không có trong b, so theo key. */
 export function minus(a, b) {
@@ -18,11 +19,12 @@ const once = (make) => {
 
 /** Hai bên của mọi tệp đổi: before() và after() trả kết quả parse(text, path), tệp không có thì []. */
 export function bothSides(ctx, accepts, parse) {
-  const side = (path, read) => (accepts(path) ? parse(read(path) ?? '', path) : []);
+  const { read, readBase } = changedText(ctx);
+  const side = (path, get) => (accepts(path) ? parse(get(path) ?? '', path) : []);
   return ctx.changes.map((c) => ({
     path: c.path,
-    after: once(() => (c.status === 'D' ? [] : side(c.path, ctx.read))),
-    before: once(() => (c.status === 'A' ? [] : side(c.oldPath ?? c.path, ctx.readBase))),
+    after: once(() => (c.status === 'D' ? [] : side(c.path, read))),
+    before: once(() => (c.status === 'A' ? [] : side(c.oldPath ?? c.path, readBase))),
   }));
 }
 
