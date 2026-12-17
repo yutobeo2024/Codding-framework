@@ -15,7 +15,7 @@ const DESTRUCTURED = [/\{([^{}]*)\}[^(){}]*\)\s*(?::[^=(){}]*)?(?:=>|\{)/g, /\b(
 const ASSERTION = /(?<![\w$.])(?:(?:expect|assert|t\s*\.\s*assert)(?:\s*\.\s*\w+)*|expectTypeOf|assertType)\s*(?:<[^()]*>\s*)?\(/g;
 // Cả lời gọi chỉ có tên test, hoặc hàm cuối cùng có thân rỗng (có thể kèm thời hạn ở sau).
 const EMPTY_CALL = /^\(\s*(["'`])\s*\1\s*,?\s*\)$|^\(\s*(["'`])\s*\2\s*,\s*(?:\{[^{}]*\}\s*,\s*)?(?:async\s*)?(?:function\s*[\w$]*\s*)?(?:\([^()]*\)|[\w$]+)\s*(?:=>\s*)?\{\s*\}\s*(?:,[^()]*)?\)$/;
-const CHAIN =/\s*\.\s*\w+\s*/y;
+const CHAIN = /\s*\.\s*\w+\s*/y;
 const SKIPPING = new Set(['skip', 'only', 'todo', 'fixme', 'skipIf', 'runIf', 'fails', 'failing']);
 
 const squash = (s) => s.replace(/\s+/g, ' ').replace(/\s*\.\s*(?=\w)/g, '.').trim();
