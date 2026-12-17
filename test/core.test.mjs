@@ -32,6 +32,7 @@ test('mẫu đường dẫn', () => {
   assert.ok(matchGlob('drizzle/0001_a.sql', 'drizzle/*.sql'));
   assert.ok(!matchGlob('drizzle/meta/a.sql', 'drizzle/*.sql'));
   assert.ok(!matchGlob('src/axts', 'src/a.ts'));
+  assert.ok(matchGlob('harness/x\ny', 'harness/**'), 'tên tệp có ký tự xuống dòng không được thoát khỏi mẫu');
 });
 
 test('mốc: nhánh lấy điểm rẽ; nhánh chính lấy commit trước; pre-commit lấy HEAD', () => {

@@ -16,7 +16,7 @@ function toRegExp(pattern) {
     else if (c === ',') re += '|';
     else re += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${re}$`, 's');
 }
 
 export function matchGlob(path, pattern) {

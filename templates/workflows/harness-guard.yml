@@ -1,0 +1,37 @@
+# Phần "tep-canh-gac": PR đổi tệp canh gác thì đỏ. Đỏ không phải là lỗi: người phải tự xem rồi tự bấm gộp.
+# Không đặt phép kiểm này là bắt buộc khi khóa nhánh, nếu không thì nâng cấp nào cũng phải mở khóa.
+#
+# pull_request_target: GitHub lấy workflow này từ nhánh mặc định nên PR không tự sửa hay gỡ được.
+# Vì vậy TUYỆT ĐỐI không tải hay chạy code của PR ở đây, và không chèn dữ liệu của PR vào lệnh shell.
+# guard-check.mjs đọc số PR từ tệp sự kiện, hỏi GitHub qua API và chỉ so dữ liệu.
+name: harness-guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  tep-canh-gac:
+    name: tep-canh-gac
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Lấy máy so từ nhánh mặc định
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: harness
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - name: So tệp canh gác
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node harness/ci/guard-check.mjs
