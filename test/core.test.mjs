@@ -133,6 +133,21 @@ test('không lặng lẽ bỏ qua: thiếu tệp luật, luật bị hỏng, lu�
   assert.equal((await run(fakeRules({}, ['secrets']))).exitCode, 1);
   assert.equal((await run(fakeRules({ secrets: 'khongCo()' }))).exitCode, 1);
   assert.equal((await run(fakeRules({ secrets: "{ status: 'ok', findings: [{ message: 'x' }] }" }))).exitCode, 1);
+  for (const body of ["{ status: 'dat' }", '{}', 'undefined', "{ status: 'fail' }", "{ status: 'unchecked' }", "{ status: 'not-applicable' }"]) {
+    const result = await run(fakeRules({ secrets: body }));
+    assert.equal(result.exitCode, 1, `luật trả ${body} phải đỏ`);
+    assert.match(result.text, /LỖI \[secrets\]/);
+  }
+});
+
+test('phép kiểm để dành cho --full: bản nhanh nói rõ là chưa chạy, bản đầy đủ mà còn để dành là đỏ', async () => {
+  const root = makeRepo();
+  const rulesDir = fakeRules({ secrets: "{ status: 'deferred', reason: '2 tệp cần Postgres' }" });
+  const fast = await runCheck({ root, mode: 'fast', rulesDir });
+  assert.equal(fast.exitCode, 0);
+  assert.match(fast.text, /CHỜ --full: secrets \(2 tệp cần Postgres\)/);
+  assert.match(fast.text, /KẾT QUẢ: XANH bản nhanh, còn 1 phép kiểm chờ --full$/);
+  assert.equal((await runCheck({ root, mode: 'full', rulesDir })).exitCode, 1);
 });
 
 test('thiếu hoặc sai harness.json là đỏ; --config dùng bản của nhánh gốc', async () => {

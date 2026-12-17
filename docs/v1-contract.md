@@ -26,9 +26,9 @@ export default {
 
 | Trả về | Nghĩa |
 |---|---|
-| `status` | `ok`, `fail`, `unchecked` (thiếu công cụ), `not-applicable` (repo không khai) |
-| `reason` | Bắt buộc với `unchecked` và `not-applicable`: một câu ngắn |
-| `findings[]` | `{ file, line, message, fix, amount }`. Có phần tử thì `status` phải là `fail`. `fix` nói cách sửa đúng |
+| `status` | `ok`, `fail`, `unchecked` (thiếu công cụ), `not-applicable` (repo không khai), `deferred` (chỉ ở `fast`: việc để dành cho `full`). Giá trị khác là đỏ |
+| `reason` | Bắt buộc với `unchecked`, `deferred` và `not-applicable`: một câu ngắn |
+| `findings[]` | `{ file, line, message, fix, amount }`. `status` là `fail` khi và chỉ khi có phần tử. `fix` nói cách sửa đúng |
 | `notes[]` | `{ file, line, message }`: cần người xem, không tính là lỗi |
 
 Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exceptions`. Luật ném lỗi thì lõi tính là đỏ.

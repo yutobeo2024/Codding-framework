@@ -16,7 +16,7 @@ export default {
     if (!packages.length) return { status: 'not-applicable', reason: 'harness.json không khai package nào' };
     const files = concurrentTestFiles(ctx);
     if (!files.length) return { status: 'not-applicable', reason: 'repo không có test nào khớp concurrentTests' };
-    if (ctx.mode === 'fast') return { status: 'ok', notes: [{ message: `${files.length} tệp test Postgres chờ --full` }] };
+    if (ctx.mode === 'fast') return { status: 'deferred', reason: `${files.length} tệp test cần Postgres thật` };
     if (!process.env.DATABASE_URL_TEST) {
       return { status: 'unchecked', reason: 'tranh nhau, chờ CI: chưa đặt DATABASE_URL_TEST' };
     }

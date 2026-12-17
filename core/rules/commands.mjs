@@ -51,7 +51,7 @@ export default {
       if (absent.length) remarks.push(`${packageDir(pkg)}: không khai ${absent.join(', ')}`);
       findings.push(...names.filter((n) => pkg[n]).map((n) => runPackageCommand(root, pkg, n)).filter(Boolean));
     }
-    if (mode === 'fast' && !packages.some((p) => touched.has(p))) remarks.push('không package nào có tệp đổi');
+    if (mode === 'fast') remarks.push(packages.some((p) => touched.has(p)) ? 'bản nhanh: chưa build' : 'không package nào có tệp đổi');
     return { status: findings.length ? 'fail' : 'ok', reason: remarks.join('; ') || undefined, findings };
   },
 };

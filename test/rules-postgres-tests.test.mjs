@@ -60,11 +60,11 @@ test('full không có DATABASE_URL_TEST: chưa kiểm; mục commands chạy tes
   assert.deepEqual(ran(r.root), ['types', 'lint', 'testFast', 'build']);
 });
 
-test('không có tệp nào khớp: chưa áp dụng; fast: ghi chú chờ --full', async () => {
+test('không có tệp nào khớp: chưa áp dụng; fast: để dành cho --full, không ghi là đạt', async () => {
   assert.equal((await run(repo({ 'app/a.test.ts': 'x' }), 'full', { db: URL_TEST })).status, 'not-applicable');
   const fast = await run(repo(PG), 'fast', { db: URL_TEST });
-  assert.equal(fast.status, 'ok');
-  assert.match(fast.notes[0].message, /chờ --full/);
+  assert.equal(fast.status, 'deferred');
+  assert.match(fast.reason, /1 tệp test/);
 });
 
 test('test Postgres nằm ngoài mọi package: đỏ', async () => {

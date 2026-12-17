@@ -1,7 +1,8 @@
 // Ghép kết quả các luật thành một trong ba loại, rồi in cho người đọc.
 export const EXIT = { green: 0, red: 1, unchecked: 3 };
 const MAX_FINDINGS = 20;
-const LABEL = { ok: 'đạt', fail: 'LỖI', unchecked: 'CHƯA KIỂM', 'not-applicable': 'CHƯA ÁP DỤNG' };
+export const LABEL = { ok: 'đạt', fail: 'LỖI', unchecked: 'CHƯA KIỂM', deferred: 'CHỜ --full', 'not-applicable': 'CHƯA ÁP DỤNG' };
+export const NEEDS_REASON = ['unchecked', 'deferred', 'not-applicable'];
 
 /** results: [{ id, title, status, findings, notes, reason, ms }] */
 export function overall(results) {
@@ -34,8 +35,9 @@ export function formatReport(results, { ci = false } = {}) {
     out.push(`  ${LABEL[r.status]}: ${r.title}${r.reason ? ` (${r.reason})` : ''}, ${(r.ms / 1000).toFixed(1)} giây`);
   }
   const kind = overall(results);
+  const waiting = results.filter((r) => r.status === 'deferred').length;
   const ending = {
-    green: 'XANH',
+    green: waiting ? `XANH bản nhanh, còn ${waiting} phép kiểm chờ --full` : 'XANH',
     red: 'ĐỎ',
     unchecked: ci ? 'CHƯA KIỂM: trên CI tính là đỏ' : 'CHƯA KIỂM: không thấy lỗi, nhưng còn phép kiểm chưa chạy được',
   };

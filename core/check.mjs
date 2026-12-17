@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
 import { BaselineError, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions } from './lib/exceptions.mjs';
-import { EXIT, formatReport, overall } from './lib/report.mjs';
+import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -85,13 +85,23 @@ function memo(fn) {
   };
 }
 
+/** Luật trả kết quả không hiểu được thì phải đỏ, vì trạng thái lạ mà bỏ qua sẽ thành xanh giả. */
+function resultProblem({ status, reason, findings }, mode) {
+  if (!Object.hasOwn(LABEL, status ?? '')) return `luật trả trạng thái lạ: ${status}`;
+  if ((status === 'fail') !== findings.length > 0) return status === 'fail' ? 'luật ghi là lỗi nhưng không nói lỗi gì' : `luật trả lỗi nhưng lại ghi là ${status}`;
+  if (NEEDS_REASON.includes(status) && !reason) return `luật trả ${status} mà không nói lý do`;
+  if (status === 'deferred' && mode !== 'fast') return 'luật để dành việc cho --full, nhưng đây đã là --full';
+  return null;
+}
+
 async function runRule(rule, ctx, shared) {
   const started = Date.now();
   let result;
   if (!rule.modes.includes(ctx.mode)) return null;
   try {
     result = { findings: [], notes: [], ...(await rule.run(ctx)), id: rule.id, title: rule.title };
-    if (result.findings.length && result.status === 'ok') throw new Error('luật trả lỗi nhưng lại ghi là đạt');
+    const wrong = resultProblem(result, ctx.mode);
+    if (wrong) throw new Error(wrong);
   } catch (e) {
     result = problem(rule.id, rule.title, { message: `phép kiểm không chạy được: ${e.message}`, fix: 'Đây là lỗi của bộ khung hoặc của môi trường, không được bỏ qua.' });
   }
