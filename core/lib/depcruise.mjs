@@ -13,8 +13,9 @@ const clean = (p) => path.posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/
 const within = (p, dir) => dir === '.' || p.startsWith(`${dir}/`);
 const longestFirst = (a, b) => b.length - a.length;
 
-/** Các thư mục chứa tính năng, đã chuẩn hóa. */
-export const featureRoots = (config) => (config.featureRoots ?? []).map(clean).sort(longestFirst);
+/** Các thư mục khai ở config[field], đã chuẩn hóa, đường dẫn dài đứng trước. */
+export const rootsOf = (config, field) => (config?.[field] ?? []).map(clean).sort(longestFirst);
+export const featureRoots = (config) => rootsOf(config, 'featureRoots');
 
 /** Trả { feature, inner } của một tệp nằm trong tính năng, ví dụ { feature: 'src/features/a', inner: 'ui/b.ts' }. */
 export function locate(file, roots) {
@@ -39,6 +40,33 @@ export function sourcesOnDisk(root, roots) {
   return found;
 }
 
+/** Thư mục khai trong config[field] mà không có tệp nguồn nào: gõ nhầm thì phép kiểm sẽ xanh giả. */
+export function emptyRoots(root, config, field) {
+  return rootsOf(config, field).filter((r) => !sourcesOnDisk(root, [r]).size).map((r) => ({
+    file: r,
+    message: `${field} trỏ tới thư mục không có tệp nguồn nào`,
+    fix: 'Sửa lại đường dẫn trong harness.json. Muốn xóa hay đổi tên thư mục thì sửa harness.json bằng một PR trước.',
+  }));
+}
+
+/**
+ * Trả hàm: đường dẫn -> 'browser' (chỉ chạy ở trình duyệt), 'server' (chỉ chạy ở máy chủ) hoặc null (dùng chung).
+ * Trong tính năng thì ui/, api/, data/ và cửa máy chủ quyết định; còn lại theo thư mục khai hẹp nhất.
+ */
+export function zoneOf(config) {
+  const features = featureRoots(config);
+  const areas = [
+    ...rootsOf(config, 'serverRoots').map((dir) => ({ dir, zone: 'server' })),
+    ...rootsOf(config, 'browserRoots').map((dir) => ({ dir, zone: 'browser' })),
+  ].sort((a, b) => longestFirst(a.dir, b.dir));
+  return (file) => {
+    const inner = locate(file, features)?.inner ?? '';
+    if (inner.startsWith('ui/')) return 'browser';
+    if (inner === 'index.ts' || /^(?:api|data)\//.test(inner)) return 'server';
+    return areas.find((a) => within(file, a.dir))?.zone ?? null;
+  };
+}
+
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 function installed(root, config, name) {
@@ -50,7 +78,6 @@ const TS7 = 'repo dùng TypeScript 7, công cụ quét chưa đọc chắc đư�
 
 /** Trả { tool } hoặc kết quả dừng sớm { status, reason }. */
 export function findTool(root, config) {
-  if (!featureRoots(config).length) return { status: 'not-applicable', reason: 'ranh giới tính năng: featureRoots đang trống' };
   const [tool] = installed(root, config, 'dependency-cruiser');
   if (!tool) return { status: 'unchecked', reason: 'chưa cài dependency-cruiser trong repo' };
   const majors = installed(root, config, 'typescript').map((d) => Number.parseInt(readJson(path.join(d, 'package.json')).version, 10));

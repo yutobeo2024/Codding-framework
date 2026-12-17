@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { featureRoots, findTool, isSource, lineOf, locate, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
+import { emptyRoots, featureRoots, findTool, isSource, lineOf, locate, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
 import { listFiles } from '../lib/git.mjs';
 import { judge } from '../lib/known-violations.mjs';
 import { collectBrowserUnsafe } from './browser-safe.mjs';
@@ -14,17 +14,16 @@ const LOCAL_SPECIFIER = /^(?:\.{0,2}\/|[@~#]\/|[~#])/;
 
 /** Trả { violations, findings, notes }, hoặc { status, reason } khi không quét được. */
 function collect({ root, config, files }) {
+  const roots = featureRoots(config);
+  if (!roots.length) return { status: 'not-applicable', reason: 'ranh giới tính năng: featureRoots đang trống' };
   const { tool, ...stop } = findTool(root, config);
   if (!tool) return stop;
-  const roots = featureRoots(config);
   const onDisk = sourcesOnDisk(root, roots);
   const tracked = new Set(files.filter((f) => isSource(f) && fs.existsSync(path.join(root, f))));
   const result = scan({ root, config, tool, files: [...new Set([...tracked, ...onDisk])], typeImports: true });
   if (result.status) return result;
 
-  const findings = roots.filter((r) => ![...onDisk].some((f) => f.startsWith(r === '.' ? '' : `${r}/`))).map((r) => ({
-    file: r, message: 'featureRoots trỏ tới thư mục không có tệp nguồn nào', fix: 'Sửa lại đường dẫn trong harness.json.',
-  }));
+  const findings = emptyRoots(root, config, 'featureRoots');
   const scanned = new Set(result.groups.flatMap((g) => [...g.graph.keys()]).filter((f) => isSource(f) && locateRoot(f, roots)));
   const missed = [...onDisk].filter((f) => !scanned.has(f));
   const extra = [...scanned].filter((f) => !onDisk.has(f));
@@ -59,12 +58,12 @@ const locateRoot = (f, roots) => roots.some((r) => r === '.' || f.startsWith(`${
 
 /**
  * Đo hiện trạng cho init: mọi vi phạm luật 8 và 9 đang có, đúng dạng của harness/known-violations.json.
- * Repo chưa khai featureRoots thì trả []. Không quét được thì ném lỗi, để không ghi nhầm danh sách rỗng.
+ * Luật nào repo chưa khai thư mục thì bỏ qua. Không quét được thì ném lỗi, để không ghi nhầm danh sách rỗng.
  */
 export async function collectViolations({ root, config }) {
-  if (!featureRoots(config).length) return [];
   const files = listFiles(root, 'full');
-  const parts = [collect({ root, config, files }), collectBrowserUnsafe({ root, config, files })];
+  const parts = [collect({ root, config, files }), collectBrowserUnsafe({ root, config, files })]
+    .filter((p) => p.status !== 'not-applicable');
   for (const p of parts) {
     if (p.status) throw new Error(`chưa đo được ranh giới tính năng: ${p.reason}`);
     if (p.findings.length) throw new Error(`chưa đo được ranh giới tính năng: ${p.findings[0].file}: ${p.findings[0].message}`);
@@ -89,7 +88,7 @@ export default {
         message: `import thẳng vào bên trong tính năng ${feature}: ${to}`,
         fix: `Import qua ${feature}/index.ts (máy chủ) hoặc ${feature}/ui/index.ts (giao diện). Thiếu gì thì cho cửa đó xuất ra, không chép code sang.`,
       };
-    });
+    }, (v, config) => locate(v.to, featureRoots(config)) !== null);
     const findings = [...found.findings, ...judged.findings];
     return { status: findings.length ? 'fail' : 'ok', findings, notes: [...found.notes, ...judged.notes] };
   },
