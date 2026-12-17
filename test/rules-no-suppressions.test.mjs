@@ -40,7 +40,7 @@ test('mỗi kiểu tắt mới thêm đều đỏ, đúng tệp và dòng', asyn
   };
   const r = await compare(rule, {}, kinds);
   assert.deepEqual(r.findings.map((f) => `${f.file}:${f.line}`).sort(), Object.keys(kinds).map((p) => `${p}:2`));
-  assert.ok(r.findings.every((f) => f.fix));
+  assert.ok(r.findings.every((f) => /ngoại lệ cho luật no-suppressions/.test(f.fix)), 'nói rõ mã luật để xin ngoại lệ');
 });
 
 test('không báo nhầm: tệp .md, chuỗi ký tự, lời nhắc tới trong chú thích, lệnh bật lại', async () => {

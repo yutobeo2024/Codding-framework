@@ -35,19 +35,21 @@ function isEmptyFunction(code, at) {
   return !NOT_A_FUNCTION.test(head.slice(Math.max(0, i - 20), i));
 }
 
-function findUnfinished(text, path) {
-  const js = isJs(path);
-  const { code, comments } = js ? splitSource(text) : { code: '', comments: text };
-  const at = (index, kind) => {
-    const line = lineAt(text, index);
-    return { line, kind, key: `${kind} ${lineText(text, line)}` };
-  };
-  return [
-    ...[...comments.matchAll(/\b(?:TODO|FIXME)\b/g)].map((m) => at(m.index, 'việc để dở (TODO)')),
-    ...[...code.matchAll(EMPTY_BODY)]
-      .filter((m) => /^\{\s*\}$/.test(text.slice(m.index, m.index + m[0].length)) && isEmptyFunction(code, m.index))
-      .map((m) => at(m.index, 'hàm rỗng')),
-  ];
+const spot = (text, index, kind) => {
+  const line = lineAt(text, index);
+  return { line, kind, key: `${kind} ${lineText(text, line)}` };
+};
+
+function findTodos(text, path) {
+  const comments = isJs(path) ? splitSource(text).comments : text;
+  return [...comments.matchAll(/\b(?:TODO|FIXME)\b/g)].map((m) => spot(text, m.index, 'việc để dở (TODO)'));
+}
+
+function findEmptyFunctions(text) {
+  const { code } = splitSource(text);
+  return [...code.matchAll(EMPTY_BODY)]
+    .filter((m) => /^\{\s*\}$/.test(text.slice(m.index, m.index + m[0].length)) && isEmptyFunction(code, m.index))
+    .map((m) => spot(text, m.index, 'hàm rỗng'));
 }
 
 /** Gộp các khối cùng tên trong một tệp: { title, line, assertions[], tables[] }. */
@@ -122,13 +124,15 @@ export default {
 
     const sides = bothSides(ctx, isTest, (text) => [readTests(text)]);
     const added = (accepts, find) => addedOccurrences(bothSides(ctx, accepts, find));
-    const skipsOf = (side) => () => side().flatMap((r) => r.skips.map((s) => ({ ...s, key: `${s.kind} ${s.title}` })));
-    const skips = sides.map((s) => ({ path: s.path, before: skipsOf(s.before), after: skipsOf(s.after) }));
+    const addedInTests = (pick) => {
+      const list = (side) => () => side().flatMap(pick).map((o) => ({ ...o, key: `${o.kind} ${o.title}` }));
+      return addedOccurrences(sides.map((s) => ({ path: s.path, before: list(s.before), after: list(s.after) })));
+    };
     const findings = [
       ...droppedTests(sides),
-      ...addedOccurrences(skips).map((o) => ({
+      ...addedInTests((r) => r.skips).map((o) => ({
         file: o.file, line: o.line, message: `mới thêm kiểu bỏ qua test "${o.kind}": ${quote(o.title)}`,
-        fix: 'Bỏ đánh dấu này và sửa code cho test đạt. Chưa làm được thì xin ngoại lệ trong harness.json.',
+        fix: 'Bỏ đánh dấu này và sửa code cho test đạt. Chưa làm được thì xin ngoại lệ cho luật tests-kept trong harness.json.',
       })),
       ...added((p) => matchAny(p, FLAG_FILES), findFlags).map((o) => ({
         file: o.file, line: o.line, message: 'mới thêm passWithNoTests: không có test nào chạy mà vẫn báo đạt',
@@ -138,7 +142,11 @@ export default {
     const notes = [
       ...changedTests(sides),
       ...ctx.changes.filter((c) => c.path.endsWith('.snap') && c.status !== 'A').map((c) => ({ file: c.path, message: 'giá trị mong đợi trong tệp snapshot bị đổi' })),
-      ...added(isPlainSource, findUnfinished).map((o) => ({ file: o.file, line: o.line, message: `mới thêm ${o.kind}` })),
+      ...added((p) => isPlainSource(p) || (isProtected(p) && isSource(p)), findTodos).map((o) => ({ file: o.file, line: o.line, message: `mới thêm ${o.kind}` })),
+      ...added((p) => isPlainSource(p) && isJs(p), findEmptyFunctions).map((o) => ({ file: o.file, line: o.line, message: `mới thêm ${o.kind}` })),
+      // Trong tệp test, hàm giả rỗng là chuyện thường nên chỉ báo test có thân rỗng.
+      ...addedInTests((r) => r.tests.filter((t) => t.empty).map(({ line, title }) => ({ line, title, kind: 'test rỗng' })))
+        .map((o) => ({ file: o.file, line: o.line, message: `mới thêm ${o.kind}, chạy luôn đạt mà không kiểm gì: ${quote(o.title)}` })),
     ];
     const uncounted = ctx.files().filter((p) => isProtected(p) && !isJs(p)).length;
     const reason = uncounted ? `chưa đếm được ${uncounted} tệp test không phải JavaScript hay TypeScript` : undefined;

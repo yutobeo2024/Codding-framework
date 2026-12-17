@@ -85,7 +85,7 @@ export default {
       const rules = [o, ...more].map((x) => x.rule).filter(Boolean).join(', ');
       return {
         file: o.file, line: o.line, message: `mới thêm ${o.name}${rules ? ` (${rules})` : ''}: ${o.group}`,
-        fix: 'Sửa đúng chỗ công cụ báo rồi bỏ dòng tắt. Không sửa được thì xin ngoại lệ trong harness.json.',
+        fix: 'Sửa đúng chỗ công cụ báo rồi bỏ dòng tắt. Không sửa được thì xin ngoại lệ cho luật no-suppressions trong harness.json.',
       };
     });
     return { status: findings.length ? 'fail' : 'ok', findings };

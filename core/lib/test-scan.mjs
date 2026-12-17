@@ -13,7 +13,9 @@ const FIRST_PARAM = /\s*,\s*(?:async\s*)?(?:function\s*[\w$]*\s*)?\(?\s*([\w$]+)
 // { skip } hay { skip: tênKhác } được tách ra ở tham số của hàm, hoặc từ một biến.
 const DESTRUCTURED = [/\{([^{}]*)\}[^(){}]*\)\s*(?::[^=(){}]*)?(?:=>|\{)/g, /\b(?:const|let|var)\s*\{([^{}]*)\}\s*(?::[^=]*)?=/g];
 const ASSERTION = /(?<![\w$.])(?:(?:expect|assert|t\s*\.\s*assert)(?:\s*\.\s*\w+)*|expectTypeOf|assertType)\s*(?:<[^()]*>\s*)?\(/g;
-const CHAIN = /\s*\.\s*\w+\s*/y;
+// Cả lời gọi chỉ có tên test, hoặc hàm cuối cùng có thân rỗng (có thể kèm thời hạn ở sau).
+const EMPTY_CALL = /^\(\s*(["'`])\s*\1\s*,?\s*\)$|^\(\s*(["'`])\s*\2\s*,\s*(?:\{[^{}]*\}\s*,\s*)?(?:async\s*)?(?:function\s*[\w$]*\s*)?(?:\([^()]*\)|[\w$]+)\s*(?:=>\s*)?\{\s*\}\s*(?:,[^()]*)?\)$/;
+const CHAIN =/\s*\.\s*\w+\s*/y;
 const SKIPPING = new Set(['skip', 'only', 'todo', 'fixme', 'skipIf', 'runIf', 'fails', 'failing']);
 
 const squash = (s) => s.replace(/\s+/g, ' ').replace(/\s*\.\s*(?=\w)/g, '.').trim();
@@ -126,12 +128,23 @@ function destructuredSkips(code) {
   return found;
 }
 
+/** Viết test['skip'] thành test.skip, giữ nguyên độ dài để số dòng và vị trí không lệch. */
+const plainMembers = (text) => text.replace(/(?<=\b(?:it|test|describe|suite)(?:\.\w+)*)\[(['"`])(\w+)\1\]/g, '.$2   ');
+
+/** Có test, describe, hoặc ít nhất một expect (test gọi qua hàm bọc riêng như dbTest). */
+export function hasTests(text) {
+  const { tests, groups } = readTests(text);
+  return tests.length + groups.length > 0 || /(?<![\w$.])expect\s*\(/.test(splitSource(text).code);
+}
+
 /**
  * Trả { tests, groups, skips }.
- * tests, groups (describe): { title, line, table, assertions }; table là null nếu không dùng .each.
+ * tests, groups (describe): { title, line, table, assertions, empty }; table là null nếu không dùng .each,
+ * empty là không có thân hàm hoặc thân chỉ có chú thích.
  * skips: { line, kind, title }, gồm cả describe.
  */
-export function readTests(text) {
+export function readTests(raw) {
+  const text = plainMembers(raw);
   const { code } = splitSource(text);
   const tests = [];
   const groups = [];
@@ -148,6 +161,7 @@ export function readTests(text) {
       title, line,
       table: call.table && tableText(code, text, call.table),
       assertions: isGroup ? [] : readAssertions(code, text, call.start, call.end),
+      empty: EMPTY_CALL.test(code.slice(call.start, call.end)),
     });
     const kinds = call.modifiers.filter((k) => SKIPPING.has(k));
     if (m[1][0] === 'x') kinds.push('skip');
