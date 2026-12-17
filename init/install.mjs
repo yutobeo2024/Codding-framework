@@ -2,14 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MAX_LINES, parseConfig } from '../core/lib/config.mjs';
-import { BaselineError, git, resolveBase, showFile } from '../core/lib/git.mjs';
+import { git } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
+import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putReleaseAge, subtractJson } from './merge.mjs';
 
 export const RECORD = 'harness/installed.json';
-export const KNOWN = 'harness/known-violations.json';
 export const SETTINGS = '.claude/settings.json';
 
 const ADD_DEV = { npm: 'npm install -D', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' };
@@ -38,36 +38,22 @@ function chooseExample(root, facts, kit) {
   return { files: example.files, reason: null };
 }
 
-const ROOTS = ['featureRoots', 'browserRoots', 'serverRoots'];
-
-/** Lần đầu bật luật ranh giới: harness.json ở mốc chưa khai. Sau đó thì không nhận thêm vi phạm cũ nữa. */
-function boundariesAreNew(root, config) {
-  let sha = 'HEAD';
-  try { sha = resolveBase(root, { mode: 'full', mainBranches: config.mainBranches }).sha; } catch (e) { if (!(e instanceof BaselineError)) throw e; }
-  const text = sha && showFile(root, sha, 'harness.json');
-  try {
-    const before = JSON.parse(text || '{}');
-    return ROOTS.some((k) => config[k].length && !before[k]?.length);
-  } catch { return false; }
-}
-
-async function knownViolations(root, kit, facts, config, plan, firstInstall) {
-  if (!ROOTS.some((k) => config[k].length) || readText(root, KNOWN) !== null || !boundariesAreNew(root, config)) return;
-  let list;
-  try { list = await kit.collectViolations({ root, config }); } catch (e) {
-    const dirs = ['.', ...config.packages.map((p) => p.path)];
-    if (dirs.some((d) => fs.existsSync(path.join(root, d, 'node_modules', 'dependency-cruiser')))) {
-      plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${e.message}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
-      return;
-    }
+/** Đo vi phạm ranh giới có từ trước rồi đưa vào kế hoạch. Trả các thư mục đã đo, để lưu vào installed.json. */
+async function knownViolations(root, kit, facts, config, plan, record) {
+  const { measured, added, list, error } = await measureKnown({ root, kit, config, measured: record?.measured });
+  if (error && hasScanner(root, config)) {
+    plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${error}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
+  } else if (error) {
     const manager = facts.manager.name;
     const declared = [...facts.packages, facts.rootPackage].some((p) => p?.deps['dependency-cruiser']);
-    (firstInstall ? plan.blockers : plan.manual).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser`}, rồi chạy lại init`);
-    return;
+    (record ? plan.manual : plan.blockers).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser`}, rồi chạy lại init${record ? ' trước khi commit harness.json' : ''}`);
+  } else if (list) {
+    plan.notes.push(`Ranh giới trong code: ${added} vi phạm có từ trước, ghi vào danh sách, chỉ chặn vi phạm mới.`);
+    plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${added} vi phạm ranh giới có từ trước`));
+  } else if (added === 0 && (config.featureRoots.length || config.browserRoots.length)) {
+    plan.notes.push('Ranh giới trong code: 0 vi phạm có từ trước.'); // chỉ khai serverRoots thì chưa luật nào quét, không nói gì
   }
-  if (!list.length && !config.featureRoots.length) return; // luật có thể chưa áp dụng, không nói như đã quét
-  plan.notes.push(`Ranh giới tính năng: ${list.length} vi phạm có từ trước${list.length ? ', ghi vào danh sách, chỉ chặn vi phạm mới' : ''}.`);
-  if (list.length) plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${list.length} vi phạm ranh giới có từ trước`));
+  return measured;
 }
 
 function settingsOps(root, kit, record, plan) {
@@ -123,6 +109,7 @@ export async function planInstall(root, kit) {
     return plan;
   }
 
+  let measured;
   if (currentText === null) {
     const example = chooseExample(root, facts, kit);
     if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
@@ -144,7 +131,9 @@ export async function planInstall(root, kit) {
       plan.blockers.push(...errors.map((e) => `chưa dựng được harness.json hợp lệ: ${e}`));
     }
     plan.ops.push(fileOp(root, 'harness.json', `${JSON.stringify(built.config, null, 2)}\n`, 'repo tự khai'));
-    if (example.reason && !plan.blockers.length) await knownViolations(root, kit, facts, plan.config, plan, true);
+    // Vừa chép mẫu thì chưa có gì để đo: mẫu đã sạch, và tệp của nó chưa nằm trên đĩa.
+    if (!example.reason) measured = rootsOf(plan.config);
+    else if (!plan.blockers.length) measured = await knownViolations(root, kit, facts, plan.config, plan, null);
   } else {
     const { config, errors } = parseConfig(currentText);
     if (errors.length) {
@@ -153,7 +142,7 @@ export async function planInstall(root, kit) {
     }
     plan.config = config;
     plan.notes.push(...configDifferences(config, buildConfig(facts).config));
-    await knownViolations(root, kit, facts, config, plan, false);
+    measured = await knownViolations(root, kit, facts, config, plan, record ?? {});
   }
 
   plan.ops.push(...kit.core.map((f) => fileOp(root, f.path, f.content, 'máy kiểm')));
@@ -162,7 +151,7 @@ export async function planInstall(root, kit) {
     plan.ops.push({ path: path.resolve(root, p), action: 'delete', reason: 'tệp của bản bộ khung cũ, bản này không còn dùng' });
   }
   const settings = settingsOps(root, kit, record, plan);
-  plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings }, null, 2)}\n`, 'ghi lại phần đã thêm, để gỡ ra không đụng phần của bạn'));
+  plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings, measured }, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
   plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
   plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature)), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
   pnpmOps(root, facts, plan);

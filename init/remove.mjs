@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { detectRepo, readJson, readText } from './detect.mjs';
-import { KNOWN, RECORD, SETTINGS, fileOp } from './install.mjs';
+import { RECORD, SETTINGS, fileOp } from './install.mjs';
+import { KNOWN } from './known.mjs';
 import { dropBlock, dropReleaseAge, printJson, subtractJson } from './merge.mjs';
 
 export function planRemove(root, kit) {
