@@ -1,0 +1,111 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git push * +*)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push * master)",
+      "Bash(git push * master *)",
+      "Bash(git push *:master)",
+      "Bash(git push *:master *)",
+      "Bash(git push --no-verify*)",
+      "Bash(git push * --no-verify*)",
+      "Bash(git commit --no-verify*)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(git commit -n*)",
+      "Bash(git commit * -n)",
+      "Bash(git commit * -n *)",
+      "Bash(git config *core.hooksPath *)",
+      "Bash(git config *core.hookspath *)",
+      "Bash(git config *unset*core.hooksPath*)",
+      "Bash(git config *unset*core.hookspath*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh workflow run *)",
+      "Bash(gh release create *)",
+      "Bash(npm publish *)",
+      "Bash(pnpm publish *)",
+      "Bash(yarn publish *)",
+      "Bash(yarn npm publish *)",
+      "Bash(docker push *)",
+      "PowerShell(git push --force*)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * -f)",
+      "PowerShell(git push * -f *)",
+      "PowerShell(git push * +*)",
+      "PowerShell(git push * main)",
+      "PowerShell(git push * main *)",
+      "PowerShell(git push *:main)",
+      "PowerShell(git push *:main *)",
+      "PowerShell(git push * master)",
+      "PowerShell(git push * master *)",
+      "PowerShell(git push *:master)",
+      "PowerShell(git push *:master *)",
+      "PowerShell(git push --no-verify*)",
+      "PowerShell(git push * --no-verify*)",
+      "PowerShell(git commit --no-verify*)",
+      "PowerShell(git commit * --no-verify*)",
+      "PowerShell(git commit -n*)",
+      "PowerShell(git commit * -n)",
+      "PowerShell(git commit * -n *)",
+      "PowerShell(git config *core.hooksPath *)",
+      "PowerShell(git config *unset*core.hooksPath*)",
+      "PowerShell(gh pr merge *)",
+      "PowerShell(gh workflow run *)",
+      "PowerShell(gh release create *)",
+      "PowerShell(npm publish *)",
+      "PowerShell(pnpm publish *)",
+      "PowerShell(yarn publish *)",
+      "PowerShell(yarn npm publish *)",
+      "PowerShell(docker push *)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(!**/.env.example)",
+      "PowerShell(Get-Content *.env)",
+      "PowerShell(Get-Content *.env.local*)",
+      "PowerShell(Get-Content *.env.production*)"
+    ],
+    "ask": [
+      "Bash(rm -r*)",
+      "Bash(rm -R*)",
+      "Bash(rm -fr*)",
+      "Bash(rm * -r*)",
+      "Bash(rm --recursive*)",
+      "Bash(git reset --hard*)",
+      "Bash(git reset * --hard*)",
+      "Bash(git clean *)",
+      "PowerShell(Remove-Item -r*)",
+      "PowerShell(Remove-Item * -r*)",
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git reset * --hard*)",
+      "PowerShell(git clean *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "-e",
+              "const fs=require('fs'),d=process.argv[1],h=d+'/harness/hooks/git-push-gate.mjs',stop=m=>{console.error('ĐÃ CHẶN: '+m);process.exit(2)};if(fs.existsSync(h))import(require('url').pathToFileURL(h).href).catch(e=>stop('hook hỏng, '+e.message));else if(fs.existsSync(d+'/harness.json'))stop('có harness.json mà thiếu '+h+'. Để chủ dự án chạy lại init.');else{let c;try{c=JSON.parse(fs.readFileSync(0,'utf8')).tool_input.command}catch{}if(typeof c!='string'||/git/i.test(c)&&/push/i.test(c))stop('nhánh này chưa có bộ khung nên không kiểm được đích của git push. Gộp nhánh chính vào nhánh này rồi đẩy.')}",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

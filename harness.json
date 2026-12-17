@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "profile": "none",
+  "packages": [{ "path": ".", "test": "npm test" }],
+  "mainBranches": ["main"],
+  "concurrentTests": [],
+  "maxLines": { "limit": 400 }
+}
