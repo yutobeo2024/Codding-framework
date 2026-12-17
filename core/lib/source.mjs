@@ -13,6 +13,14 @@ export const isMarkup = (path) => MARKUP_FILE.test(path);
 const BEFORE_REGEX = /^[(,=:[!&|?{;+\-*%~^>]?$/;
 const WORD_BEFORE_REGEX = /(?:^|[^\w$.])(?:return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|instanceof)$/;
 
+// x! của TypeScript, x++ và x-- là hết một giá trị, "/" theo sau là phép chia.
+const ENDS_VALUE = /(?:[\w$)\]]!|\+\+|--)$/;
+
+function startsRegex(text, last) {
+  if (ENDS_VALUE.test(text.slice(Math.max(0, last - 1), last + 1))) return false;
+  return BEFORE_REGEX.test(text[last] ?? '') || WORD_BEFORE_REGEX.test(text.slice(Math.max(0, last - 11), last + 1));
+}
+
 /** Vị trí ngay sau dấu nháy đóng; -1 nếu không đóng trong cùng dòng. */
 function quoteEnd(text, start) {
   for (let i = start + 1; i < text.length; i++) {
@@ -81,8 +89,7 @@ function scan(text, markup) {
     if (c === '/' && text[i + 1] === '*') { comment('*/'); continue; }
     if (markup && text.startsWith('<!--', i)) { comment('-->'); continue; }
     if (c === '"' || c === "'" || c === '/') {
-      const isRegex = c === '/' && (BEFORE_REGEX.test(text[last] ?? '') || WORD_BEFORE_REGEX.test(text.slice(Math.max(0, last - 11), last + 1)));
-      const end = c !== '/' ? quoteEnd(text, i) : isRegex ? regexEnd(text, i) : -1;
+      const end = c !== '/' ? quoteEnd(text, i) : startsRegex(text, last) ? regexEnd(text, i) : -1;
       if (end > 0) { strings.push([i + 1, end - 1]); last = end - 1; i = end; continue; }
     }
     if (c === '`' && template(i + 1)) continue;

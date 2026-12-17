@@ -16,6 +16,8 @@ test('tách mã và chú thích: chuỗi, template lồng, regex, dấu nháy l�
   assert.equal(commentsOf('const r = /\\/\\/ ["\'`]/; // co'), '// co');
   assert.equal(commentsOf('return /[/*]/.test(x); // co'), '// co');
   assert.equal(commentsOf('const c = a / b; // co / 2'), '// co / 2');
+  assert.equal(commentsOf('`${a! / b!} ${c / d}`; n++ / 2; // co / 2'), '// co / 2', 'dấu ! của TypeScript không mở regex');
+  assert.equal(commentsOf('x = !/["\'`]/.test(s); // co'), '// co');
   assert.equal(commentsOf("<p>Don't</p> {/* co */}"), '/* co */');
   assert.equal(commentsOf('<br /> // co'), '// co');
   assert.equal(codeOf('f("a(b", `c(${d(1)})`)'), 'f(" ", ` ${d(1)} `)');
