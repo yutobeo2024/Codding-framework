@@ -1,11 +1,13 @@
 // Hook chặn git push: đưa JSON giả vào hook, và so đích hook tính với đích git thật tính.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { judgeCommand } from '../core/lib/push-target.mjs';
 import { runFile } from '../core/lib/run.mjs';
+import { installHarness, readKit } from './guard-helpers.mjs';
 import { commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'core', 'hooks', 'git-push-gate.mjs');
@@ -205,6 +207,29 @@ test('hook thật: mã 2 và lời tiếng Việt khi chặn; mã 0, im lặng k
       assert.deepEqual([ok.code, ok.stdout, ok.stderr], [0, '', ''], command);
     }
   }
+});
+
+test('gọi đúng như settings.json khai: nhánh chưa có bộ khung chỉ chặn push, mất hook thì chặn hết', () => {
+  const [{ hooks: [hook] }] = JSON.parse(readKit('templates/settings.json')).hooks.PreToolUse;
+  const call = (root, command) => {
+    const r = runFile(hook.command, hook.args.map((a) => a.replaceAll('${CLAUDE_PROJECT_DIR}', root)), { cwd: root, input: JSON.stringify(payload(command, 'Bash', root)) });
+    return [r.code, r.stderr];
+  };
+  const root = makeRepo();
+  installHarness(root);
+  assert.deepEqual(call(root, 'git status'), [0, '']);
+  assert.match(call(root, 'git push origin main').join(' '), /^2 ĐÃ CHẶN git push: đích là nhánh chính/);
+
+  write(root, { 'harness/hooks/git-push-gate.mjs': 'hỏng hỏng' });
+  assert.match(call(root, 'git status').join(' '), /^2 ĐÃ CHẶN: hook hỏng/);
+  fs.renameSync(path.join(root, 'harness/hooks/git-push-gate.mjs'), path.join(root, 'cu.mjs'));
+  assert.match(call(root, 'git status').join(' '), /^2 ĐÃ CHẶN: có harness\.json mà thiếu/);
+
+  // Chuyển sang nhánh tạo trước khi cài: không được kẹt, vì git switch để quay lại cũng là một lệnh.
+  const old = makeRepo();
+  gitIn(old, 'rm', '-q', 'harness.json');
+  assert.deepEqual(call(old, 'git switch feat/x'), [0, '']);
+  assert.match(call(old, 'git push origin cu').join(' '), /^2 ĐÃ CHẶN: nhánh này chưa có bộ khung/);
 });
 
 test('hook thật: đầu vào hỏng hoặc không đọc được cấu hình thì chặn, có lý do', () => {

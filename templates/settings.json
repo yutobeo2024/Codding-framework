@@ -96,7 +96,11 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/harness/hooks/git-push-gate.mjs"],
+            "args": [
+              "-e",
+              "const fs=require('fs'),d=process.argv[1],h=d+'/harness/hooks/git-push-gate.mjs',stop=m=>{console.error('ĐÃ CHẶN: '+m);process.exit(2)};if(fs.existsSync(h))import(require('url').pathToFileURL(h).href).catch(e=>stop('hook hỏng, '+e.message));else if(fs.existsSync(d+'/harness.json'))stop('có harness.json mà thiếu '+h+'. Để chủ dự án chạy lại init.');else{let c;try{c=JSON.parse(fs.readFileSync(0,'utf8')).tool_input.command}catch{}if(typeof c!='string'||/git/i.test(c)&&/push/i.test(c))stop('nhánh này chưa có bộ khung nên không kiểm được đích của git push. Gộp nhánh chính vào nhánh này rồi đẩy.')}",
+              "${CLAUDE_PROJECT_DIR}"
+            ],
             "timeout": 30,
             "onFailure": "block"
           }
