@@ -7,27 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 import { judgeCommand } from '../core/lib/push-target.mjs';
 import { runFile } from '../core/lib/run.mjs';
-import { installHarness, readKit } from './guard-helpers.mjs';
-import { commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
+import { installHarness, makePushRepo, readKit } from './guard-helpers.mjs';
+import { gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'core', 'hooks', 'git-push-gate.mjs');
-
-/** Repo có remote giả, đang đứng ở feat/x; main tại máy đi trước máy chủ một commit. */
-function makePushRepo() {
-  const root = makeRepo();
-  const remote = tmpDir('remote');
-  gitIn(remote, 'init', '-q', '--bare', '-b', 'main');
-  gitIn(root, 'remote', 'add', 'origin', remote);
-  gitIn(root, 'push', '-q', 'origin', 'main');
-  gitIn(root, 'fetch', '-q', 'origin');
-  write(root, { 'a.txt': 'a' });
-  commitAll(root);
-  gitIn(root, 'tag', 'v9');
-  gitIn(root, 'switch', '-q', '-c', 'feat/x');
-  write(root, { 'b.txt': 'b' });
-  commitAll(root);
-  return root;
-}
 
 const shared = makePushRepo();
 const judge = (command, { cwd = shared, powershell = false } = {}) => judgeCommand(command, { cwd, powershell });
@@ -83,6 +66,12 @@ const BLOCK = [
   'git switch main && git push origin HEAD',
   'git checkout main && git merge feat/x && git push -u origin HEAD',
   'git push origin feat/x && git push origin main',
+  'xargs git push origin <<< main',
+  'echo origin main | xargs git push',
+  'echo main | xargs -n 1 -P 2 git push origin',
+  'echo main | xargs -I {} git push origin {}',
+  'echo main | xargs -I% git push origin HEAD:%',
+  "echo main | xargs -I{} sh -c 'git push origin {}'",
 ];
 
 const PASS = [
@@ -113,6 +102,8 @@ const PASS = [
   'cat production.md | grep push',
   'git log --grep="git push origin main"',
   'rm ghi-chu-git-push.txt',
+  'echo 12 | xargs -I{} git push origin feat/{}',
+  'git branch --merged | xargs git branch -d',
 ];
 
 test('chặn: đích là nhánh chính, ép đẩy, xóa nhánh, kể cả lệnh ghép', () => {

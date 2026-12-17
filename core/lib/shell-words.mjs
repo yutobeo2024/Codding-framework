@@ -167,11 +167,24 @@ class Splitter {
   }
 }
 
-const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'command', 'builtin', 'nohup', 'exec', 'time', 'sudo', 'env', 'nice', 'timeout', 'stdbuf', 'xargs']);
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'command', 'builtin', 'nohup', 'exec', 'time', 'sudo', 'env', 'nice', 'timeout', 'stdbuf']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
 const POWERSHELLS = new Set(['powershell', 'pwsh']);
 
 export const programName = (word) => word.split(/[\\/]/).pop().toLowerCase().replace(/\.(?:exe|cmd)$/, '');
+
+/** xargs thêm tham số đọc từ đầu vào: thay vào chỗ {} (khi có -I), không thì nối vào cuối, số lượng không biết trước. */
+function xargsCommand(words) {
+  let i = 1;
+  let mark = null;
+  for (; i < words.length && words[i].startsWith('-'); i++) {
+    const replace = /^(?:-I(.*)|-i(.*)|--replace(?:=(.*))?)$/s.exec(words[i]);
+    if (replace) mark = words[i] === '-I' ? words[++i] : replace[1] || replace[2] || replace[3] || '{}';
+    else if (/^(?:-[adELnPs]|--(?:arg-file|delimiter|max-args|max-chars|max-lines|max-procs))$/.test(words[i])) i++;
+  }
+  const command = words.slice(i);
+  return mark ? command.map((w) => w.replaceAll(mark, UNKNOWN)) : [...command, UNKNOWN, UNKNOWN];
+}
 
 /** Bỏ phần đứng trước chương trình thật: từ khóa, gán biến, sudo, timeout 30… */
 function stripPrefix(words) {
@@ -179,6 +192,7 @@ function stripPrefix(words) {
   for (;;) {
     if (i >= words.length) return [];
     if (/^\w+=/.test(words[i])) i++;
+    else if (words[i] === 'xargs') return stripPrefix(xargsCommand(words.slice(i)));
     else if (words[i + 1] === '=') i += 2; // PowerShell: $x = git …
     else if (KEYWORDS.has(words[i])) {
       i++;

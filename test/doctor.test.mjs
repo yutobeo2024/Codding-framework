@@ -35,7 +35,7 @@ test('cài đủ: xanh, nói rõ luật deny chưa thử thật, không đụng 
   const r = await doctor(root);
   assert.equal(r.exitCode, 0, r.text);
   assert.match(r.text, /Luật deny: đủ \d+ luật, đã khai báo, chưa thử thật/);
-  assert.match(r.text, /Hook git push \(PowerShell\): 6 lệnh giả/);
+  assert.match(r.text, /Hook git push \(PowerShell\): 9 lệnh giả/);
   assert.match(r.text, /commit lành qua, commit vi phạm bị chặn/);
   assert.match(r.text, /Chế độ quyền khai trong settings: không khai/);
   assert.equal(gitIn(root, 'status', '--porcelain'), before);
