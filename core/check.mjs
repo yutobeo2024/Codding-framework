@@ -71,8 +71,17 @@ export function buildContext({ root, mode, ci, config, base }) {
     root, mode, ci, config, base, changes,
     files: () => listFiles(root, mode),
     baseFiles: () => listFilesAt(root, base.sha),
-    read: (p) => (mode === 'fast' ? showFile(root, '', p) : readDisk(p)),
-    readBase: (p) => (base.sha ? showFile(root, base.sha, p) : null),
+    read: memo((p) => (mode === 'fast' ? showFile(root, '', p) : readDisk(p))),
+    readBase: memo((p) => (base.sha ? showFile(root, base.sha, p) : null)),
+  };
+}
+
+/** Nhiều luật cùng đọc một tệp; mỗi lần đọc qua git tốn vài chục mili giây nên nhớ lại. */
+function memo(fn) {
+  const seen = new Map();
+  return (key) => {
+    if (!seen.has(key)) seen.set(key, fn(key));
+    return seen.get(key);
   };
 }
 

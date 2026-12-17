@@ -93,11 +93,12 @@ test('ngoại lệ: còn hạn thì miễn; hết hạn chỉ đỏ khi tệp b�
 });
 
 test('ngoại lệ bớt test: chỉ miễn tới đúng số đã ghi', () => {
-  const apply = (amount, extra) => applyExceptions(
+  const apply = (amount, extra, now = '2026-12-01') => applyExceptions(
     { id: 'tests-kept', status: 'fail', findings: [{ file: '.', message: 'bớt test', amount }], notes: [] },
-    { exceptions: [{ rule: 'tests-kept', file: '.', reason: 'xóa tính năng', expires: '2026-12-31', approvedBy: 'x', ...extra }], touched: new Set(), now: new Date('2026-12-01') },
+    { exceptions: [{ rule: 'tests-kept', file: '.', reason: 'xóa tính năng', expires: '2026-12-31', approvedBy: 'x', ...extra }], touched: new Set(['a.test.ts']), now: new Date(now) },
   ).status;
   assert.equal(apply(3, { maxDrop: 3 }), 'ok');
+  assert.equal(apply(3, { maxDrop: 3 }, '2027-01-02'), 'fail', 'lỗi tính trên cả repo thì hết hạn là đỏ, không chờ chạm tệp nào');
   assert.equal(apply(4, { maxDrop: 3 }), 'fail');
   assert.equal(apply(1, {}), 'fail');
 });

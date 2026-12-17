@@ -20,7 +20,8 @@ export function applyExceptions(result, { exceptions, touched, now }) {
       && (f.amount === undefined || (e.maxDrop ?? 0) >= f.amount));
     const active = matching.find((e) => !isExpired(e, now));
     if (active) { notes.push({ file: f.file, message: `được miễn tới ${active.expires}: ${active.reason}` }); continue; }
-    if (matching.length && !touched.has(f.file)) {
+    // file "." là lỗi tính trên cả repo, nên lúc nào cũng coi như bị chạm.
+    if (matching.length && f.file !== '.' && !touched.has(f.file)) {
       notes.push({ file: f.file, message: `ngoại lệ đã hết hạn ${matching[0].expires}, cần dọn: ${f.message}` });
       continue;
     }
