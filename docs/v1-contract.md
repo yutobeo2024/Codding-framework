@@ -45,6 +45,15 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 
 Trên CI, `check.mjs` và `harness.json` lấy từ nhánh gốc, còn `ctx.root` là code của PR. Vì vậy luật không được giả định `root/harness` là nơi nó đang chạy.
 
+## Vùng trình duyệt và vùng máy chủ (luật 9)
+| Vùng | Gồm |
+|---|---|
+| Trình duyệt | `ui/` của mọi tính năng, `browserRoots[]` (trừ test) |
+| Máy chủ | `api/`, `data/`, cửa `index.ts` của mọi tính năng, `serverRoots[]` |
+| Dùng chung | Còn lại. Được import từ hai phía, đỏ khi bắc cầu từ trình duyệt sang máy chủ |
+
+Thư mục lồng nhau thì khai hẹp hơn thắng. Thư mục khai mà không có tệp nguồn nào là đỏ. `harness/known-violations.json` chỉ được thêm mục khi mục đó nằm ngoài phạm vi của `harness.json` ở mốc (vừa bật luật hoặc vừa khai thêm thư mục).
+
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
 - Chạy được trên Windows và Linux, đường dẫn có dấu cách và tiếng Việt. Đường dẫn trong kết quả dùng `/`.

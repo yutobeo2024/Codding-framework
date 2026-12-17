@@ -60,9 +60,8 @@ export function configOf(root) {
   return config;
 }
 
-/** Chạy một luật đúng như lõi chạy nó. */
-export async function runRule(rule, root, mode = 'full') {
-  const config = configOf(root);
+/** Chạy một luật đúng như lõi chạy nó. config: truyền vào khi giả CI, nơi harness.json lấy từ nhánh gốc. */
+export async function runRule(rule, root, mode = 'full', config = configOf(root)) {
   const base = resolveBase(root, { mode, mainBranches: config.mainBranches });
   return { findings: [], notes: [], ...(await rule.run(buildContext({ root, mode, ci: false, config, base }))) };
 }

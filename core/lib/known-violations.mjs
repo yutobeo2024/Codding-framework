@@ -17,18 +17,25 @@ export function parseKnown(text) {
   return list;
 }
 
-/** Mốc chưa khai featureRoots thì đây là lần đầu bật luật: danh sách hiện có được nhận làm hiện trạng. */
-function isFirstTime(ctx) {
+/** harness.json ở mốc; null khi mốc chưa có. Hỏng thì coi như cấu hình hiện tại, để không nới nhầm. */
+function configAtBase(ctx) {
   const text = ctx.base.sha ? ctx.readBase(CONFIG_FILE) : null;
-  if (text === null) return true;
-  try { return !JSON.parse(text).featureRoots?.length; } catch { return false; }
+  if (text === null) return null;
+  try { return JSON.parse(text); } catch { return ctx.config; }
 }
 
-/** Tách vi phạm thành lỗi và ghi chú. describe(v) trả { file, line, message, fix }. */
-export function judge(ctx, rule, violations, describe) {
+/**
+ * Tách vi phạm thành lỗi và ghi chú. describe(v) trả { file, line, message, fix }.
+ * inScope(v, config): cấu hình đó có xét cặp from, to này không. Mục nằm ngoài phạm vi của mốc là hiện trạng
+ * vừa lọt vào phạm vi khi bật luật hay khai thêm thư mục, nên được ghi vào danh sách.
+ */
+export function judge(ctx, rule, violations, describe, inScope) {
   const listed = parseKnown(ctx.read(KNOWN_FILE)).filter((v) => v.rule === rule);
-  const atBase = isFirstTime(ctx) ? listed : parseKnown(ctx.readBase(KNOWN_FILE));
-  const baseKeys = new Set(atBase.map(keyOf));
+  const before = configAtBase(ctx);
+  const baseKeys = new Set([
+    ...(ctx.base.sha ? parseKnown(ctx.readBase(KNOWN_FILE)) : []),
+    ...listed.filter((v) => before === null || !inScope(v, before)),
+  ].map(keyOf));
   const accepted = new Set(listed.map(keyOf).filter((k) => baseKeys.has(k)));
   const present = new Set(violations.map(keyOf));
 
@@ -44,7 +51,7 @@ export function judge(ctx, rule, violations, describe) {
     else findings.push(d);
   }
   for (const v of listed) {
-    if (accepted.has(keyOf(v)) && !present.has(keyOf(v))) notes.push({ file: KNOWN_FILE, message: `đã hết vi phạm, xóa mục này đi: ${v.from} -> ${v.to}` });
+    if (accepted.has(keyOf(v)) && !present.has(keyOf(v)) && inScope(v, ctx.config)) notes.push({ file: KNOWN_FILE, message: `đã hết vi phạm, xóa mục này đi: ${v.from} -> ${v.to}` });
   }
   return { findings, notes };
 }
