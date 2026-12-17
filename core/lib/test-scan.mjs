@@ -128,6 +128,20 @@ function destructuredSkips(code) {
   return found;
 }
 
+const POSTGRES_URL = 'process.env.DATABASE_URL_TEST';
+const ENV_CHOICE = /^process\.env\.\w+(?:\s*(?:\?\?|\|\|)\s*process\.env\.\w+)*$/;
+
+/**
+ * skipIf(!url) hoặc runIf(url), với url là DATABASE_URL_TEST hay một biến lấy từ nó. --full chạy test
+ * Postgres khi đã đặt đúng biến này, nên test viết vậy chỉ chờ chứ không bị bỏ qua.
+ */
+export function waitsForPostgres(text, { kind, line }) {
+  const condition = new RegExp(`\\.${kind}\\(\\s*${{ skipIf: '!', runIf: '' }[kind] ?? '(?!)'}\\s*([\\w.]+)\\s*\\)`).exec(text.split('\n')[line - 1])?.[1];
+  if (!condition || condition === POSTGRES_URL) return Boolean(condition);
+  const value = new RegExp(`^const ${condition.replaceAll('.', '\\.')}\\s*=\\s*([^;\\n]+);?\\s*$`, 'm').exec(text)?.[1].trim() ?? '';
+  return ENV_CHOICE.test(value) && value.split(/\s*(?:\?\?|\|\|)\s*/).includes(POSTGRES_URL);
+}
+
 /** Viết test['skip'] thành test.skip, giữ nguyên độ dài để số dòng và vị trí không lệch. */
 const plainMembers = (text) => text.replace(/(?<=\b(?:it|test|describe|suite)(?:\.\w+)*)\[(['"`])(\w+)\1\]/g, '.$2   ');
 

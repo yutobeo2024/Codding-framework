@@ -21,8 +21,8 @@ test('đọc gộp giống hệt đọc từng tệp: có dấu, rỗng, CRLF, b
 
   const { config } = parseConfig(JSON.stringify(CONFIG));
   const base = { sha: gitIn(root, 'rev-parse', 'HEAD'), kind: 'head' };
-  for (const mode of ['fast', 'full']) {
-    const ctx = buildContext({ root, mode, ci: false, config, base });
+  for (const [mode, staged] of [['fast', true], ['fast', false], ['full', false]]) {
+    const ctx = buildContext({ root, mode, staged, ci: false, config, base });
     const batch = changedText(ctx);
     assert.equal(ctx.changes.length, 7);
     for (const c of ctx.changes) {

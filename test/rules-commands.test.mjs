@@ -65,10 +65,9 @@ test('full: chạy types, lint, format nếu khai, test, build của mọi packa
   assert.deepEqual(ran(r.root, 'apps/api'), ['types', 'lint', 'test', 'build']);
 });
 
-test('fast: chỉ types, lint, testFast của package có tệp đã add', async () => {
+test('fast: chỉ types, lint, testFast của package có tệp đổi, chưa add cũng tính', async () => {
   const r = repo([pkg('apps/web'), pkg('apps/api')]);
-  write(r.root, { 'apps/web/src/a.ts': 'export const a = 1;\n', 'apps/api/src/a.ts': 'export const a = 2;\n' });
-  gitIn(r.root, 'add', 'apps/web');
+  write(r.root, { 'apps/web/src/a.ts': 'export const a = 1;\n' });
   assert.equal((await run(r, 'fast')).status, 'ok');
   assert.deepEqual(ran(r.root, 'apps/web'), ['types', 'lint', 'testFast']);
   assert.deepEqual(ran(r.root, 'apps/api'), []);

@@ -104,7 +104,8 @@ test('xóa tính năng cuối cùng: ghi chú nhắc gỡ khỏi harness.json; q
 test('bản chưa git add không làm kẹt pre-commit',async () => {
   const root = featureRepo();
   write(root, { 'src/nhap.ts': `import './features/orders/data/orders.ts';\n` });
-  assert.equal((await runRule(boundaries, root, 'fast')).status, 'ok');
+  assert.equal((await runRule(boundaries, root, 'fast', undefined, true)).status, 'ok');
+  assert.equal((await runRule(boundaries, root, 'fast')).status, 'fail');
   assert.equal((await runRule(boundaries, root, 'full')).status, 'fail');
 });
 

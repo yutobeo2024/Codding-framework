@@ -61,7 +61,7 @@ function withBlock(file, old, template) {
   if (BLOCK.test(old)) return old.replace(BLOCK, () => block);
   const shebang = SHEBANG.exec(old)?.[0] ?? '';
   if (shebang && !/\b(?:sh|bash|dash|zsh|ksh)\b/.test(shebang)) {
-    throw new Error(`${file} không phải shell script (${shebang.trim()}) nên không nối thêm được; hãy gọi "node harness/check.mjs --fast" từ trong đó`);
+    throw new Error(`${file} không phải shell script (${shebang.trim()}) nên không nối thêm được; hãy gọi "node harness/check.mjs --fast --staged" từ trong đó`);
   }
   // Đặt ngay đầu tệp: hook có sẵn thường kết bằng exit hoặc exec, nối ở cuối thì không bao giờ chạy.
   const head = shebang && !shebang.endsWith('\n') ? `${shebang}\n` : shebang;

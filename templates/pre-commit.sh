@@ -2,7 +2,7 @@
 # >>> harness >>> bộ khung tự quản phần này, đừng sửa tay
 if [ -f harness.json ] || [ -f harness/check.mjs ]; then
   harness_code=0
-  node harness/check.mjs --fast || harness_code=$?
+  node harness/check.mjs --fast --staged || harness_code=$?
   if [ "$harness_code" -eq 3 ]; then
     echo "pre-commit: CHƯA KIỂM đủ (thiếu công cụ, xem ở trên). Cho qua; CI sẽ kiểm phần còn lại." >&2
   elif [ "$harness_code" -ne 0 ]; then

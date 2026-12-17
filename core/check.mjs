@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Một lệnh kiểm, chạy giống nhau ở máy và CI. Không dùng thư viện ngoài.
-//   node harness/check.mjs --fast      tệp đang commit (bản đã git add)
+//   node harness/check.mjs --fast      tệp đổi, kể cả chưa git add; không build, không chạy test Postgres
+//   node harness/check.mjs --fast --staged   như trên nhưng chỉ bản đã git add, dành cho git hook
 //   node harness/check.mjs --full      mọi thứ
 //   node harness/check.mjs --doctor    tự thử các lớp chặn
 //   node harness/check.mjs --validate  chỉ kiểm harness.json
@@ -20,7 +21,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MODES = ['--fast', '--full', '--doctor', '--validate'];
 
 export function parseArgs(argv) {
-  const opts = { mode: null, root: process.cwd(), config: null, base: null, ci: false };
+  const opts = { mode: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
   const value = (i, name) => {
     if (argv[i + 1] === undefined) throw new Error(`thiếu giá trị cho ${name}`);
     return argv[i + 1];
@@ -31,12 +32,14 @@ export function parseArgs(argv) {
       if (opts.mode) throw new Error(`chỉ chọn một trong ${MODES.join(', ')}`);
       opts.mode = a.slice(2);
     } else if (a === '--ci') opts.ci = true;
+    else if (a === '--staged') opts.staged = true;
     else if (a === '--root') opts.root = path.resolve(value(i++, a));
     else if (a === '--config') opts.config = path.resolve(value(i++, a));
     else if (a === '--base') opts.base = value(i++, a);
     else throw new Error(`tham số lạ: ${a}`);
   }
   if (!opts.mode) throw new Error(`cần một trong ${MODES.join(', ')}`);
+  if (opts.staged && opts.mode !== 'fast') throw new Error('--staged chỉ đi với --fast');
   return opts;
 }
 
@@ -61,17 +64,18 @@ export async function loadRules(dir = path.join(HERE, 'rules')) {
 
 const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: [finding], notes: [], ms: 0 });
 
-export function buildContext({ root, mode, ci, config, base }) {
-  const changes = listChanges(root, base, mode);
+/** staged: chỉ xét bản đã git add. Không có thì xét bản trên đĩa, gồm cả tệp chưa theo dõi. */
+export function buildContext({ root, mode, staged = false, ci, config, base }) {
+  const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
     const abs = path.join(root, p);
     return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
   };
   return {
-    root, mode, ci, config, base, changes,
-    files: () => listFiles(root, mode),
+    root, mode, staged, ci, config, base, changes,
+    files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
-    read: memo((p) => (mode === 'fast' ? showFile(root, '', p) : readDisk(p))),
+    read: memo((p) => (staged ? showFile(root, '', p) : readDisk(p))),
     readBase: memo((p) => (base.sha ? showFile(root, base.sha, p) : null)),
   };
 }
@@ -109,7 +113,7 @@ async function runRule(rule, ctx, shared) {
 }
 
 /** Trả { results, text, exitCode }. now đổi được để test. */
-export async function runCheck({ root, mode, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
+export async function runCheck({ root, mode, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
   const done = (results) => {
     const kind = overall(results);
     const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
@@ -135,7 +139,7 @@ export async function runCheck({ root, mode, ci = false, config: configPath = nu
 
   const { rules, missing } = await loadRules(rulesDir);
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
-  const ctx = buildContext({ root, mode, ci, config, base });
+  const ctx = buildContext({ root, mode, staged, ci, config, base });
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
   for (const rule of rules) {
     const r = await runRule(rule, ctx, shared);

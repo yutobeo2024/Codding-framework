@@ -31,7 +31,7 @@ export function changedText(ctx) {
   if (!cache.has(ctx)) {
     const wanted = (p) => TEXT_FILE.test(p) && !p.includes('\n');
     const specs = ctx.changes.flatMap((c) => [
-      ctx.mode === 'fast' && c.status !== 'D' && wanted(c.path) ? `:${c.path}` : null,
+      ctx.staged && c.status !== 'D' && wanted(c.path) ? `:${c.path}` : null,
       ctx.base.sha && c.status !== 'A' && wanted(c.oldPath ?? c.path) ? `${ctx.base.sha}:${c.oldPath ?? c.path}` : null,
     ]).filter(Boolean);
     cache.set(ctx, readBlobs(ctx.root, specs));
@@ -39,7 +39,7 @@ export function changedText(ctx) {
   const blobs = cache.get(ctx);
   const from = (prefix, path, fallback) => (blobs.has(`${prefix}:${path}`) ? blobs.get(`${prefix}:${path}`) : fallback(path));
   return {
-    read: (path) => (ctx.mode === 'fast' ? from('', path, ctx.read) : ctx.read(path)),
+    read: (path) => (ctx.staged ? from('', path, ctx.read) : ctx.read(path)),
     readBase: (path) => from(ctx.base.sha ?? '-', path, ctx.readBase),
   };
 }

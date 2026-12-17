@@ -40,7 +40,8 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `base` | `{ sha, kind }`; `sha` là `null` khi repo chưa có mốc |
 | `changes[]` | `{ status: 'A' 'M' 'D' 'R', path, oldPath }` so với mốc, toàn repo, đã dò đổi tên. **Lọc sau, không gọi lại git với đường dẫn** |
 | `files()`, `baseFiles()` | Mọi tệp hiện tại, mọi tệp ở mốc |
-| `read(path)` | Bản đang xét: `fast` là bản đã `git add`, `full` là ngoài đĩa. Không có thì `null` |
+| `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
+| `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
 
 Trên CI, `check.mjs` và `harness.json` lấy từ nhánh gốc, còn `ctx.root` là code của PR. Vì vậy luật không được giả định `root/harness` là nơi nó đang chạy.

@@ -1,5 +1,5 @@
 // Dò bí mật bằng gitleaks có sẵn trên máy. Kết quả chỉ có tệp, dòng, loại; không bao giờ có giá trị.
-// fast: phần đang git add. full: các commit từ mốc tới nay, và thư mục làm việc.
+// --staged: phần đang git add. fast: thư mục làm việc. full: thêm các commit từ mốc tới nay.
 import { git } from '../lib/git.mjs';
 import { runFile } from '../lib/run.mjs';
 
@@ -57,9 +57,9 @@ export default {
     const notes = ctx.changes.filter((c) => OWN_CONFIG.includes(c.path))
       .map((c) => ({ file: c.path, message: 'cấu hình dò bí mật bị đổi, có thể đã nới' }));
     let leaks;
-    if (ctx.mode === 'fast') leaks = scan(ctx.root, ['git', '--staged']);
+    if (ctx.staged) leaks = scan(ctx.root, ['git', '--staged']);
     else {
-      const hasCommit = git(ctx.root, ['rev-parse', '--verify', '--quiet', 'HEAD']).code === 0;
+      const hasCommit = ctx.mode === 'full' && git(ctx.root, ['rev-parse', '--verify', '--quiet', 'HEAD']).code === 0;
       const range = ctx.base.sha ? `${ctx.base.sha}..HEAD` : 'HEAD';
       const { fresh, old } = scanWorkingTree(ctx);
       leaks = [...(hasCommit ? scan(ctx.root, ['git', `--log-opts=${range}`]) : []), ...fresh];

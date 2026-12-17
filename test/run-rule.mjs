@@ -12,9 +12,9 @@ function readConfig(root) {
   return config;
 }
 
-export async function runRule(rule, root, { mode = 'full', config = readConfig(root) } = {}) {
+export async function runRule(rule, root, { mode = 'full', staged = false, config = readConfig(root) } = {}) {
   const base = resolveBase(root, { mode, mainBranches: config.mainBranches });
-  const result = { findings: [], notes: [], ...(await rule.run(buildContext({ root, mode, ci: false, config, base }))) };
+  const result = { findings: [], notes: [], ...(await rule.run(buildContext({ root, mode, staged, ci: false, config, base }))) };
   const consistent = (result.status === 'fail') === (result.findings.length > 0);
   if (!consistent) throw new Error(`trạng thái ${result.status} không khớp ${result.findings.length} lỗi`);
   return result;

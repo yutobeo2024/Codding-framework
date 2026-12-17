@@ -10,7 +10,7 @@ import { gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 // check.mjs giả: mã thoát lấy từ tệp, để thử riêng phần nối với git.
 const FAKE_CHECK = `import fs from 'node:fs';
-console.log('DA CHAY ' + process.argv[2]);
+console.log('DA CHAY ' + process.argv.slice(2).join(' '));
 process.exit(Number(fs.existsSync('ma.txt') ? fs.readFileSync('ma.txt', 'utf8') : 0));
 `;
 
@@ -36,7 +36,7 @@ function commit(root, code) {
 function assertWorks(root) {
   const red = commit(root, 1);
   assert.ok(!red.ok, `kiểm đỏ mà vẫn commit được:\n${red.out}`);
-  assert.match(red.out, /DA CHAY --fast/);
+  assert.match(red.out, /DA CHAY --fast --staged/);
   const unchecked = commit(root, 3);
   assert.ok(unchecked.ok, unchecked.out);
   assert.match(unchecked.out, /CHƯA KIỂM đủ/);

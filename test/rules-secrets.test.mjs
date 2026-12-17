@@ -18,9 +18,9 @@ const leak = (key, name = 'token') => `const ${name} = "${key}";\n`;
 assert.ok(!runFile('gitleaks', ['version']).missing, 'máy chưa có gitleaks: cài rồi chạy lại test');
 
 const config = parseConfig(JSON.stringify(CONFIG)).config;
-const context = (root, mode) => buildContext({ root, mode, ci: false, config, base: resolveBase(root, { mode, mainBranches: ['main'] }) });
-async function run(root, mode) {
-  const result = await rule.run(context(root, mode));
+const context = (root, mode, staged = false) => buildContext({ root, mode, staged, ci: false, config, base: resolveBase(root, { mode, mainBranches: ['main'] }) });
+async function run(root, mode, staged) {
+  const result = await rule.run(context(root, mode, staged));
   assert.ok(!JSON.stringify(result).includes(KEY) && !JSON.stringify(result).includes(KEY_2), 'không được lộ giá trị');
   return result;
 }
@@ -31,12 +31,13 @@ const branch = (files = {}) => {
 };
 const places = (r) => r.findings.map((f) => `${f.file}:${f.line}`);
 
-test('fast: bí mật đang add thì đỏ, chỉ nêu tệp, dòng, loại',async () => {
+test('fast: bí mật vừa viết ra là đỏ, chỉ nêu tệp, dòng, loại; --staged đợi tới khi add', async () => {
   const root = branch();
   write(root, { 'thư mục/khóa.ts': `const a = 1;\n${leak(KEY)}` });
-  assert.equal((await run(root, 'fast')).status, 'ok', 'chưa add thì fast chưa xét');
+  assert.deepEqual(places(await run(root, 'fast')), ['thư mục/khóa.ts:2']);
+  assert.equal((await run(root, 'fast', true)).status, 'ok', 'chưa add thì chưa xét');
   gitIn(root, 'add', '-A');
-  const result = await run(root, 'fast');
+  const result = await run(root, 'fast', true);
   assert.equal(result.status, 'fail');
   assert.deepEqual(places(result), ['thư mục/khóa.ts:2']);
   assert.match(result.findings[0].message, /loại github-pat/);
@@ -85,7 +86,7 @@ test('ghi chú gitleaks:allow không tự miễn; đổi .gitleaks.toml thì bá
   const root = branch();
   write(root, { 'a.ts': leak(KEY).replace('\n', ' // gitleaks:allow\n'), '.gitleaks.toml': '[extend]\nuseDefault = true\n' });
   gitIn(root, 'add', '-A');
-  const result = await run(root, 'fast');
+  const result = await run(root, 'fast', true);
   assert.equal(result.status, 'fail');
   assert.equal(result.notes[0].file, '.gitleaks.toml');
 });
@@ -94,7 +95,8 @@ test('cấu hình gitleaks hỏng thì ném lỗi, không báo đạt',async () 
   const root = branch();
   write(root, { '.gitleaks.toml': 'không phải toml [' });
   gitIn(root, 'add', '-A');
-  await assert.rejects(run(root, 'fast'), /gitleaks git lỗi/);
+  await assert.rejects(run(root, 'fast', true), /gitleaks git lỗi/);
+  await assert.rejects(run(root, 'fast'), /gitleaks dir lỗi/);
 });
 
 test('git bên trong gitleaks lỗi thì ném lỗi, dù gitleaks thoát 0',async () => {

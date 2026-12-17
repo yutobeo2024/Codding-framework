@@ -2,7 +2,7 @@
 import { addedOccurrences, bothSides, minus } from '../lib/added.mjs';
 import { matchAny } from '../lib/glob.mjs';
 import { isJs, isSource, lineAt, splitSource } from '../lib/source.mjs';
-import { readTests } from '../lib/test-scan.mjs';
+import { readTests, waitsForPostgres } from '../lib/test-scan.mjs';
 
 const MAX_NOTES_PER_FILE = 5;
 const NO_TESTS_FLAG = /pass-?with-?no-?tests(?!["']?\s*[:=]\s*false)/gi;
@@ -122,7 +122,11 @@ export default {
     const isTest = (p) => isProtected(p) && isJs(p);
     const isPlainSource = (p) => isSource(p) && !isProtected(p) && !matchAny(p, ctx.config.maxLines.exclude);
 
-    const sides = bothSides(ctx, isTest, (text) => [readTests(text)]);
+    const onPostgres = (p) => matchAny(p, ctx.config.concurrentTests);
+    const sides = bothSides(ctx, isTest, (text, path) => {
+      const found = readTests(text);
+      return [{ ...found, skips: found.skips.filter((s) => !(onPostgres(path) && waitsForPostgres(text, s))) }];
+    });
     const added = (accepts, find) => addedOccurrences(bothSides(ctx, accepts, find));
     const addedInTests = (pick) => {
       const list = (side) => () => side().flatMap(pick).map((o) => ({ ...o, key: `${o.kind} ${o.title}` }));
@@ -132,7 +136,9 @@ export default {
       ...droppedTests(sides),
       ...addedInTests((r) => r.skips).map((o) => ({
         file: o.file, line: o.line, message: `mới thêm kiểu bỏ qua test "${o.kind}": ${quote(o.title)}`,
-        fix: 'Bỏ đánh dấu này và sửa code cho test đạt. Chưa làm được thì xin ngoại lệ cho luật tests-kept trong harness.json.',
+        fix: onPostgres(o.file)
+          ? 'Test chờ Postgres thì viết đúng dạng describe.skipIf(!process.env.DATABASE_URL_TEST), vì --full chỉ đặt biến này. Điều kiện khác có thể làm test không bao giờ chạy.'
+          : 'Bỏ đánh dấu này và sửa code cho test đạt. Chưa làm được thì xin ngoại lệ cho luật tests-kept trong harness.json.',
       })),
       ...added((p) => matchAny(p, FLAG_FILES), findFlags).map((o) => ({
         file: o.file, line: o.line, message: 'mới thêm passWithNoTests: không có test nào chạy mà vẫn báo đạt',

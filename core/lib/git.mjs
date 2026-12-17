@@ -118,14 +118,14 @@ function parseNameStatus(out) {
 /**
  * Tệp đổi so với mốc: [{ status: 'A'|'M'|'D'|'R', path, oldPath }].
  * So toàn repo, dò đổi tên một lần; người gọi tự lọc (lọc trước thì git mất dấu đổi tên).
- * fast: so bản đã git add. full: so thư mục làm việc, gồm cả tệp chưa theo dõi.
+ * staged: so bản đã git add. Không thì so thư mục làm việc, gồm cả tệp chưa theo dõi.
  */
-export function listChanges(root, base, mode) {
-  if (!base.sha) return listFiles(root, mode).map((path) => ({ status: 'A', path, oldPath: null }));
+export function listChanges(root, base, staged) {
+  if (!base.sha) return listFiles(root, staged).map((path) => ({ status: 'A', path, oldPath: null }));
   const args = ['diff', '--name-status', '-z', '-M', '-l5000'];
-  if (mode === 'fast') args.push('--cached');
+  if (staged) args.push('--cached');
   const changes = parseNameStatus(mustRun(root, [...args, base.sha]));
-  if (mode === 'full') {
+  if (!staged) {
     for (const path of splitZ(mustRun(root, ['ls-files', '--others', '--exclude-standard', '-z']))) {
       changes.push({ status: 'A', path, oldPath: null });
     }
@@ -133,10 +133,10 @@ export function listChanges(root, base, mode) {
   return changes;
 }
 
-/** Mọi tệp đang có. fast: trong index. full: thêm tệp chưa theo dõi, bỏ tệp đã xóa ngoài đĩa. */
-export function listFiles(root, mode) {
+/** Mọi tệp đang có. staged: trong index. Không thì thêm tệp chưa theo dõi, bỏ tệp đã xóa ngoài đĩa. */
+export function listFiles(root, staged = false) {
   const tracked = splitZ(mustRun(root, ['ls-files', '--cached', '-z']));
-  if (mode === 'fast') return tracked;
+  if (staged) return tracked;
   const deleted = new Set(splitZ(mustRun(root, ['ls-files', '--deleted', '-z'])));
   const others = splitZ(mustRun(root, ['ls-files', '--others', '--exclude-standard', '-z']));
   return [...new Set([...tracked.filter((p) => !deleted.has(p)), ...others])];

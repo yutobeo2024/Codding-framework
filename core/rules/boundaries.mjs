@@ -63,7 +63,7 @@ const locateRoot = (f, roots) => roots.some((r) => r === '.' || f.startsWith(`${
  * Luật nào repo chưa khai thư mục thì bỏ qua. Không quét được thì ném lỗi, để không ghi nhầm danh sách rỗng.
  */
 export async function collectViolations({ root, config }) {
-  const files = listFiles(root, 'full');
+  const files = listFiles(root);
   const parts = [collect({ root, config, files }), collectBrowserUnsafe({ root, config, files })]
     .filter((p) => p.status !== 'not-applicable');
   for (const p of parts) {

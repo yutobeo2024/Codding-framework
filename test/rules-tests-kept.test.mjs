@@ -51,6 +51,26 @@ test('tách tệp có sẵn một test đang skip: không đỏ', async () => {
   assert.equal((await run(one('a') + skipped, { 'a.test.ts': one('a'), 'b.test.ts': skipped })).status, 'ok');
 });
 
+test('test Postgres chỉ chạy khi có DATABASE_URL_TEST: không phải bỏ qua, vì --full đặt đúng biến đó', async () => {
+  const pg = async (text, file = 'a.pg.test.ts') => (await run('', { [file]: `${text}\n` })).findings;
+  const decl = 'const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL_TEST;\n';
+  for (const text of [
+    "describe.skipIf(!process.env.DATABASE_URL_TEST)('a', f);", "describe.runIf(process.env.DATABASE_URL_TEST)('a', f);",
+    `${decl}describe.skipIf(!url)('a', f);`, `${decl}test.skipIf( !url )('a', f);`,
+  ]) assert.deepEqual(await pg(text), [], text);
+
+  for (const text of [
+    "describe.skipIf(!process.env.TEST_DATABASE_URL)('a', f);", "describe.skipIf(process.env.DATABASE_URL_TEST)('a', f);",
+    "const url = process.env.TEST_DATABASE_URL;\ndescribe.skipIf(!url)('a', f);", "describe.skipIf(!url)('a', f);",
+    `${decl}describe.skipIf(!url || true)('a', f);`, `${decl}describe.skipIf(!url).skip('a', f);`, "describe.skip('a', f);",
+  ]) {
+    const findings = await pg(text);
+    assert.ok(findings.length > 0, text);
+    assert.match(findings[0].fix, /describe\.skipIf\(!process\.env\.DATABASE_URL_TEST\)/);
+  }
+  assert.equal((await pg("describe.skipIf(!process.env.DATABASE_URL_TEST)('a', f);", 'a.test.ts')).length, 1, 'tệp không khớp concurrentTests thì --full không biết để chạy');
+});
+
 test('thêm kiểu bỏ qua test: đỏ tại đúng tệp, dòng', async () => {
   const cases = [
     "it.skip('a', f);", "it.only('a', f);", "it.todo('a');", "describe.skip('a', f);", "describe.only('a', f);", "test.skipIf(x)('a', f);",

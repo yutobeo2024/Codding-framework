@@ -156,7 +156,7 @@ export async function planInstall(root, kit) {
   plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
   plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature)), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
   pnpmOps(root, facts, plan);
-  plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast trước khi commit', o.executable)));
+  plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);
   const shared = sharedHooksDir(root);
   if (shared) {

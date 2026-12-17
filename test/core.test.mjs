@@ -8,7 +8,7 @@ import { parseConfig } from '../core/lib/config.mjs';
 import { BaselineError, listChanges, resolveBase } from '../core/lib/git.mjs';
 import { matchGlob } from '../core/lib/glob.mjs';
 import { applyExceptions } from '../core/lib/exceptions.mjs';
-import { runCheck } from '../core/check.mjs';
+import { parseArgs, runCheck } from '../core/check.mjs';
 import { EXPECTED_RULES } from '../core/rules/expected.mjs';
 import { CONFIG, commitAll, gitIn, lines, makeRepo, tmpDir, write } from './helpers.mjs';
 
@@ -84,7 +84,7 @@ test('tệp đổi: nhận đổi tên sang thư mục khác, tệp mới chưa 
   fs.renameSync(path.join(root, 'src/dài quá.ts'), path.join(root, 'lib/dài quá.ts'));
   gitIn(root, 'add', '-A');
   write(root, { 'mới.ts': 'x' });
-  const changes = listChanges(root, resolveBase(root, full), 'full');
+  const changes = listChanges(root, resolveBase(root, full), false);
   assert.deepEqual(changes, [
     { status: 'R', path: 'lib/dài quá.ts', oldPath: 'src/dài quá.ts' },
     { status: 'A', path: 'mới.ts', oldPath: null },
@@ -178,12 +178,19 @@ test('thiếu hoặc sai harness.json là đỏ; --config dùng bản của nhá
   assert.equal((await runCheck({ root, mode: 'full', rulesDir, config: good })).exitCode, 0);
 });
 
-test('--fast đọc bản đã add, không đọc bản ngoài đĩa', async () => {
+test('--fast kiểm bản trên đĩa, kể cả tệp chưa add; --staged chỉ kiểm bản đã add', async () => {
   const root = makeRepo({ 'a.ts': 'cũ\n' });
   write(root, { 'a.ts': 'đã add\n' });
   gitIn(root, 'add', '-A');
-  write(root, { 'a.ts': 'ngoài đĩa\n' });
-  const rulesDir = fakeRules({ 'max-lines': "{ status: 'ok', notes: [{ message: ctx.read('a.ts') + ctx.readBase('a.ts') + ctx.changes.length }] }" });
-  const { text } = await runCheck({ root, mode: 'fast', rulesDir });
-  assert.match(text, /đã add\ncũ\n1/);
+  write(root, { 'a.ts': 'ngoài đĩa\n', 'b.ts': 'chưa add\n' });
+  const rulesDir = fakeRules({ 'max-lines': "{ status: 'ok', notes: [{ message: ctx.read('a.ts') + ctx.readBase('a.ts') + ctx.changes.length + ' ' + ctx.files().length }] }" });
+  const run = async (staged) => (await runCheck({ root, mode: 'fast', staged, rulesDir })).text;
+  assert.match(await run(false), /ngoài đĩa\ncũ\n2 3/, 'chạy tay trước khi add mà không thấy gì thì là xanh giả');
+  assert.match(await run(true), /đã add\ncũ\n1 2/, 'git hook kiểm đúng thứ sắp commit');
+});
+
+test('tham số: --staged chỉ đi với --fast', () => {
+  assert.equal(parseArgs(['--fast', '--staged']).staged, true);
+  assert.equal(parseArgs(['--fast']).staged, false);
+  assert.throws(() => parseArgs(['--full', '--staged']), /--staged/);
 });

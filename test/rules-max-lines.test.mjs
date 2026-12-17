@@ -126,15 +126,15 @@ test('xóa tệp dài: xanh', async () => {
   assert.equal((await compare(rule, { 'a.ts': long(900) }, { 'a.ts': null })).status, 'ok');
 });
 
-test('--fast: bản đã add dài mà bản ngoài đĩa ngắn vẫn đỏ, và ngược lại', async () => {
+test('--staged: bản đã add dài mà bản ngoài đĩa ngắn vẫn đỏ, và ngược lại', async () => {
   const root = branchRepo({ 'a.ts': 'x\n' });
   write(root, { 'a.ts': lines(401) });
   gitIn(root, 'add', '-A');
   write(root, { 'a.ts': 'x\n' });
-  assert.equal((await runRule(rule, root, { mode: 'fast' })).status, 'fail');
+  assert.equal((await runRule(rule, root, { mode: 'fast', staged: true })).status, 'fail');
   gitIn(root, 'add', '-A');
   write(root, { 'a.ts': lines(401) });
-  assert.equal((await runRule(rule, root, { mode: 'fast' })).status, 'ok');
+  assert.equal((await runRule(rule, root, { mode: 'fast', staged: true })).status, 'ok');
 });
 
 test('đẩy nhiều commit lên nhánh chính: lỗi ở commit đầu vẫn đỏ', async () => {

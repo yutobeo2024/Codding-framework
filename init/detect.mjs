@@ -151,7 +151,7 @@ export function detectRepo(root) {
   if (prefix.code !== 0) throw new InitError('Đây chưa phải repo git. Chạy "git init" trong thư mục này trước.');
   if (prefix.stdout.trim()) throw new InitError('--root phải là gốc của repo git, không phải thư mục con.');
 
-  const files = listFiles(root, 'full');
+  const files = listFiles(root);
   const rootJson = readJson(root, 'package.json');
   const commits = Number(git(root, ['rev-list', '--count', 'HEAD']).stdout.trim() || 0);
   const sources = files.filter((f) => SOURCE.test(f) && f.includes('/') && !/^(harness|\.claude|\.github)\//.test(f));
