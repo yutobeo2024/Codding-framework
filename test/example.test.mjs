@@ -8,7 +8,7 @@ import { scan } from '../core/lib/depcruise.mjs';
 import { runFile, runShell } from '../core/lib/run.mjs';
 import boundaries from '../core/rules/boundaries.mjs';
 import browserSafe from '../core/rules/browser-safe.mjs';
-import { configOf, EXAMPLE, skip } from './feature-repo.mjs';
+import { configOf, EXAMPLE } from './feature-repo.mjs';
 import { commitAll, gitIn, tmpDir } from './helpers.mjs';
 
 const config = configOf(EXAMPLE);
@@ -17,14 +17,14 @@ const pkg = JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'package.json'), 'utf8
 const sources = fs.readdirSync(path.join(EXAMPLE, 'src'), { recursive: true })
   .map((f) => `src/${f.replaceAll('\\', '/')}`).filter((f) => /\.tsx?$/.test(f));
 
-test('mẫu đạt luật 8 và 9', { skip }, async () => {
+test('mẫu đạt luật 8 và 9',async () => {
   const ctx = { root: EXAMPLE, config, base: { sha: null }, files: () => sources, read: () => null, readBase: () => null };
   for (const rule of [boundaries, browserSafe]) {
     assert.deepEqual(await rule.run(ctx), { status: 'ok', findings: [], notes: [] }, rule.id);
   }
 });
 
-test('mẫu đạt check --full ở một repo riêng; không có Postgres thì chỉ mục đó chưa kiểm', { skip }, async (t) => {
+test('mẫu đạt check --full ở một repo riêng; không có Postgres thì chỉ mục đó chưa kiểm',async (t) => {
   const root = tmpDir('mau');
   const own = new Set(['node_modules', 'dist', '.data']);
   fs.cpSync(EXAMPLE, root, { recursive: true, filter: (p) => !own.has(path.relative(EXAMPLE, p)) });
@@ -44,7 +44,7 @@ test('mẫu đạt check --full ở một repo riêng; không có Postgres thì 
   assert.deepEqual(unchecked.filter((l) => !/DATABASE_URL_TEST|gitleaks/.test(l)), []);
 });
 
-test('gói gửi cho trình duyệt không có mã cơ sở dữ liệu', { skip }, () => {
+test('gói gửi cho trình duyệt không có mã cơ sở dữ liệu',() => {
   const out = tmpDir('goi-web');
   const r = runShell(`pnpm exec vite build --outDir "${out}" --emptyOutDir`, { cwd: EXAMPLE });
   assert.equal(r.code, 0, r.stderr);
@@ -56,7 +56,7 @@ test('gói gửi cho trình duyệt không có mã cơ sở dữ liệu', { skip
   }
 });
 
-test('manifest: tệp có thật, và chép đúng danh sách là tính năng mẫu chạy được', { skip }, () => {
+test('manifest: tệp có thật, và chép đúng danh sách là tính năng mẫu chạy được',() => {
   for (const f of manifest.files) assert.ok(fs.existsSync(path.join(EXAMPLE, f)), f);
   assert.deepEqual(sources.filter((f) => f.startsWith(`${manifest.feature}/`) && !manifest.files.includes(f)), [], 'thiếu tệp của tính năng mẫu');
   const copied = manifest.files.filter((f) => /\.tsx?$/.test(f));

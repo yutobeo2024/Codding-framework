@@ -14,7 +14,8 @@ import { CONFIG, commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs
 const KEY = ['gh', 'p_', 'x7Kq2LmN9pRtV4wYz1Bc', 'D3fGh5JkS8uEa0Qo'].join('');
 const KEY_2 = ['gh', 'p_', 'Zk4Tn8WqY2vXc6RbJ0mL', 's9DfPa3HgE7uIo1C'].join('');
 const leak = (key, name = 'token') => `const ${name} = "${key}";\n`;
-const skip = runFile('gitleaks', ['version']).missing && 'máy không có gitleaks';
+// Thiếu công cụ thì đỏ chứ không bỏ qua, để không báo đạt cho phần chưa hề kiểm.
+assert.ok(!runFile('gitleaks', ['version']).missing, 'máy chưa có gitleaks: cài rồi chạy lại test');
 
 const config = parseConfig(JSON.stringify(CONFIG)).config;
 const context = (root, mode) => buildContext({ root, mode, ci: false, config, base: resolveBase(root, { mode, mainBranches: ['main'] }) });
@@ -30,7 +31,7 @@ const branch = (files = {}) => {
 };
 const places = (r) => r.findings.map((f) => `${f.file}:${f.line}`);
 
-test('fast: bí mật đang add thì đỏ, chỉ nêu tệp, dòng, loại', { skip }, async () => {
+test('fast: bí mật đang add thì đỏ, chỉ nêu tệp, dòng, loại',async () => {
   const root = branch();
   write(root, { 'thư mục/khóa.ts': `const a = 1;\n${leak(KEY)}` });
   assert.equal((await run(root, 'fast')).status, 'ok', 'chưa add thì fast chưa xét');
@@ -41,7 +42,7 @@ test('fast: bí mật đang add thì đỏ, chỉ nêu tệp, dòng, loại', { 
   assert.match(result.findings[0].message, /loại github-pat/);
 });
 
-test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ', { skip }, async () => {
+test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ',async () => {
   const root = branch();
   write(root, { 'a.ts': leak(KEY) });
   commitAll(root);
@@ -53,7 +54,7 @@ test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ', { skip
   assert.match(result.findings[0].fix, /đổi khóa/);
 });
 
-test('full: thấy tệp chưa add, bỏ qua tệp bị .gitignore như .env ở máy', { skip }, async () => {
+test('full: thấy tệp chưa add, bỏ qua tệp bị .gitignore như .env ở máy',async () => {
   const root = branch();
   write(root, { 'moi.ts': leak(KEY), '.env': `TOKEN=${KEY_2}\n` });
   const result = await run(root, 'full');
@@ -61,7 +62,7 @@ test('full: thấy tệp chưa add, bỏ qua tệp bị .gitignore như .env ở
   assert.deepEqual(result.notes, []);
 });
 
-test('full: cùng một chỗ ở commit và ngoài đĩa chỉ báo một lần', { skip }, async () => {
+test('full: cùng một chỗ ở commit và ngoài đĩa chỉ báo một lần',async () => {
   const root = branch();
   write(root, { 'a.ts': leak(KEY) });
   commitAll(root);
@@ -70,7 +71,7 @@ test('full: cùng một chỗ ở commit và ngoài đĩa chỉ báo một lần
   assert.match(result.findings[0].message, /đã nằm trong commit/);
 });
 
-test('repo đang chạy: bí mật có từ trước chỉ ghi chú; thêm cái mới vào cùng tệp thì đỏ', { skip }, async () => {
+test('repo đang chạy: bí mật có từ trước chỉ ghi chú; thêm cái mới vào cùng tệp thì đỏ',async () => {
   const root = branch({ 'cu.ts': leak(KEY), 'khac.ts': leak(KEY, 'khac') });
   write(root, { 'cu.ts': `// thêm dòng\n${leak(KEY)}` });
   const before = await run(root, 'full');
@@ -80,7 +81,7 @@ test('repo đang chạy: bí mật có từ trước chỉ ghi chú; thêm cái 
   assert.deepEqual(places(await run(root, 'full')), ['cu.ts:3']);
 });
 
-test('ghi chú gitleaks:allow không tự miễn; đổi .gitleaks.toml thì báo người xem', { skip }, async () => {
+test('ghi chú gitleaks:allow không tự miễn; đổi .gitleaks.toml thì báo người xem',async () => {
   const root = branch();
   write(root, { 'a.ts': leak(KEY).replace('\n', ' // gitleaks:allow\n'), '.gitleaks.toml': '[extend]\nuseDefault = true\n' });
   gitIn(root, 'add', '-A');
@@ -89,20 +90,20 @@ test('ghi chú gitleaks:allow không tự miễn; đổi .gitleaks.toml thì bá
   assert.equal(result.notes[0].file, '.gitleaks.toml');
 });
 
-test('cấu hình gitleaks hỏng thì ném lỗi, không báo đạt', { skip }, async () => {
+test('cấu hình gitleaks hỏng thì ném lỗi, không báo đạt',async () => {
   const root = branch();
   write(root, { '.gitleaks.toml': 'không phải toml [' });
   gitIn(root, 'add', '-A');
   await assert.rejects(run(root, 'fast'), /gitleaks git lỗi/);
 });
 
-test('git bên trong gitleaks lỗi thì ném lỗi, dù gitleaks thoát 0', { skip }, async () => {
+test('git bên trong gitleaks lỗi thì ném lỗi, dù gitleaks thoát 0',async () => {
   const root = branch();
   const ctx = { ...context(root, 'full'), base: { sha: 'deadbeef', kind: 'explicit' }, changes: [] };
   await assert.rejects(rule.run(ctx), /gitleaks git lỗi/);
 });
 
-test('repo chưa có commit vẫn dò được', { skip }, async () => {
+test('repo chưa có commit vẫn dò được',async () => {
   const root = tmpDir();
   gitIn(root, 'init', '-q', '-b', 'main');
   write(root, { 'a.ts': leak(KEY) });

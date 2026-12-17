@@ -11,10 +11,10 @@ import { makeRepo } from './helpers.mjs';
 export const EXAMPLE = fileURLToPath(new URL('../examples/typescript/', import.meta.url));
 const MODULES = path.join(EXAMPLE, 'node_modules');
 
-/** Lý do bỏ qua in thẳng trong kết quả test; false là đủ công cụ. */
-export const skip = fs.existsSync(path.join(MODULES, 'dependency-cruiser'))
-  ? false
-  : 'chưa cài gói: chạy "pnpm install" trong examples/typescript rồi chạy lại';
+// Thiếu gói thì đỏ chứ không bỏ qua: bỏ qua là báo đạt cho phần chưa hề kiểm.
+if (!fs.existsSync(path.join(MODULES, 'dependency-cruiser'))) {
+  throw new Error('chưa cài gói: chạy "pnpm install" trong examples/typescript rồi chạy lại');
+}
 
 const TSCONFIG = {
   compilerOptions: {
