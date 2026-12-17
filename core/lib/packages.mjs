@@ -7,7 +7,10 @@ import { runShell } from './run.mjs';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const TAIL_LINES = 12;
+const ERROR_LINES = 5;
+const ERROR_LINE = /\b(error|err!|failed)\b|✖|✗|×/i;
 const LINE_WIDTH = 200;
+const MIN_MASKED = 4;
 
 /** Đường dẫn package viết gọn: "./apps/web/" thành "apps/web", gốc repo là ".". */
 export const packageDir = (pkg) => path.posix.normalize(pkg.path.replaceAll('\\', '/')).replace(/(.)\/$/, '$1');
@@ -42,15 +45,18 @@ export function maskSecrets(text, databaseUrl = process.env.DATABASE_URL_TEST) {
     if (password) {
       let decoded = password;
       try { decoded = decodeURIComponent(password); } catch { /* mật khẩu có dấu % lẻ: giữ nguyên dạng thô */ }
-      for (const p of [password, decoded]) out = out.replaceAll(p, '***');
+      // Ngắn hơn thì trùng chữ thường, che sẽ xóa nát output mà không giấu thêm được gì.
+      for (const p of [password, decoded]) if (p.length >= MIN_MASKED) out = out.replaceAll(p, '***');
     }
   }
   return out.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1***@');
 }
 
-function tail(text) {
+/** Phần cuối output, kèm vài dòng lỗi đầu tiên: tsc và build in lỗi trước rồi mới in phần dài. */
+function excerpt(text) {
   const lines = maskSecrets(stripVTControlCharacters(text)).split(/\r?\n/).filter((l) => l.trim());
-  return lines.slice(-TAIL_LINES).map((l) => `    ${l.length > LINE_WIDTH ? `${l.slice(0, LINE_WIDTH)}…` : l}`);
+  const early = lines.slice(0, -TAIL_LINES).filter((l) => ERROR_LINE.test(l)).slice(0, ERROR_LINES);
+  return [...early, ...(early.length ? ['…'] : []), ...lines.slice(-TAIL_LINES)].map((l) => `    ${l.length > LINE_WIDTH ? `${l.slice(0, LINE_WIDTH)}…` : l}`);
 }
 
 /**
@@ -64,7 +70,7 @@ export function runPackageCommand(root, pkg, name) {
   const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
   return {
     file: packageFile(pkg),
-    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...tail(r.stdout), ...tail(r.stderr)].join('\n'),
+    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...excerpt(r.stdout), ...excerpt(r.stderr)].join('\n'),
     fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.`,
   };
 }

@@ -6,6 +6,10 @@ export function isExpired(exception, now) {
   return now.getTime() >= Date.parse(`${exception.expires}T00:00:00Z`) + 24 * 60 * 60 * 1000;
 }
 
+/** Ngoại lệ hết hạn luôn được nhắc, kể cả khi không còn lỗi nào cần nó: để quên trong cấu hình thì không ai dọn. */
+export const expiredNotes = (exceptions, now) => exceptions.filter((e) => isExpired(e, now))
+  .map((e) => ({ file: e.file, message: `ngoại lệ của luật ${e.rule} đã hết hạn ${e.expires}, cần gỡ khỏi harness.json hoặc xin gia hạn` }));
+
 /**
  * Áp ngoại lệ vào kết quả một luật. Ngoại lệ hết hạn không che lỗi; nếu tệp không bị chạm
  * thì lỗi chuyển thành ghi chú, để một bản sửa không liên quan không bị kẹt.

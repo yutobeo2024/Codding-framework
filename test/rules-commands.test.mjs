@@ -133,6 +133,19 @@ test('package ở gốc nhận phần còn lại; package con được ưu tiên
   assert.equal(packageOf('src/a.ts', [web]), null);
 });
 
+test('output dài: vẫn giữ các dòng lỗi nằm ở đầu, không chỉ phần cuối', async () => {
+  const noisy = `node -e "console.log('src/a.ts(3,1): error TS2322: sai kieu'); for (let i = 0; i < 60; i++) console.log('dong ' + i); process.exit(1)"`;
+  const { findings: [{ message }] } = await run(repo([pkg('apps/web', { types: noisy })]), 'full');
+  assert.match(message, /error TS2322: sai kieu\n {4}…\n/);
+  assert.match(message, /dong 59/);
+  assert.doesNotMatch(message, /dong 5\n/);
+});
+
+test('mật khẩu quá ngắn: không thay từng chữ khắp output, nhưng vẫn che trong địa chỉ', () => {
+  const url = ['postgres://u', ':a', '@localhost/x'].join('');
+  assert.equal(maskSecrets(`bản sai ở a.ts, nối ${url}`, url), 'bản sai ở a.ts, nối ***');
+});
+
 test('che mật khẩu kết nối trong output', () => {
   const url = ['postgres://nguoi', ':mat%40khau', '@localhost:5432/x'].join('');
   const out = maskSecrets(`nối ${url} hỏng; mat%40khau; mat@khau; mysql://a:b@may/x`, url);

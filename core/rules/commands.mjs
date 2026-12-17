@@ -46,7 +46,7 @@ export default {
       }
       if (mode === 'fast' && !touched.has(pkg)) continue;
       const names = (mode === 'fast' ? FAST : FULL).map((n) => (n === 'test' && withPostgres.has(pkg) && pkg.testFast ? 'testFast' : n));
-      if (names.includes('testFast') && mode === 'full') remarks.push(`${packageDir(pkg)}: test đầy đủ chạy ở mục test Postgres`);
+      if (names.includes('testFast') && mode === 'full') remarks.push(`${packageDir(pkg)}: test đầy đủ chạy ở mục postgres-tests`);
       const absent = names.filter((n) => !pkg[n] && n !== 'format');
       if (absent.length) remarks.push(`${packageDir(pkg)}: không khai ${absent.join(', ')}`);
       findings.push(...names.filter((n) => pkg[n]).map((n) => runPackageCommand(root, pkg, n)).filter(Boolean));

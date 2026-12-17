@@ -87,6 +87,19 @@ test('harness.json: thêm package, nới ngoại lệ có sẵn, đổi nhánh c
   assert.match(messages((await runRule(rule, root, { config: good })).notes), /harness\.json .*không đọc được/);
 });
 
+test('.claude/settings.json: nói rõ luật chặn và hook nào bị gỡ', async () => {
+  const hook = { matcher: 'Bash', hooks: [{ type: 'command', command: 'node harness/hook-push.mjs' }] };
+  const before = { permissions: { deny: ['Bash(git push --force*)', 'Bash(npm publish *)'], ask: [] }, hooks: { PreToolUse: [hook] } };
+  const after = { permissions: { deny: ['Bash(npm publish *)'], ask: [], allow: ['Bash(git push *)'] }, hooks: { PreToolUse: [] } };
+  const run = async (text) => messages((await compare(rule, { '.claude/settings.json': before }, { '.claude/settings.json': text })).notes);
+  const text = await run(after);
+  assert.match(text, /permissions\.deny.*bớt "Bash\(git push --force\*\)"/);
+  assert.match(text, /permissions\.allow.*Bash\(git push \*\)/);
+  assert.match(text, /hooks\.PreToolUse.*bớt .*hook-push\.mjs/);
+  assert.doesNotMatch(text, /npm publish/);
+  assert.match(await run('{'), /không đọc được/);
+});
+
 test('không đổi tệp canh gác: không có ghi chú', async () => {
   assert.deepEqual((await compare(rule, {}, { 'src/a.ts': 'a' })).notes, []);
 });

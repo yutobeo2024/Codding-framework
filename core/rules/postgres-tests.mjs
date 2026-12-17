@@ -9,7 +9,7 @@ import { concurrentTestFiles, packageFile, packageOf, packageProblem, runPackage
 
 export default {
   id: 'postgres-tests',
-  title: 'Test tranh nhau trên Postgres',
+  title: 'Test đầy đủ, gồm ca tranh nhau trên Postgres',
   modes: ['fast', 'full'],
   async run(ctx) {
     const { packages, profile } = ctx.config;

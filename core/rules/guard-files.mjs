@@ -58,9 +58,12 @@ function describe(at, a, b) {
   return [`${at}: ${parts.join('; ') || 'đổi thứ tự'}`];
 }
 
-function configNotes(oldText, newText) {
-  const before = effective(oldText);
-  const after = effective(newText);
+/** Tệp JSON được so từng trường: người xem cần biết luật nào bị gỡ, không chỉ biết "bị sửa". */
+const DETAILED = { [CONFIG_FILE]: effective, '.claude/settings.json': parseObject };
+
+function jsonNotes(read, oldText, newText) {
+  const before = read(oldText);
+  const after = read(newText);
   if (!before || !after) return ['bị đổi nhưng một trong hai bản không đọc được, phải xem trực tiếp'];
   const details = describe('', before, after);
   return details.length ? details : ['chỉ đổi cách trình bày'];
@@ -86,8 +89,8 @@ export default {
       const add = (file, list) => notes.push(...list.map((message) => ({ file, message })));
       if ([c.path, oldPath].some((p) => p === 'package.json' || p.endsWith('/package.json'))) {
         add(c.path, packageNotes(c.status === 'A' ? null : ctx.readBase(oldPath), c.status === 'D' ? null : ctx.read(c.path)));
-      } else if (c.path === CONFIG_FILE && c.status === 'M') {
-        add(c.path, configNotes(ctx.readBase(c.path), ctx.read(c.path)));
+      } else if (Object.hasOwn(DETAILED, c.path) && c.status === 'M') {
+        add(c.path, jsonNotes(DETAILED[c.path], ctx.readBase(c.path), ctx.read(c.path)));
       } else if (matchAny(c.path, GUARD_PATTERNS) || matchAny(oldPath, GUARD_PATTERNS)) {
         add(oldPath, [c.status === 'R' ? `bị đổi tên thành ${c.path}` : ACTION[c.status] ?? 'bị đổi']);
       }

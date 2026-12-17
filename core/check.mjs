@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
 import { BaselineError, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
-import { applyExceptions } from './lib/exceptions.mjs';
+import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
@@ -141,6 +141,8 @@ export async function runCheck({ root, mode, ci = false, config: configPath = nu
     const r = await runRule(rule, ctx, shared);
     if (r) results.push(r);
   }
+  const expired = expiredNotes(config.exceptions, now);
+  if (expired.length) results.push({ id: 'exceptions', title: 'Ngoại lệ', status: 'ok', findings: [], notes: expired, ms: 0 });
   const baseReason = {
     initial: 'repo chưa có mốc, lần này được lấy làm mốc đầu tiên',
     'head-fallback': 'không tính được điểm rẽ khỏi nhánh chính nên chỉ so với commit trước; CI sẽ so đủ',

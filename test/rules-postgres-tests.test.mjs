@@ -56,7 +56,7 @@ test('full không có DATABASE_URL_TEST: chưa kiểm; mục commands chạy tes
   assert.match(result.reason, /tranh nhau, chờ CI/);
   const other = await run(r, 'full', { which: commands });
   assert.equal(other.status, 'ok');
-  assert.match(other.reason, /test đầy đủ chạy ở mục test Postgres/);
+  assert.match(other.reason, /test đầy đủ chạy ở mục postgres-tests/);
   assert.deepEqual(ran(r.root), ['types', 'lint', 'testFast', 'build']);
 });
 

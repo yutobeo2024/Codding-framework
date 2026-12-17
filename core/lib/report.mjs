@@ -19,9 +19,9 @@ export function formatReport(results, { ci = false } = {}) {
   const noteLines = (r) => (r.notes ?? []).map((n) => `  - ${place(n)}${n.message}`);
   if (guard?.notes?.length) out.push('TỆP CANH GÁC BỊ ĐỔI, người phải xem:', ...noteLines(guard), '');
 
-  const findings = results.flatMap((r) => (r.findings ?? []).map((f) => ({ ...f, title: r.title })));
+  const findings = results.flatMap((r) => (r.findings ?? []).map((f) => ({ ...f, id: r.id })));
   for (const f of findings.slice(0, MAX_FINDINGS)) {
-    out.push(`LỖI [${f.title}] ${place(f)}${f.message}`);
+    out.push(`LỖI [${f.id}] ${place(f)}${f.message}`);
     if (f.fix) out.push(`  Cách sửa: ${f.fix}`);
   }
   if (findings.length > MAX_FINDINGS) out.push(`… còn ${findings.length - MAX_FINDINGS} lỗi nữa.`);
@@ -32,7 +32,7 @@ export function formatReport(results, { ci = false } = {}) {
 
   out.push('Từng phép kiểm:');
   for (const r of results) {
-    out.push(`  ${LABEL[r.status]}: ${r.title}${r.reason ? ` (${r.reason})` : ''}, ${(r.ms / 1000).toFixed(1)} giây`);
+    out.push(`  ${LABEL[r.status]}: ${r.title} [${r.id}]${r.reason ? ` (${r.reason})` : ''}, ${(r.ms / 1000).toFixed(1)} giây`);
   }
   const kind = overall(results);
   const waiting = results.filter((r) => r.status === 'deferred').length;

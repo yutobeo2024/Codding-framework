@@ -26,6 +26,13 @@ test('cấu hình: đúng thì điền mặc định; trường lạ, thiếu l�
   assert.match(parseConfig('{').errors[0], /không phải JSON/);
 });
 
+test('cấu hình: ngoại lệ ghi sai mã luật thì báo ngay, vì nó không bao giờ có tác dụng', () => {
+  const e = { file: 'a.ts', reason: 'gấp', expires: '2026-12-31', approvedBy: 'x' };
+  const errors = (rule) => parseConfig(JSON.stringify({ ...CONFIG, exceptions: [{ ...e, rule }] })).errors.join('\n');
+  assert.match(errors('max-line'), /exceptions\[0\]\.rule.*max-lines/);
+  for (const id of EXPECTED_RULES) assert.equal(errors(id), '', id);
+});
+
 test('mẫu đường dẫn', () => {
   assert.ok(matchGlob('src/a/b.pg.test.ts', '*.pg.test.ts'));
   assert.ok(matchGlob('src/x.spec.tsx', '**/*.{test,spec}.{ts,tsx}'));
@@ -93,6 +100,17 @@ test('ngoại lệ: còn hạn thì miễn; hết hạn chỉ đỏ khi tệp b�
   assert.equal(apply('2027-01-01T00:00:00Z', ['b.ts']), 'ok');
 });
 
+test('ngoại lệ hết hạn luôn hiện trong báo cáo, kể cả khi tệp đó không còn lỗi và không bị chạm', async () => {
+  const e = { rule: 'max-lines', file: 'a.ts', reason: 'gấp', expires: '2026-12-31', approvedBy: 'x' };
+  const root = makeRepo({}, { exceptions: [e, { ...e, file: 'b.ts', expires: '2027-06-30' }] });
+  const run = (now) => runCheck({ root, mode: 'full', rulesDir: fakeRules(), now: new Date(now) });
+  const late = await run('2027-01-01T00:00:00Z');
+  assert.equal(late.exitCode, 0);
+  assert.match(late.text, /a\.ts: ngoại lệ của luật max-lines đã hết hạn 2026-12-31/);
+  assert.doesNotMatch(late.text, /b\.ts/);
+  assert.doesNotMatch((await run('2026-12-31T12:00:00Z')).text, /hết hạn/);
+});
+
 test('ngoại lệ bớt test: chỉ miễn tới đúng số đã ghi', () => {
   const apply = (amount, extra, now = '2026-12-01') => applyExceptions(
     { id: 'tests-kept', status: 'fail', findings: [{ file: '.', message: 'bớt test', amount }], notes: [] },
@@ -145,7 +163,7 @@ test('phép kiểm để dành cho --full: bản nhanh nói rõ là chưa chạy
   const rulesDir = fakeRules({ secrets: "{ status: 'deferred', reason: '2 tệp cần Postgres' }" });
   const fast = await runCheck({ root, mode: 'fast', rulesDir });
   assert.equal(fast.exitCode, 0);
-  assert.match(fast.text, /CHỜ --full: secrets \(2 tệp cần Postgres\)/);
+  assert.match(fast.text, /CHỜ --full: secrets \[secrets\] \(2 tệp cần Postgres\)/);
   assert.match(fast.text, /KẾT QUẢ: XANH bản nhanh, còn 1 phép kiểm chờ --full$/);
   assert.equal((await runCheck({ root, mode: 'full', rulesDir })).exitCode, 1);
 });

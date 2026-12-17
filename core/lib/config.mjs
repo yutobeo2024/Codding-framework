@@ -1,5 +1,7 @@
 // Đọc và kiểm harness.json. Sai, thiếu hay thừa trường đều là lỗi: gõ nhầm tên trường
 // mà im lặng thì phép kiểm tắt lúc nào không ai biết.
+import { EXPECTED_RULES } from '../rules/expected.mjs';
+
 export const CONFIG_FILE = 'harness.json';
 
 export const DEFAULTS = {
@@ -57,7 +59,7 @@ const MAX_LINES = {
   exclude: [isStrList, 'danh sách mẫu đường dẫn'],
 };
 const EXCEPTION = {
-  rule: [isStr, 'mã luật', true],
+  rule: [(v) => EXPECTED_RULES.includes(v), `một trong: ${EXPECTED_RULES.join(', ')}`, true],
   file: [isStr, 'đường dẫn hoặc mẫu', true],
   reason: [isStr, 'lý do', true],
   expires: [isDate, 'ngày YYYY-MM-DD, tính theo UTC', true],
