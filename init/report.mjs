@@ -18,12 +18,13 @@ const show = (root, p) => {
 const section = (title, items) => (items.length ? ['', title, ...items.map((i) => `  - ${i}`)] : []);
 
 function describe({ facts }) {
-  const { manager, mainBranch, packages, migrations, workflows, hasClaudeMd } = facts;
+  const { manager, mainBranch, packages, migrations, workflows, hasClaudeMd, browserRoots, serverRoots } = facts;
   return section('Nhận thấy:', [
     `${facts.isNew ? 'repo mới' : 'repo đang chạy'}: ${facts.sourceCount} tệp nguồn, ${facts.commits} commit`,
     `package manager ${manager.name}, nhánh chính ${mainBranch.name}`,
     `${facts.monorepo ? 'nhiều package' : 'một package'}: ${packages.map((p) => p.dir).join(', ') || 'không có package.json'}`,
     migrations.length ? `migration: ${migrations.map((m) => m.files).join(', ')}` : 'không thấy thư mục migration',
+    `chỉ chạy trong trình duyệt: ${browserRoots.join(', ') || 'không nhận ra'}; chỉ chạy ở máy chủ: ${serverRoots.join(', ') || 'không nhận ra'}`,
     workflows.length ? `CI có sẵn, giữ nguyên: ${workflows.join(', ')}` : 'chưa có CI',
     hasClaudeMd ? 'CLAUDE.md có sẵn, chỉ thêm hoặc sửa phần giữa hai dấu mốc' : 'chưa có CLAUDE.md',
   ]);

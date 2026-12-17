@@ -9,7 +9,7 @@ import { runFile } from '../core/lib/run.mjs';
 import { commitAll, lines, write } from './helpers.mjs';
 import { KIT_SETTINGS, fakeKit, packageJson, snapshot, target } from './init-helpers.mjs';
 
-const TS = { 'package.json': packageJson(), 'tsconfig.json': '{}' };
+const TS = { 'package.json': packageJson(), 'tsconfig.json': { compilerOptions: { strict: true } } };
 /** Đủ nhiều tệp để được nhận là repo đang chạy. */
 const RUNNING = { ...TS, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/cu-${i}.ts`, 'export {};\n'])) };
 const install = (root, sourceDir, extra = {}) => runInit({ root, sourceDir, apply: true, ...extra });
@@ -194,11 +194,23 @@ test('repo đang chạy có tính năng: ghi vi phạm cũ một lần, chạy l
 });
 
 test('repo đang chạy có tính năng mà chưa cài dependency-cruiser: dừng, in lệnh cài', async () => {
+  const kit = fakeKit({ violations: "(() => { throw new Error('chưa quét được'); })()" });
   const root = target({ ...RUNNING, 'src/features/x/index.ts': 'x' });
-  const { text, exitCode } = await install(root, fakeKit());
+  const { text, exitCode } = await install(root, kit);
   assert.equal(exitCode, 1);
   assert.match(text, /npm install -D dependency-cruiser/);
   assert.ok(!fs.existsSync(path.join(root, 'harness.json')));
+  const declared = target({ ...RUNNING, 'src/features/x/index.ts': 'x', 'package.json': packageJson({ devDependencies: { typescript: '1', 'dependency-cruiser': '1' } }) });
+  assert.match((await install(declared, kit)).text, /Chạy: npm install, rồi/);
+});
+
+test('luật ranh giới chưa áp dụng cho repo: không nói "0 vi phạm" như thể đã quét', async () => {
+  const kit = fakeKit();
+  write(kit, { 'core/rules/boundaries.mjs': 'export async function collectViolations() { return []; }\nexport default {};\n' });
+  const root = target({ ...RUNNING, 'src/server/a.ts': "import pg from 'pg';\n" });
+  const { text, exitCode } = await install(root, kit);
+  assert.equal(exitCode, 0);
+  assert.doesNotMatch(text, /0 vi phạm/);
 });
 
 test('thư mục harness/ có sẵn không phải của bộ khung: dừng', async () => {
@@ -214,8 +226,8 @@ test('kho bộ khung thiếu phần nào thì báo đúng phần đó', async ()
     assert.ok(text.includes(p), p);
   }
   const kit = fakeKit();
-  write(kit, { 'core/lib/depcruise.mjs': 'export {};\n' });
-  assert.match((await install(target(TS), kit)).text, /thiếu hàm collectViolations/);
+  write(kit, { 'core/rules/boundaries.mjs': 'export default {};\n' });
+  assert.match((await install(target(TS), kit)).text, /không xuất collectViolations/);
 });
 
 test('repo rỗng chưa có package.json: profile none; bộ khung thật chạy được --validate và --full', async () => {

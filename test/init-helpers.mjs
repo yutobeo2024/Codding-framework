@@ -38,6 +38,8 @@ const SAMPLE = {
   'src/features/ghi-chu/index.ts': 'export const ghiChu = 1;\n',
   'src/features/ghi-chu/ui/index.ts': 'export const NutGhiChu = 1;\n',
   'src/features/ghi-chu/ghi-chu.test.ts': 'mẫu\n',
+  'src/server/app.ts': "import { Hono } from 'hono';\nexport const app = new Hono();\n",
+  'vitest.config.ts': 'export default {};\n',
 };
 
 /** Kho bộ khung giả. Phần của worker khác là bản giả; lõi thật chép nguyên khi realCore. */
@@ -50,7 +52,8 @@ export function fakeKit({ violations = '[]', omit = [], realCore = false } = {})
     'core/rules/expected.mjs': fs.readFileSync(path.join(CORE, 'rules', 'expected.mjs'), 'utf8'),
     ...Object.fromEntries(EXPECTED_RULES.map((id) => [`core/rules/${id}.mjs`, `export default { id: '${id}', title: '${id}', modes: ['fast', 'full'], async run() { return { status: 'ok' }; } };\n`])),
     ...(realCore ? {} : { 'core/check.mjs': '// check giả\n', 'core/lib/run.mjs': '// run giả\n' }),
-    'core/lib/depcruise.mjs': `export async function collectViolations({ config }) { if (!config.featureRoots.length) throw new Error('không được gọi'); return ${violations}; }\n`,
+    'core/rules/boundaries.mjs': `export async function collectViolations({ config }) { if (!config.featureRoots.length) throw new Error('không được gọi'); return ${violations}; }
+export default { id: 'boundaries', title: 'boundaries', modes: ['fast', 'full'], async run() { return { status: 'ok' }; } };\n`,
     'templates/settings.json': KIT_SETTINGS,
     'templates/workflows/harness-check.yml': 'on:\n  push:\n    branches: [main]\n',
     'templates/workflows/harness-guard.yml': 'on: pull_request_target\n',

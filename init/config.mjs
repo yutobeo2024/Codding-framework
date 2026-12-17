@@ -1,6 +1,7 @@
 // Từ sự thật về repo dựng ra harness.json. Chỉ dùng lệnh có sẵn hoặc công cụ repo đã cài;
 // thiếu thì trả vào missing kèm đề xuất, không bịa lệnh.
-import { DEFAULTS, DEFAULT_MAX_LINES } from '../core/lib/config.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { DEFAULTS,DEFAULT_MAX_LINES } from '../core/lib/config.mjs';
 
 export const VERSION = '1.0.0';
 
@@ -51,7 +52,7 @@ export function packageEntry(pkg, manager, { derive = true } = {}) {
   const entry = { path: pkg.dir };
   if (pkg.tsconfig) entry.tsconfig = pkg.tsconfig;
   const missing = [];
-  const notes = [];
+  const notes = pkg.tsconfigNote ? [`${pkg.dir}: ${pkg.tsconfigNote}`] : [];
   const derived = {
     types: () => derive && pkg.deps.typescript && pkg.tsconfig && !pkg.references && `${EXEC[manager]} tsc --noEmit -p ${pkg.tsconfig}`,
     lint: () => derive && pkg.deps.eslint && pkg.eslintConfig && `${EXEC[manager]} eslint .`,
@@ -72,7 +73,7 @@ export function packageEntry(pkg, manager, { derive = true } = {}) {
 /** Trả { config, missing, notes }. missing khác rỗng thì config chưa hợp lệ, không được ghi. */
 export function buildConfig(facts, exampleFeature = null) {
   const manager = facts.manager.name;
-  const typescript = [...facts.packages, facts.rootPackage].some((p) => p && (p.tsconfig || p.deps.typescript));
+  const typescript = [...facts.packages, facts.rootPackage].some((p) => p && (p.hasTsconfig || p.deps.typescript));
   const result = (entries, notes = []) => ({
     missing: entries.flatMap((e) => e.missing),
     notes: [...notes, ...entries.flatMap((e) => e.notes)],
@@ -85,6 +86,8 @@ export function buildConfig(facts, exampleFeature = null) {
       concurrentTests: DEFAULTS.concurrentTests,
       migrations: facts.migrations,
       featureRoots: facts.featureRoots,
+      browserRoots: facts.browserRoots,
+      serverRoots: facts.serverRoots,
       exampleFeature,
       maxLines: DEFAULT_MAX_LINES,
       exceptions: [],
@@ -108,7 +111,7 @@ export function buildConfig(facts, exampleFeature = null) {
 
 /** Những trường init nhận ra khác với harness.json đang có. Chỉ để báo, không tự sửa. */
 export function configDifferences(current, detected) {
-  return ['version', 'profile', 'packages', 'mainBranches', 'migrations', 'featureRoots']
-    .filter((k) => JSON.stringify(current[k] ?? DEFAULTS[k]) !== JSON.stringify(detected[k]))
+  return ['version', 'profile', 'packages', 'mainBranches', 'migrations', 'featureRoots', 'browserRoots', 'serverRoots']
+    .filter((k) => !isDeepStrictEqual(current[k] ?? DEFAULTS[k], detected[k]))
     .map((k) => `harness.json giữ nguyên; ${k} đang là ${JSON.stringify(current[k])}, init nhận ra ${JSON.stringify(detected[k])}`);
 }

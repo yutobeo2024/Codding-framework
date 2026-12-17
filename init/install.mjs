@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MAX_LINES, parseConfig } from '../core/lib/config.mjs';
-import { git, showFile } from '../core/lib/git.mjs';
+import { BaselineError, git, resolveBase, showFile } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
@@ -33,29 +33,39 @@ function chooseExample(root, facts, kit) {
   const lacking = example.requires.filter((n) => !facts.packages[0].deps[n]);
   if (lacking.length) return { files: [], reason: `không chép tính năng mẫu vì repo chưa có ${lacking.join(', ')}` };
   const clash = example.files.filter((f) => fs.existsSync(path.join(root, f.path)));
-  if (clash.length) return { files: [], reason: `không chép tính năng mẫu vì đã có ${clash[0].path}` };
+  if (clash.length) return { files: [], reason: `không chép tính năng mẫu vì repo đã có ${clash.map((f) => f.path).join(', ')}, mà mẫu phải chép đủ mới chạy` };
+  if (!facts.packages[0].tsconfigReal) return { files: [], reason: 'không chép tính năng mẫu vì tsconfig của repo chưa có compilerOptions dùng được' };
   return { files: example.files, reason: null };
 }
 
-/** Lần đầu bật luật ranh giới: bản đã commit chưa khai featureRoots. Sau đó thì không nhận thêm vi phạm cũ nữa. */
-function boundariesAreNew(root) {
-  const text = showFile(root, 'HEAD', 'harness.json');
-  try { return !JSON.parse(text ?? '{}').featureRoots?.length; } catch { return false; }
+const ROOTS = ['featureRoots', 'browserRoots', 'serverRoots'];
+
+/** Lần đầu bật luật ranh giới: harness.json ở mốc chưa khai. Sau đó thì không nhận thêm vi phạm cũ nữa. */
+function boundariesAreNew(root, config) {
+  let sha = 'HEAD';
+  try { sha = resolveBase(root, { mode: 'full', mainBranches: config.mainBranches }).sha; } catch (e) { if (!(e instanceof BaselineError)) throw e; }
+  const text = sha && showFile(root, sha, 'harness.json');
+  try {
+    const before = JSON.parse(text || '{}');
+    return ROOTS.some((k) => config[k].length && !before[k]?.length);
+  } catch { return false; }
 }
 
 async function knownViolations(root, kit, facts, config, plan, firstInstall) {
-  if (!config.featureRoots.length || readText(root, KNOWN) !== null || !boundariesAreNew(root)) return;
-  const dirs = ['.', ...config.packages.map((p) => p.path)];
-  if (!dirs.some((d) => fs.existsSync(path.join(root, d, 'node_modules', 'dependency-cruiser')))) {
-    const message = `chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${ADD_DEV[facts.manager.name]} dependency-cruiser, rồi chạy lại init`;
-    (firstInstall ? plan.blockers : plan.manual).push(message);
-    return;
-  }
+  if (!ROOTS.some((k) => config[k].length) || readText(root, KNOWN) !== null || !boundariesAreNew(root, config)) return;
   let list;
   try { list = await kit.collectViolations({ root, config }); } catch (e) {
-    plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${e.message}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
+    const dirs = ['.', ...config.packages.map((p) => p.path)];
+    if (dirs.some((d) => fs.existsSync(path.join(root, d, 'node_modules', 'dependency-cruiser')))) {
+      plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${e.message}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
+      return;
+    }
+    const manager = facts.manager.name;
+    const declared = [...facts.packages, facts.rootPackage].some((p) => p?.deps['dependency-cruiser']);
+    (firstInstall ? plan.blockers : plan.manual).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser`}, rồi chạy lại init`);
     return;
   }
+  if (!list.length && !config.featureRoots.length) return; // luật có thể chưa áp dụng, không nói như đã quét
   plan.notes.push(`Ranh giới tính năng: ${list.length} vi phạm có từ trước${list.length ? ', ghi vào danh sách, chỉ chặn vi phạm mới' : ''}.`);
   if (list.length) plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${list.length} vi phạm ranh giới có từ trước`));
 }
@@ -117,14 +127,14 @@ export async function planInstall(root, kit) {
     const example = chooseExample(root, facts, kit);
     if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
     else {
-      facts = withExtraFiles(facts, root, example.files.map((f) => f.path));
+      facts = withExtraFiles(facts, root, example.files);
       plan.ops.push(...example.files.map((f) => fileOp(root, f.path, f.content, 'tính năng mẫu')));
       const lacking = kit.example.devDependencies.filter((d) => !facts.packages[0].deps[d.name]);
       if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${lacking.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ')}`);
     }
     const built = buildConfig(facts, example.reason ? null : kit.example.feature);
     plan.config = built.config;
-    plan.notes.push(...built.notes);
+    plan.notes.push(...built.notes, ...facts.rootNotes);
     if (!facts.mainBranch.sure) plan.notes.push(`Chưa chắc nhánh chính, tạm ghi "${facts.mainBranch.name}" vào mainBranches; kiểm lại.`);
     for (const m of built.missing) {
       plan.blockers.push(`thiếu lệnh ${m.kind} ở ${place(m.dir)}${m.rejected.length ? ` (script ${m.rejected.join(', ')})` : ''}. Đề xuất thêm vào scripts của package.json: ${m.proposal}`);

@@ -25,7 +25,7 @@ export function planRemove(root, kit) {
     drop('harness.json', 'repo tự khai');
     const left = files.filter((f) => f.startsWith('harness/') && !own.has(f));
     if (left.length) plan.notes.push(`Giữ lại tệp không phải của bộ khung: ${left.join(', ')}.`);
-    if (config?.exampleFeature && has(config.exampleFeature)) plan.notes.push(`Giữ lại ${config.exampleFeature}: đó là code của ứng dụng, không cần nữa thì tự xóa.`);
+    if (config?.exampleFeature && has(config.exampleFeature)) plan.notes.push(`Giữ lại ${config.exampleFeature} và các tệp đi kèm: đó là code của ứng dụng, không cần nữa thì tự xóa.`);
 
     const before = readText(root, SETTINGS);
     if (!record) plan.notes.push(`Không có ${RECORD} nên gỡ khỏi ${SETTINGS} mọi mục trùng với mẫu, kể cả mục bạn tự thêm trước đó.`);
