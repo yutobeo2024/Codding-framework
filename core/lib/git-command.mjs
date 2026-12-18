@@ -117,6 +117,44 @@ function hasNoVerify(args) {
   return false;
 }
 
+const HOOKS_KEY = 'core.hookspath';
+const CONFIG_WITH_VALUE = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+const CONFIG_SUBCOMMANDS = new Set(['get', 'set', 'unset', 'list', 'edit', 'rename-section', 'remove-section']);
+const CONFIG_READ = /^--(?:get|get-all|get-regexp|get-urlmatch|get-color|get-colorbool|list|show-origin|show-scope|name-only|null|includes|no-includes)$|^-[lz]$/;
+const CONFIG_WRITE = /^--(?:unset|unset-all|add|replace-all)$/;
+
+/**
+ * Lý do phải chặn một lệnh git config, hoặc null. Chặn mọi cách ghi, gỡ khóa core.hooksPath
+ * (git so tên khóa không phân biệt hoa thường), vì khóa này quyết định bước kiểm trước khi commit có chạy không.
+ */
+export function configReason({ args }) {
+  const positional = [];
+  let read = false;
+  let write = false;
+  for (let i = 0; i < args.length; i++) {
+    const [name] = args[i].split('=');
+    if (CONFIG_WITH_VALUE.has(args[i])) i++;
+    else if (/^--(?:remove|rename)-section$/.test(name)) {
+      if (args[i + 1]?.toLowerCase() === 'core') return 'gỡ hoặc đổi tên mục core của git config là bỏ cả core.hooksPath, bước kiểm trước khi commit có thể không chạy';
+      i++;
+    } else if (CONFIG_WRITE.test(name)) write = true;
+    else if (CONFIG_READ.test(name)) read = true;
+    else if (!args[i].startsWith('-')) positional.push(args[i]);
+  }
+  let rest = positional;
+  if (CONFIG_SUBCOMMANDS.has(positional[0])) {
+    const sub = positional[0];
+    rest = positional.slice(1);
+    if (sub === 'set' || sub === 'unset') write = true;
+    else if (sub === 'remove-section' || sub === 'rename-section') {
+      return rest[0]?.toLowerCase() === 'core' ? 'gỡ hoặc đổi tên mục core của git config là bỏ cả core.hooksPath, bước kiểm trước khi commit có thể không chạy' : null;
+    } else read = true;
+  }
+  if (rest[0]?.toLowerCase() !== HOOKS_KEY) return null;
+  if (write || (!read && rest.length >= 2)) return 'đổi core.hooksPath làm git chạy hook ở thư mục khác, bước kiểm trước khi commit có thể không chạy';
+  return null;
+}
+
 /** Lý do phải chặn một lệnh git commit, hoặc null. */
 export function commitReason({ hooksPath, args }) {
   if (hooksPath) return 'đổi core.hooksPath ngay trong lệnh là bỏ qua bước kiểm trước khi commit';

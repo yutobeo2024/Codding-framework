@@ -111,7 +111,7 @@ test('mẫu settings khớp danh sách luật mà --doctor đòi', () => {
 
 test('lệnh git, gh, phát hành: Bash chặn thì PowerShell cũng chặn và ngược lại', () => {
   const { deny, ask } = JSON.parse(readKit('core/hooks/permissions.json'));
-  // PowerShell khớp không phân biệt hoa thường nên chỉ cần một cách viết core.hooksPath.
+  // Hai cách viết core.hooksPath khai cho cả hai shell, vì chưa thử Claude Code khớp PowerShell có phân biệt hoa thường không.
   const of = (tool, rules) => [...new Set(rules.filter((r) => r.startsWith(`${tool}(`)).map((r) => r.slice(tool.length + 1, -1).toLowerCase()))]
     .filter((r) => !/^(rm|remove-item|get-content) /.test(r)).sort(); // xóa và đọc tệp: hai shell có lệnh khác nhau
   for (const rules of [deny, ask]) assert.deepEqual(of('PowerShell', rules), of('Bash', rules));

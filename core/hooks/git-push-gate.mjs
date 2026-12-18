@@ -7,6 +7,7 @@ import fs from 'node:fs';
 const ADVICE = {
   'git push': 'Hãy đẩy lên nhánh riêng (git push -u origin <tên-nhánh>) rồi mở PR. Việc này cần thật thì để chủ dự án tự chạy.',
   'git commit': 'Hãy sửa điều mà bước kiểm báo rồi commit bình thường. Cần bỏ qua thật thì để chủ dự án tự chạy.',
+  'git config': 'Đọc thì dùng git config --get core.hooksPath. Cần đổi thật thì để chủ dự án tự chạy.',
 };
 
 function block(reason, action = null) {

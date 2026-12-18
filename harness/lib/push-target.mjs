@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CONFIG_FILE, parseConfig } from './config.mjs';
-import { Aliases, GIT_TIMEOUT, commitReason, nativePath, resolveGit } from './git-command.mjs';
+import { Aliases, GIT_TIMEOUT, commitReason, configReason, nativePath, resolveGit } from './git-command.mjs';
 import { runFile } from './run.mjs';
 import { CURRENT_BRANCH, ENTER, LEAVE, REPO_TOP, UNKNOWN, programName, splitCommands } from './shell-words.mjs';
 
@@ -235,6 +235,7 @@ function walk(commands, start, run, depth) {
       if (script !== null) verdict = judgeScript(script, state, run, depth);
       else if (call?.sub === 'push') verdict = { action: 'git push', reason: judgePush(call, run) };
       else if (call?.sub === 'commit') verdict = { action: 'git commit', reason: commitReason(call) };
+      else if (call?.sub === 'config') verdict = { action: 'git config', reason: configReason(call) };
       else if (call?.sub === 'switch' || call?.sub === 'checkout') run.checkouts.push(call);
       if (verdict?.reason) return { action: verdict.action, reason: via + verdict.reason };
     }

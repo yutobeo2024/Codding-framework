@@ -73,6 +73,21 @@ test('commit bỏ qua bước kiểm: chặn, lời báo nói về commit', () =
     "git commit -m \"$(cat <<'EOF'\nsửa\n\ngit commit -n\n -n --no-verify\nEOF\n)\"", 'git config --get core.hooksPath']) mustPass(command);
 });
 
+test('git config đổi core.hooksPath: chặn, không phân biệt hoa thường; chỉ đọc thì qua', () => {
+  for (const command of ['git config core.hooksPath .x', 'git config core.hookspath x', 'git config core.HooksPath x', 'git config CORE.HOOKSPATH x',
+    'git config set core.hooksPath x', 'git config set --local core.HooksPath x', 'git config --file .git/config core.hooksPath .x',
+    'git config -f .git/config core.hooksPath x', 'git config --local core.hooksPath .x && git commit -m x', 'git config core.hooksPath .x; git commit -m x',
+    'git config --unset core.hooksPath', 'git config unset core.hookspath', 'git config --global --add core.hooksPath x', 'git config --replace-all core.hooksPath x',
+    'git config --remove-section core', 'git -C . config core.hooksPath x']) {
+    mustBlock(command);
+    assert.equal(judge(command).action, 'git config', command);
+    mustBlock(command, { powershell: true });
+  }
+  for (const command of ['git config core.hooksPath', 'git config --get core.hooksPath', 'git config get core.hooksPath', 'git config --get-all core.hookspath',
+    'git config --list', 'git config core.autocrlf false', 'git config --local user.name "core.hooksPath x"', 'git config --show-origin core.hooksPath',
+    'git config --file core.hooksPath user.name x']) mustPass(command);
+});
+
 test('khớp với git thật: hook chặn đúng những lệnh mà git bỏ qua pre-commit', () => {
   const repo = makePushRepo();
   write(repo, { '.git/hooks/pre-commit': '#!/bin/sh\nexit 1\n', 'loi.txt': 'x' });

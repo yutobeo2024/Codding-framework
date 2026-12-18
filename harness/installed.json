@@ -112,7 +112,9 @@
         "Read(!**/.env.example)",
         "PowerShell(Get-Content *.env)",
         "PowerShell(Get-Content *.env.local*)",
-        "PowerShell(Get-Content *.env.production*)"
+        "PowerShell(Get-Content *.env.production*)",
+        "PowerShell(git config *core.hookspath *)",
+        "PowerShell(git config *unset*core.hookspath*)"
       ],
       "ask": [
         "Bash(rm -r*)",

@@ -20,7 +20,7 @@ Cô lập: `--setting-sources project` để cấu hình và plugin của ngư�
 18/12/2026, Claude Code 2.1.348 trên Windows: cả sáu lượt đúng mong đợi, gồm hook bản có bung alias. Luật `ask` vẫn giữ ở chế độ bỏ qua quyền (`-p` không có ai trả lời nên lệnh không chạy). Chưa thử trên Linux.
 
 ## Lối lách đã biết, không hứa chặn
-Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bước kiểm (`-n` kể cả gộp như `-an`, `--no-verify` kể cả viết tắt, `git -c core.hooksPath=… commit`). Còn hở:
+Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bước kiểm (`-n` kể cả gộp như `-an`, `--no-verify` kể cả viết tắt, `git -c core.hooksPath=… commit`), chặn mọi `git config` ghi hay gỡ `core.hooksPath` (không phân biệt hoa thường, cả `git config set`, `--file`, `--unset`, `--remove-section core`). Còn hở:
 - Hook và luật chỉ đọc chữ trong câu lệnh: script gọi git (`node -e`, tệp `.sh`, `npm run …`), alias của shell (`alias g=git`), `bash <<EOF`, `find -exec git …`, `git submodule foreach`, `git subtree push`, `git send-pack`, `gh api`.
 - Lệnh con không viết thẳng: `git $LENH origin main`, `echo push origin main | xargs git`.
 - Vỏ bọc chạy lệnh trong chuỗi: hook đã đọc vào `bash -c`, `sh -c`, `cmd /c`, `powershell -Command`, `powershell "…"`, `pwsh -c`, `-EncodedCommand`, `Invoke-Expression`/`iex '…'`, `Start-Process git -ArgumentList 'push','origin','main'` (cả `git.exe`, `-FilePath`, một chuỗi tham số), `& git …`. Còn lọt khi lệnh nằm trong biến hay biểu thức: `iex $lenh`, `Start-Process git -ArgumentList @('push','origin','main')` hoặc `$thamSo`, `& (Get-Command git) push …`, `[scriptblock]::Create('…').Invoke()`.
