@@ -1,0 +1,40 @@
+{
+  "requires": ["@electric-sql/pglite", "drizzle-orm", "hono", "pg", "react", "react-dom", "zod", "typescript", "vitest"],
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "dependency-cruiser": "^18.8.0",
+    "drizzle-kit": "^0.31.0"
+  },
+  "files": [
+    "drizzle.config.ts",
+    "drizzle/0000_init.sql",
+    "drizzle/meta/0000_snapshot.json",
+    "drizzle/meta/_journal.json",
+    "src/features/loans/api/borrow.pg.test.ts",
+    "src/features/loans/api/loans.test.ts",
+    "src/features/loans/api/routes.ts",
+    "src/features/loans/data/loans.ts",
+    "src/features/loans/data/schema.ts",
+    "src/features/loans/index.ts",
+    "src/features/loans/ui/LoanList.test.tsx",
+    "src/features/loans/ui/LoanList.tsx",
+    "src/features/loans/ui/LoansPage.tsx",
+    "src/features/loans/ui/client.ts",
+    "src/features/loans/ui/index.ts",
+    "src/server/app.ts",
+    "src/server/auth.ts",
+    "src/server/context.ts",
+    "src/server/db/client.ts",
+    "src/server/db/schema.ts",
+    "src/server/errors.ts",
+    "src/server/test-app.ts",
+    "src/server/validate.ts",
+    "src/shared/time.test.ts",
+    "src/shared/time.ts",
+    "vitest.config.ts"
+  ],
+  "feature": "src/features/loans"
+}
