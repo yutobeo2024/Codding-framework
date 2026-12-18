@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 
 import { imagePath } from './evidence-judge.mjs';
-import { missingOnScreen } from './examples.mjs';
+import { cutOff, missingOnScreen } from './examples.mjs';
 
 export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA ĐỦ BẰNG CHỨNG' };
 const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
@@ -50,7 +50,8 @@ function picture(out, image, alt) {
 function checks(example, final) {
   if (!final || final.problem) return '';
   const { missing, forbidden } = missingOnScreen(example, final.text ?? '');
-  const row = (label, s, good, seen) => `<li>${good ? '✅' : '❌'} ${label}: “${esc(s)}” → ${seen ? 'có trên màn hình' : 'không có trên màn hình'}</li>`;
+  const cut = cutOff(example, final);
+  const row = (label, s, good, seen) => `<li>${good ? (cut.includes(s) ? '⚠️' : '✅') : '❌'} ${label}: “${esc(s)}” → ${seen ? (cut.includes(s) ? 'có trong trang nhưng bị cắt, xem ảnh' : 'có trên màn hình') : 'không có trên màn hình'}</li>`;
   const rows = [
     ...example.must.map((s) => row('Phải thấy', s, !missing.includes(s), !missing.includes(s))),
     ...example.mustNot.map((s) => row('Không được thấy', s, !forbidden.includes(s), forbidden.includes(s))),
@@ -111,7 +112,12 @@ function attention(model) {
   for (const e of model.examples) {
     const actions = (model.notes[e.id] ?? []).filter((n) => n.action);
     if (actions.length) items.push(`<p>${e.id} có bước làm hộ: ${esc(actions.map((n) => n.message).join('; '))}.</p>`);
+    for (const screen of model.screens) {
+      const cut = cutOff(e, itemOf(model, e, screen)?.final);
+      if (cut.length) items.push(`<p>${e.id}, ${esc(screenName(screen))}: chữ bị cắt, người dùng có thể không đọc được: ${cut.map((s) => `“${esc(s)}”`).join(', ')}.</p>`);
+    }
   }
+  items.push(...model.edited.map((c) => `<p>${esc(c.message)}. Xem các bước của ${c.id} còn đúng lời ví dụ không.</p>`));
   return items.length ? `<div class="look"><h2>Cần anh xem</h2>${items.join('\n')}</div>` : '';
 }
 

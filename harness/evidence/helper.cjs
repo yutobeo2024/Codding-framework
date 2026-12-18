@@ -48,6 +48,19 @@ async function settle(page, quiet, deadline) {
 
 const shoot = (page, options) => page.screenshot({ scale: 'css', animations: 'disabled', ...options });
 
+/**
+ * Chữ nằm trong khung bị cắt: có trong trang nên máy đọc được, nhưng người nhìn có thể không thấy hết.
+ * Khung một hai điểm ảnh là chữ dành cho trình đọc màn hình, không tính.
+ */
+const clippedText = (page) => page.evaluate(() => {
+  const cuts = (value) => value === 'hidden' || value === 'clip';
+  return [...document.body.querySelectorAll('*')].filter((el) => {
+    if (el.clientWidth <= 2 || el.clientHeight <= 2) return false;
+    const { overflowX, overflowY } = getComputedStyle(el);
+    return (cuts(overflowX) && el.scrollWidth > el.clientWidth + 1) || (cuts(overflowY) && el.scrollHeight > el.clientHeight + 1);
+  }).map((el) => (el.innerText ?? '').trim().slice(0, 2000)).filter(Boolean).slice(0, 20);
+}).catch(() => []);
+
 /** Màn hình cuối: chữ đọc trước và sau khi chụp phải như nhau, để thứ máy so cũng là thứ trong ảnh. */
 async function captureFinal(page) {
   const deadline = Date.now() + FINAL_LIMIT_MS;
@@ -55,7 +68,8 @@ async function captureFinal(page) {
     const { text, problem } = await settle(page, QUIET_MS, deadline);
     const image = await shoot(page, { fullPage: true });
     if (problem) return { text, image, problem: `quá ${FINAL_LIMIT_MS / 1000} giây trang chưa yên (${problem})` };
-    if (!watch(page).pending.size && await visibleText(page).catch(() => null) === text) return { text, image, problem: null };
+    const clipped = await clippedText(page);
+    if (!watch(page).pending.size && await visibleText(page).catch(() => null) === text) return { text, image, problem: null, clipped };
   }
 }
 
@@ -85,7 +99,7 @@ function evidence(test) {
     if (!page.isClosed()) {
       try { final = await captureFinal(page); } catch (e) { final = { text: '', image: null, problem: `không chụp được: ${e.message.split('\n')[0]}` }; }
     }
-    await attachJson('harness:final', { who, text: final.text, problem: final.problem });
+    await attachJson('harness:final', { who, text: final.text, problem: final.problem, clipped: final.clipped ?? [] });
     await attachImage('harness:final:image', final.image);
     // Đóng ở đây để trang của ví dụ này không gọi tiếp vào dữ liệu của ví dụ sau.
     for (const context of contexts) await context.close().catch(() => {});
