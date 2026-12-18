@@ -13,6 +13,7 @@ export const DEFAULTS = {
   serverRoots: [],
   exampleFeature: null,
   evidence: null,
+  heavy: null,
   exceptions: [],
 };
 
@@ -26,6 +27,8 @@ export const DEFAULT_MAX_LINES = {
 const isStr = (v) => typeof v === 'string' && v.trim() !== '';
 const isStrList = (v) => Array.isArray(v) && v.every(isStr);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** Đường dẫn trong repo, dùng "/", không bắt đầu hay kết thúc bằng "/", không leo ra ngoài. */
+const isInside = (v) => isStr(v) && /^[^\\/:*?"<>|]+(?:\/[^\\/:*?"<>|]+)*$/.test(v) && !v.split('/').some((p) => /^\.{1,2}$/.test(p));
 const isDate = (v) => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 
 const TOP = {
@@ -42,6 +45,7 @@ const TOP = {
   exampleFeature: [(v) => v === null || isStr(v), 'đường dẫn hoặc null'],
   maxLines: [isObj, '{ limit, exclude }'],
   evidence: [(v) => v === null || isObj(v), '{ dir, command, screens } hoặc null'],
+  heavy: [(v) => v === null || isObj(v), '{ paths, permissions, mutation, migrate, personalData } hoặc null'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
 };
 
@@ -63,10 +67,49 @@ const MAX_LINES = {
   exclude: [isStrList, 'danh sách mẫu đường dẫn'],
 };
 const EVIDENCE = {
-  dir: [(v) => isStr(v) && /^[^\\/:*?"<>|]+(?:\/[^\\/:*?"<>|]+)*$/.test(v) && !v.split('/').some((p) => /^\.{1,2}$/.test(p)), 'thư mục trong repo, dùng "/", không có "/" ở cuối, ví dụ "bang-chung"'],
+  dir: [isInside, 'thư mục trong repo, dùng "/", không có "/" ở cuối, ví dụ "bang-chung"'],
   command: [isStr, 'lệnh chạy mọi kịch bản, ví dụ "pnpm exec playwright test"', true],
   screens: [(v) => isStrList(v) && v.length > 0 && new Set(v).size === v.length && v.every((s) => /^[a-z0-9-]+$/.test(s)), 'danh sách tên cỡ màn hình không trùng, chữ thường không dấu, ví dụ ["may-tinh", "dien-thoai"]', true],
 };
+const orNull = (ok) => (v) => v === null || ok(v);
+const HEAVY = {
+  paths: [(v) => isStrList(v) && v.length > 0, 'danh sách mẫu đường dẫn của code về tiền, quyền, dữ liệu khách, ít nhất một, ví dụ ["src/features/*/data/**"]', true],
+  permissions: [orNull(isObj), '{ table, setup, command } hoặc null'],
+  mutation: [orNull(isObj), '{ command, errorClasses } hoặc null'],
+  migrate: [orNull(isObj), '{ apply, seed, pgTest, released } hoặc null'],
+  personalData: [orNull(isInside), 'đường dẫn trong repo tới bảng dữ liệu cá nhân, hoặc null'],
+};
+const HEAVY_PARTS = {
+  permissions: {
+    table: [isInside, 'đường dẫn trong repo tới bảng "ai thấy gì", ví dụ "quyen/bang.md"', true],
+    setup: [isInside, 'đường dẫn trong repo tới tệp dựng dữ liệu giả, ví dụ "quyen/dung.ts"', true],
+    command: [isStr, 'lệnh chạy được tệp của repo, ví dụ "node"', true],
+  },
+  mutation: {
+    command: [isStr, 'lệnh làm sai code rồi chạy test, ví dụ "pnpm exec stryker run"', true],
+    errorClasses: [(v) => isStrList(v) && v.every((s) => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(s)), 'danh sách tên lớp lỗi, ví dụ ["AppError"]'],
+  },
+  migrate: {
+    apply: [isStr, 'lệnh nâng cấp cơ sở dữ liệu ở DATABASE_URL_TEST', true],
+    seed: [isStr, 'lệnh ghi dữ liệu giả vào DATABASE_URL_TEST', true],
+    pgTest: [isStr, 'lệnh chỉ chạy các test Postgres', true],
+    released: [isStr, 'mẫu tên thẻ phát hành, ví dụ "v*"', true],
+  },
+};
+
+function checkHeavy(raw, errors) {
+  const at = `${CONFIG_FILE}.heavy`;
+  checkShape(raw.heavy, HEAVY, at, errors);
+  for (const [part, shape] of Object.entries(HEAVY_PARTS)) if (isObj(raw.heavy[part])) checkShape(raw.heavy[part], shape, `${at}.${part}`, errors);
+  if (raw.heavy.migrate && !raw.migrations?.length) errors.push(`${at}.migrate: cần khai cả ${CONFIG_FILE}.migrations, nếu không thì không biết tệp nào là migration`);
+}
+
+function fillHeavy(heavy) {
+  if (!heavy) return null;
+  const mutation = heavy.mutation ? { errorClasses: [], ...heavy.mutation } : null;
+  return { permissions: null, migrate: null, personalData: null, ...heavy, mutation };
+}
+
 // Ngoại lệ miễn theo tệp, quá rộng cho phép kiểm bằng chứng: một dòng sẽ miễn luôn cả "Phải thấy" bị thiếu.
 const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => id !== 'evidence');
 const EXCEPTION = {
@@ -103,6 +146,7 @@ export function parseConfig(text) {
   each('exceptions', EXCEPTION);
   if (isObj(raw.maxLines)) checkShape(raw.maxLines, MAX_LINES, `${CONFIG_FILE}.maxLines`, errors);
   if (isObj(raw.evidence)) checkShape(raw.evidence, EVIDENCE, `${CONFIG_FILE}.evidence`, errors);
+  if (isObj(raw.heavy)) checkHeavy(raw, errors);
   if (raw.profile === 'typescript' && Array.isArray(raw.packages)) {
     if (!raw.packages.length) errors.push(`${CONFIG_FILE}.packages: profile typescript cần ít nhất một package`);
     raw.packages.forEach((p, i) => {
@@ -111,5 +155,5 @@ export function parseConfig(text) {
   }
   if (errors.length) return { config: null, errors };
   const evidence = raw.evidence ? { dir: EVIDENCE_DIR, ...raw.evidence } : null;
-  return { config: { ...DEFAULTS, ...raw, evidence, maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
+  return { config: { ...DEFAULTS, ...raw, evidence, heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
 }

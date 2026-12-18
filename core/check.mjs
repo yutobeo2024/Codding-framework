@@ -17,6 +17,7 @@ import { checkConfigPaths } from './lib/config-paths.mjs';
 import { dropPages } from './lib/evidence-run.mjs';
 import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
+import { contentId, heavyLevel, levelLines } from './lib/heavy.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
@@ -100,6 +101,7 @@ export function buildContext({ root, mode, task = null, staged = false, ci, conf
   };
   return {
     root, mode, task, staged, ci, config, base, changes,
+    level: heavyLevel({ changes, config }),
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
     read: memo((p) => (staged ? showFile(root, '', p) : readDisk(p))),
@@ -141,10 +143,10 @@ async function runRule(rule, ctx, shared) {
 
 /** Trả { results, text, exitCode }. now đổi được để test. */
 export async function runCheck({ root, mode, task = null, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
-  const done = (results) => {
+  const done = (results, header = []) => {
     const kind = overall(results);
     const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
-    return { results, text: formatReport(results, { ci }), exitCode };
+    return { results, text: [...header, formatReport(results, { ci })].join('\n'), exitCode };
   };
 
   // Dừng trước khi chạy được luật nào: trang bằng chứng của lần trước không còn nói đúng về lần này.
@@ -186,7 +188,7 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
     'head-fallback': 'không tính được điểm rẽ khỏi nhánh chính nên chỉ so với commit trước; CI sẽ so đủ',
   }[base.kind];
   if (baseReason) results.push({ id: 'baseline', title: 'Mốc so sánh', status: 'ok', reason: baseReason, findings: [], notes: [], ms: 0 });
-  return done(results);
+  return done(results, levelLines(ctx.level, mode === 'full' ? contentId(ctx) : null));
 }
 
 async function main() {

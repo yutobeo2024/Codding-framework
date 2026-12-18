@@ -5,7 +5,7 @@ export const GUARD_PATTERNS = [
   'pnpm-workspace.yaml', '.pnpmfile.*', '.yarnrc.yml', 'patches/**', '.yarn/**','lefthook.{yml,yaml}',
   'tsconfig*.json', 'jsconfig*.json',
   'eslint.config.*', '.eslintrc*', '.eslintignore', 'biome.{json,jsonc}', '.prettierrc*', 'prettier.config.*', '.prettierignore',
-  'vitest.config.*', 'vitest.workspace.*', 'jest.config.*', 'playwright.config.*',
+  'vitest.config.*', 'vitest.workspace.*', 'jest.config.*', 'playwright.config.*', 'stryker.config.*', 'stryker.conf.*', '.stryker.*',
   'vite.config.*', 'webpack.config.*', 'rollup.config.*', 'tsup.config.*', 'next.config.*', 'babel.config.*', '.babelrc*', 'turbo.json', 'nx.json',
   '.gitleaks.toml', '.gitleaksignore', '.dependency-cruiser.*',
 ];

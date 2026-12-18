@@ -43,6 +43,7 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
 | `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
+| `level` | `{ heavy, reasons: [{ kind, file }], files }`, xem mục "Mức Nặng". Repo không khai `heavy` thì `heavy` là `false` |
 
 Trước các luật, lõi kiểm đường dẫn trong `harness.json` (`core/lib/config-paths.mjs`, mục `config` của báo cáo; `--validate` cũng chạy khi đứng trong kho git): `mainBranches[0]` phải là nhánh có thật (tại máy hoặc `origin/…`) khi repo đã có commit; `migrations[].files`, `migrations[].journal` phải khớp tệp; `exampleFeature` phải có tệp; `protectedTests` khai khác mặc định mà không khớp tệp nào trong khi repo có tệp test là đỏ, `concurrentTests` như vậy thì ghi chú. Thay đổi đang xét vừa dọn hết tệp khớp mẫu thì chỉ ghi chú; mục mà `harness.json` của thay đổi đó đã sửa hay gỡ thì không xét theo bản cũ.
 
@@ -148,6 +149,118 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 ### Cài đặt
 Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
+
+## Mức Nặng (`heavy`)
+Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay cấu trúc cơ sở dữ liệu phải qua thêm các phép kiểm ở mục này. Máy nhận ra theo chỗ bị sửa; agent không tự khai và không tự hạ. Repo không khai `heavy` thì kết quả như trước.
+
+| Phần | Ở đâu | Trạng thái |
+|---|---|---|
+| Nhận mức, tệp khai trong `heavy`, mã nội dung | `core/lib/heavy.mjs` | có |
+| Mã chỗ | `core/lib/site-id.mjs` | có |
+| Bảng quyền, migration có đường lùi, độ mạnh của test, báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có; hợp đồng dưới đây viết trước |
+
+### `harness.json`
+```
+"heavy": {
+  "paths": ["src/features/*/data/**", "src/features/*/api/**", "src/server/auth.ts"],
+  "permissions": { "table": "quyen/bang.md", "setup": "quyen/dung.ts", "command": "node" },
+  "mutation": { "command": "pnpm exec stryker run", "errorClasses": ["AppError"] },
+  "migrate": { "apply": "node src/server/db/migrate.ts", "seed": "node src/server/db/seed-old.ts", "pgTest": "vitest run pg.test", "released": "v*" },
+  "personalData": "quyen/du-lieu-ca-nhan.md"
+}
+```
+- Chỉ `paths` là bắt buộc. Phần nào không khai (hay `null`) thì phép kiểm của nó trả `not-applicable` kèm lý do.
+- Mỗi mẫu trong `paths` phải khớp ít nhất một tệp. `table`, `setup`, `personalData` phải có thật, và mất tệp là đỏ ngay cả khi chính thay đổi đang xét xóa nó. Khai `migrate` thì phải khai cả `migrations`.
+- Trên CI, `harness.json` của nhánh gốc có hiệu lực, nên bật mức Nặng đi hai PR như `evidence`.
+
+### Nhận mức
+| `kind` | Khi nào |
+|---|---|
+| `declared` | Chạm `permissions.table`, `permissions.setup` hay `personalData` |
+| `migration` | Chạm tệp khớp `migrations[].files` hay `migrations[].journal` |
+| `paths` | Chạm tệp khớp `paths` mà không khớp `protectedTests` |
+
+- Thêm, sửa, xóa, đổi tên đều tính. Dời code ra khỏi `paths` vẫn là Nặng, và tính cả tên cũ lẫn tên mới.
+- Chỉ sửa test thì không phải Nặng: bớt hay làm yếu test đã có `tests-kept` giữ.
+- `check` in "MỨC NẶNG, vì …" ở đầu kết quả. `--full` in thêm mã nội dung.
+- Tệp `declared` và cấu hình StrykerJS là tệp canh gác, cả ở `guard-files` lẫn `tep-canh-gac`. `guard-files` lấy khai báo của cả mốc lẫn bản đang xét; `tep-canh-gac` lấy `harness.json` ở đầu nhánh gốc.
+
+### Mã nội dung
+`contentId(ctx)`: 16 chữ số hệ 16, hoặc `null` khi không Nặng. Tính từ tên và nội dung hiện tại của mọi tệp trong `ctx.level.files`; tệp đã xóa tính là `null`; CRLF và LF là một.
+- Không phụ thuộc commit: gộp thử trên CI, gộp squash, nhánh chính nhận việc không liên quan đều giữ nguyên mã. Nhánh chính đổi đúng tệp Nặng đó thì mã đổi, vì bản ghép chưa ai soát.
+- Báo cáo soát (`soat/<tên>.md`) ghi mã này. Soát trên bản đã commit: tệp vừa đổi tên mà chưa `git add` thì git chưa nhận ra là đổi tên, mã có thể khác.
+
+### Mã chỗ
+Mỗi chỗ phải phân xử có mã 10 chữ số hệ 16, không chứa số dòng.
+
+| Hàm | Dùng cho | Tính từ |
+|---|---|---|
+| `mutantSite(file, source, mutant)` | Một chỗ làm sai trong báo cáo mutation-testing | tệp, chữ của dòng, dòng giống hệt thứ mấy trong tệp, cột tính sau thụt lề, **đoạn chữ bị thay**, cách làm sai, chữ thay vào |
+| `lineSite(file, source, line, kind)` | `no-mutant`: dòng đổi mà máy không có cách làm sai. `deleted`: dòng bị xóa, `source` là bản ở mốc | tệp, chữ của dòng, dòng giống hệt thứ mấy, `kind` |
+
+Cần đoạn chữ bị thay vì StrykerJS làm sai `a || b` và riêng `a` ở cùng một cột, cùng đổi thành `false` **[đo]**. Chèn một dòng giống hệt lên trên thì mã của dòng dưới đổi; lời phân xử cũ không dùng nhầm được, vì code Nặng đổi là mã nội dung đổi và phải soát lại.
+
+### Bảng "ai thấy gì" (`permissions.table`)
+Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cột sau là một vai. Ba cột `Chưa đăng nhập`, `Chủ của dữ liệu`, `Người dùng khác` là bắt buộc; thêm vai thì thêm cột. `Đường` là `GET /api/loans/:id`, đúng như app khai. Ô nhận đúng một trong bốn giá trị: `được`, `không`, `chỉ của mình`, `được, gồm dữ liệu của người khác`. Ô trống, giá trị lạ, trùng đường đều đỏ.
+
+### Tệp dựng dữ liệu (`permissions.setup`)
+`check` chạy `<command> "<bộ ghi>"` ở gốc repo. Bộ ghi là `permissions/run.mjs` của chính bản `check` đang chạy; nó nạp tệp `setup`, gọi từng đường bằng từng vai và ghi lại **lời đáp thô**. `check` so với bảng, tệp `setup` không tự chấm. `setup` export default:
+
+```ts
+{
+  // Mục ALL là lớp giữa chứ không phải đường. Mục ALL nào không có ở đây và cũng không có trong bảng là đỏ.
+  middleware: ['ALL /*', 'ALL /api/*'],
+  // Dựng app thật với dữ liệu giả mới tinh. Được gọi lại trước MỖI lời gọi đo và mỗi lời gọi đối chứng.
+  async open() {
+    return {
+      routes: [{ method: 'GET', path: '/api/loans' }],     // lấy từ chính app, ví dụ app.routes của Hono
+      as: { 'Chưa đăng nhập': call, 'Chủ của dữ liệu': call, 'Người dùng khác': call },  // call(method, path, body) → { status, body }
+      marks: { 'Chủ của dữ liệu': ['MAY-CUA-AN'], 'Người dùng khác': ['MAY-CUA-BINH'] },  // chữ chỉ có trong dữ liệu của vai đó
+      data: { loanId: 1 },                                 // tùy repo, đưa lại cho requests
+      close: async () => {},
+    };
+  },
+  requests: {
+    'GET /api/loans': () => ({}),
+    'GET /api/loans/free-devices': () => ({ shared: ['MAY-DANG-RANH'] }),
+    'POST /api/loans/:id/return': (data) => ({ params: { id: data.loanId }, readBack: ['/api/loans'] }),
+  },
+}
+```
+| Trường của `requests` | Nghĩa |
+|---|---|
+| `params`, `query`, `body` | Lời gọi hợp lệ, **nhắm vào dữ liệu của chủ** |
+| `readBack` | Các đường đọc lại (GET). Bắt buộc với mọi đường khác GET và HEAD |
+| `shared` | Dấu hiệu của dữ liệu dùng chung, cho đường đọc không trả dữ liệu riêng của ai |
+
+- Hàm trong `requests` **không được biết đang gọi bằng vai nào**: biết thì có thể đưa mã sai cho riêng "Người dùng khác" và ô `không` đạt giả.
+- Người làm đối chứng là `Chủ của dữ liệu` nếu ô của họ được phép, không thì vai được phép đầu tiên. Không vai nào được phép thì không có đối chứng: đỏ.
+- Lời gọi bị từ chối: so đường đọc lại **của người làm đối chứng** trước và sau, phải y như nhau; cùng lời gọi đó do người đối chứng gọi thì ít nhất một đường đọc lại phải đổi. Vì vậy đồng hồ trong dữ liệu giả phải cố định.
+- Đường đọc phải trả ra dấu hiệu của chủ, hoặc `shared`, cho người đối chứng. Không thấy dấu hiệu nào thì đỏ: khi đó "không lộ" không chứng minh được gì.
+
+Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Lệnh không nhận `DATABASE_URL`.
+
+### Độ mạnh của test (`mutation`)
+| Biến môi trường | Nghĩa |
+|---|---|
+| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu |
+| `HARNESS_MUTATION_OUT` | Tệp JSON phải ghi, theo định dạng báo cáo mutation-testing (`schemaVersion`, `files[].source`, `files[].mutants[]`) |
+
+Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate` và `jsonReporter.fileName` trong `stryker.config.mjs`.
+
+| `status` của một chỗ | Nghĩa |
+|---|---|
+| `Killed`, `Timeout` | Test bắt được |
+| `NoCoverage`, `Survived` | Đỏ; `Survived` gỡ được bằng lời phân xử của người soát |
+| `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
+| `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
+
+`errorClasses`: bỏ qua đúng những chuỗi là tham số của `new <Lớp>(…)`. Chuỗi khác vẫn tính.
+
+### Migration có đường lùi (`migrate`)
+- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
+- `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
+- Bản cũ chưa khai `heavy.migrate` thì chưa có lệnh `seed` để chạy: `not-applicable` kèm lý do, phần tĩnh vẫn chạy.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
