@@ -1,16 +1,18 @@
 ---
-description: "Biến một quy tắc nói bằng lời (\"không bao giờ được…\") thành kiểm tra tự động, dùng skill encode-invariant của Harness"
+description: "Biến một quy tắc nói bằng lời (\"không bao giờ được…\") thành thứ máy giữ: ràng buộc, test hoặc luật lint có sẵn"
 argument-hint: "<quy tắc bằng lời thường>"
 ---
 Quy tắc người dùng muốn giữ: $ARGUMENTS
 
-Nguồn phương pháp là skill `encode-invariant` của Harness trong repo: `.agents/skills/encode-invariant/SKILL.md` và `docs/patterns/encoding-invariants.md`. Chưa có hai file đó thì chạy `/sdlc:init` trước. Đọc và làm theo TOÀN BỘ skill đó. Lệnh này chỉ thêm phần dành cho người không biết code:
+1. **Viết lại cho rõ, bằng lời thường:** áp dụng cho cái gì, một ví dụ được phép, một ví dụ bị cấm. Câu gốc có hai cách hiểu cho ra hành vi khác nhau thì hỏi người dùng chọn, không đoán. Repo có `docs/decisions/` thì ghi quyết định vào đó theo mẫu của repo.
+2. **Tìm chỗ code đang trái luật, sửa nó trước.** Agent chép theo code có sẵn: đoạn mẫu còn sai thì thêm luật chỉ làm mọi việc sau đỏ. Nhiều chỗ quá thì liệt kê và hỏi, không tự nới luật cho vừa.
+3. **Chọn tầng mạnh nhất làm được,** theo thứ tự:
+   - ràng buộc trong cơ sở dữ liệu (`CHECK`, `UNIQUE`, khóa ngoại) hoặc kiểu dữ liệu, để việc sai không thể xảy ra;
+   - test hành vi, đi qua đúng đường người dùng đi (API, màn hình), không soi chữ trong mã nguồn;
+   - luật lint có sẵn của công cụ repo đang dùng, khi luật nói về cách viết code.
 
-1. **Thẩm quyền do người dùng xác nhận.** Skill yêu cầu một nguồn quy tắc đã được chấp nhận. Nếu quy tắc chưa có trong `docs/decisions/` hoặc `docs/product/`:
-   - Viết lại bằng lời thường thành: phạm vi (áp dụng cho cái gì), một ví dụ ĐƯỢC PHÉP, một ví dụ BỊ CẤM, ngoại lệ (nếu có).
-   - Câu gốc có hai cách hiểu cho ra hành vi khác nhau → hỏi người dùng chọn, không đoán.
-   - Người dùng xác nhận → ghi `docs/decisions/NNNN-quy-tac-<tên>.md` theo `docs/templates/decision.md` (Status `Accepted`, "Người quyết định: <người dùng>, <ngày>"), thêm vào `docs/decisions/README.md`. Bản ghi này là nguồn thẩm quyền mà skill cần.
-2. **Kiểm tra nằm trong lệnh test sẵn có** của repo (xem `CLAUDE.md`), không thêm công cụ mới. Thông báo lỗi bằng tiếng Việt, nêu: vi phạm gì, quy tắc nào (đường dẫn decision), nên làm gì.
-3. **Bằng chứng hai chiều:** chạy cho thấy trường hợp hợp lệ qua; tạm tạo một vi phạm để thấy kiểm tra báo đỏ đúng lý do; hoàn nguyên vi phạm; chạy lại cho xanh.
-4. **Báo đúng mức cưỡng chế, bằng lời thường:** kiểm tra chạy khi nào (lệnh test cục bộ; CI có gọi hay không; branch protection chưa kiểm chứng). Không nói "đã chặn được" nếu chỉ mới chạy cục bộ. Không cài hook, không sửa CI hay cấu hình nhánh nếu người dùng không yêu cầu riêng.
-5. Commit `rule(<tên>): <quy tắc, lời thường>` (ở chế độ vibe) hoặc đề xuất thông điệp commit (chế độ kỹ sư).
+   Không tự viết linter, không thêm công cụ, không thêm script riêng. Ràng buộc đổi cấu trúc dữ liệu thì theo cách làm migration của repo, và nói trước nếu dữ liệu đang có có thể vi phạm.
+4. **Bằng chứng hai chiều nằm lại trong repo** dưới dạng test: một ca vi phạm bị từ chối đúng lý do, một ca hợp lệ vẫn qua. Trước khi có luật, ca vi phạm phải đỏ; chạy cho thấy điều đó. Luật lint thì tạm viết một vi phạm, chạy cho đỏ, rồi bỏ đi.
+5. **Lời báo lỗi** nói đủ ba điều: vi phạm gì, luật nào, sửa thế nào.
+6. **Báo đúng mức đang giữ:** chỉ ở máy khi chạy test, ở CI, hay chưa chắc. Chưa thấy CI chạy thì không nói "đã chặn được". Không sửa CI, hook hay cấu hình nhánh nếu người dùng không yêu cầu riêng.
+7. Commit `rule(<tên>): <luật bằng lời thường>`.

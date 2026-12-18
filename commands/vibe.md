@@ -42,6 +42,7 @@ Không bắt người dùng duyệt thiết kế hay plan kỹ thuật. Chi ti�
 ## 5. Chứng minh bằng thứ người dùng thấy được
 - Gọi subagent `verifier`, đưa: slug, `docs/product/<slug>.md`, plan (nếu có), các luật an toàn việc này chạm tới (mã luật), và ghi chú "người dùng không biết code".
 - Việc có mục 2c: cập nhật `SECURITY-REPORT.md` (dòng luật liên quan → ĐẠT/CHƯA ĐẠT + bằng chứng; mục 6 "chưa làm / rủi ro còn lại"). Đây là phần "Định nghĩa XONG" của luật, chỉ bắt buộc khi việc chạm an toàn.
+- `harness.json` có khai `evidence`: viết các tình huống ở mục 2a thành `bang-chung/<slug>/vi-du.md` kèm kịch bản, chạy `node harness/check.mjs --evidence <slug>`, rồi đưa người dùng mở trang `bang-chung/ket-qua/<slug>.html`. Trang đó là bằng chứng; bỏ qua dòng kế.
 - Có `docs/runbook.md` và công cụ trình duyệt: mở app theo runbook, làm lần lượt từng tình huống ở mục 2a, chụp màn hình. Chỉ tắt những gì bạn đã mở.
 - Báo cáo theo thứ tự:
   1. **Làm được gì**: mỗi tình huống ✅ hoặc ❌, kèm ảnh hoặc mô tả điều đã thấy.
