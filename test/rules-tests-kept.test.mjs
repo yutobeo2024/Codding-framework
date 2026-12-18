@@ -37,6 +37,16 @@ test('bớt ở tệp này, thêm ở tệp khác, tổng không giảm: không 
   assert.equal(r.status, 'ok');
 });
 
+test('xóa test ở tệp này, thêm test khác ở tệp kia, tổng không đổi: không đỏ, mỗi test bị xóa một ghi chú, tối đa 5 dòng mỗi tệp', async () => {
+  const names = ['một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy'];
+  const r = await run(names.map((n) => one(n)).join(''), { 'a.test.ts': one('một'), 'b.test.ts': names.slice(1).map((n) => one(`${n} mới`)).join('') });
+  assert.equal(r.status, 'ok', messages(r.findings));
+  const ofA = r.notes.filter((n) => n.file === 'a.test.ts');
+  assert.equal(ofA.length, 6, messages(r.notes));
+  for (const [i, n] of names.slice(1, 6).entries()) assert.match(ofA[i].message, new RegExp(`test "${n}".*bị xóa hoặc đổi tên.*dòng ${(i + 1) * 3 + 1}`));
+  assert.match(ofA[5].message, /còn 1 chỗ nữa/);
+});
+
 test('tách tệp test làm hai, chuyển package, đổi tên test: không đỏ', async () => {
   const split = await run(one('a') + one('b'), { 'a.test.ts': one('a'), 'packages/x/b.test.ts': one('b') });
   assert.equal(split.status, 'ok');

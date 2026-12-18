@@ -86,14 +86,15 @@ function changedTests(sides) {
     const missing = [];
     for (const [title, old] of before) {
       const home = after.has(title) ? { path, after } : files.find((f) => f.after.has(title) && !f.before.has(title));
-      if (!home) { missing.push(title); continue; }
+      if (!home) {
+        // Tổng không giảm (thêm test ở chỗ khác) thì không đỏ, nên từng test bị xóa phải hiện ra cho người xem.
+        missing.push({ file: path, message: `test ${quote(title)} bị xóa hoặc đổi tên (dòng ${old.line} ở mốc)` });
+        continue;
+      }
       const now = home.after.get(title);
       notes.push(...compareBlock(old, now).map((m) => ({ file: home.path, line: now.line, message: `test ${quote(title)}: ${m}` })));
     }
-    if (missing.length) {
-      const more = missing.length > 3 ? ` và ${missing.length - 3} tên khác` : '';
-      notes.unshift({ file: path, message: `không còn thấy test tên ${missing.slice(0, 3).map(quote).join(', ')}${more}: đã đổi tên hoặc bỏ` });
-    }
+    notes.unshift(...missing);
     const rest = notes.length - MAX_NOTES_PER_FILE;
     return rest > 0 ? [...notes.slice(0, MAX_NOTES_PER_FILE), { file: path, message: `còn ${rest} chỗ nữa về test trong tệp này` }] : notes;
   });
