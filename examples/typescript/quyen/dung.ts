@@ -1,6 +1,6 @@
 // Dữ liệu giả để máy thử bảng "ai thấy gì" (bang.md). Thêm một đường vào app thì thêm một dòng vào bảng và một mục
 // vào requests. Tệp này chỉ dựng và gọi, không tự chấm đúng sai.
-import { devices } from '../src/features/loans/data/schema.ts';
+import { sql } from 'drizzle-orm';
 import { createTestApp } from '../src/server/test-app.ts';
 
 const DUE = '2026-03-12';
@@ -16,12 +16,14 @@ export default {
   async open() {
     const app = await createTestApp();
     const [an, binh] = [await app.signIn('Nguyễn An'), await app.signIn('Trần Bình')];
-    const [ofAn, ofBinh, free] = await app.db.insert(devices)
-      .values([{ name: 'Máy chiếu An giữ' }, { name: 'Micro Bình giữ' }, { name: 'Chân máy đang rảnh' }]).returning();
-    await an('POST', '/api/loans', { deviceId: ofAn!.id, dueOn: DUE });
-    await binh('POST', '/api/loans', { deviceId: ofBinh!.id, dueOn: DUE });
-    const mine = (await an('GET', '/api/loans')).body as { items: { id: number }[] };
-    const data: Data = { freeDeviceId: free!.id, loanId: mine.items[0]!.id };
+    await app.db.execute(sql`insert into devices (name) values ('Máy chiếu An giữ'), ('Micro Bình giữ'), ('Chân máy đang rảnh')`);
+    const list = async (path: string) => ((await an('GET', path)).body as { items: { id: number }[] }).items.map((i) => i.id);
+    const [ofAn, ofBinh, free] = await list('/api/loans/free-devices');
+    await an('POST', '/api/loans', { deviceId: ofAn, dueOn: DUE });
+    await binh('POST', '/api/loans', { deviceId: ofBinh, dueOn: DUE });
+    const [loanId] = await list('/api/loans');
+    if (!free || !loanId) throw new Error('không dựng được dữ liệu giả');
+    const data: Data = { freeDeviceId: free, loanId };
     return {
       routes: app.routes,
       as: { 'Chưa đăng nhập': app.asGuest, 'Chủ của dữ liệu': an, 'Người dùng khác': binh },
