@@ -30,8 +30,9 @@ test('cấu hình: ngoại lệ ghi sai mã luật thì báo ngay, vì nó khôn
   const e = { file: 'a.ts', reason: 'gấp', expires: '2026-12-31', approvedBy: 'x' };
   const errors = (rule) => parseConfig(JSON.stringify({ ...CONFIG, exceptions: [{ ...e, rule }] })).errors.join('\n');
   assert.match(errors('max-line'), /exceptions\[0\]\.rule.*max-lines/);
-  for (const id of EXPECTED_RULES.filter((r) => r !== 'evidence')) assert.equal(errors(id), '', id);
+  for (const id of EXPECTED_RULES.filter((r) => !['evidence', 'permissions'].includes(r))) assert.equal(errors(id), '', id);
   assert.match(errors('evidence'), /exceptions\[0\]\.rule/, 'bằng chứng không nhận ngoại lệ, nếu không trang và check sẽ lệch nhau');
+  assert.match(errors('permissions'), /exceptions\[0\]\.rule/, 'một ngoại lệ theo tệp sẽ miễn cả bảng quyền');
 });
 
 test('cấu hình evidence: để trống được, điền mặc định; thiếu lệnh, tên cỡ màn hình sai hay trùng đều đỏ', () => {

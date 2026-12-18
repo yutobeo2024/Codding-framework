@@ -110,8 +110,9 @@ function fillHeavy(heavy) {
   return { permissions: null, migrate: null, personalData: null, ...heavy, mutation };
 }
 
-// Ngoại lệ miễn theo tệp, quá rộng cho phép kiểm bằng chứng: một dòng sẽ miễn luôn cả "Phải thấy" bị thiếu.
-const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => id !== 'evidence');
+// Ngoại lệ miễn theo tệp, quá rộng cho hai phép kiểm này: một dòng sẽ miễn luôn mọi ví dụ, hay mọi ô của bảng quyền.
+const NO_EXCEPTIONS = ['evidence', 'permissions'];
+const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => !NO_EXCEPTIONS.includes(id));
 const EXCEPTION = {
   rule: [(v) => WITH_EXCEPTIONS.includes(v), `một trong: ${WITH_EXCEPTIONS.join(', ')}`, true],
   file: [isStr, 'đường dẫn hoặc mẫu', true],

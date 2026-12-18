@@ -19,5 +19,9 @@
   "serverRoots": ["src/server"],
   "exampleFeature": "src/features/loans",
   "evidence": { "command": "pnpm exec playwright test", "screens": ["may-tinh", "dien-thoai"] },
+  "heavy": {
+    "paths": ["src/features/*/api/**", "src/features/*/data/**", "src/server/auth.ts"],
+    "permissions": { "table": "quyen/bang.md", "setup": "quyen/dung.ts", "command": "node" }
+  },
   "maxLines": { "limit": 400 }
 }
