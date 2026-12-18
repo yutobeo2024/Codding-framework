@@ -9,7 +9,8 @@ param([switch]$Yes, [switch]$Init)
 $ErrorActionPreference = "Continue"
 
 $MarketName = "sdlc-harness"
-$MarketSrc  = "yutobeo2024/Codding-framework"
+# Ghim ban on dinh: nhanh main dang xay ban sau. Phat hanh ban moi thi doi the o day, o bootstrap.sh va README.
+$MarketSrc  = "yutobeo2024/Codding-framework@v0.3.1"
 $Plugin     = "sdlc"
 # Trinh cai loi Harness ghim theo tag phat hanh (khong lay tu main).
 $HarnessRef  = if ($env:HARNESS_REF) { $env:HARNESS_REF } else { "harness-v0.1.10" }
