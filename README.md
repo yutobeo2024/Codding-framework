@@ -1,5 +1,7 @@
 # sdlc — AI-native SDLC harness cho Claude Code
 
+> **Nhánh chính đang xây bản 1.0, chưa phát hành. Bản ổn định là thẻ [`v0.3.1`](https://github.com/yutobeo2024/Codding-framework/tree/v0.3.1).**
+
 Đóng gói 6 giai đoạn (Plan → Design → Build → Test → Deploy → Maintain) thành một plugin:
 lệnh cho từng giai đoạn, chuỗi artifact trong git, và 2 hook cưỡng chế.
 Nền bên dưới là lõi [repository-harness](https://github.com/hoangnb24/repository-harness)
