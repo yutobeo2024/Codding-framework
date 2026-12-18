@@ -169,7 +169,7 @@ test('app mẫu: hai người, hai cỡ màn hình, kể cả khi có người �
     assert.equal(code, 0, out);
   } finally { other.close(); }
   const { items } = resultOf(root);
-  assert.equal(items.length, 10);
+  assert.equal(items.length, 12);
   const k1 = items.find((i) => i.id === 'K1' && i.screen === 'dien-thoai');
   assert.deepEqual(k1.steps.map((s) => s.who), ['Lan', 'Lan', 'Minh']);
   assert.equal(k1.final.who, 'Minh');

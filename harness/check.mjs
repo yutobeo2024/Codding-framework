@@ -12,8 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
+import { CONFIG_FILE, EVIDENCE_DIR, parseConfig } from './lib/config.mjs';
 import { checkConfigPaths } from './lib/config-paths.mjs';
+import { dropPages } from './lib/evidence-run.mjs';
 import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
@@ -146,13 +147,19 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
     return { results, text: formatReport(results, { ci }), exitCode };
   };
 
+  // Dừng trước khi chạy được luật nào: trang bằng chứng của lần trước không còn nói đúng về lần này.
+  const stop = (results, dir = EVIDENCE_DIR) => {
+    if (mode !== 'fast') dropPages(root, dir);
+    return done(results);
+  };
+
   const file = configPath ?? path.join(root, CONFIG_FILE);
   if (!fs.existsSync(file)) {
-    return done([problem('config', 'Cấu hình', { file: CONFIG_FILE, message: 'không có tệp cấu hình', fix: 'Chạy init để cài bộ khung.' })]);
+    return stop([problem('config', 'Cấu hình', { file: CONFIG_FILE, message: 'không có tệp cấu hình', fix: 'Chạy init để cài bộ khung.' })]);
   }
   const { config, errors } = parseConfig(fs.readFileSync(file, 'utf8'));
   if (errors.length) {
-    return done([{ ...problem('config', 'Cấu hình', null), findings: errors.map((message) => ({ message })) }]);
+    return stop([{ ...problem('config', 'Cấu hình', null), findings: errors.map((message) => ({ message })) }]);
   }
 
   let base;
@@ -160,7 +167,7 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
     base = resolveBase(root, { mode, mainBranches: config.mainBranches, explicit });
   } catch (e) {
     if (!(e instanceof BaselineError)) throw e;
-    return done([problem('baseline', 'Mốc so sánh', { message: e.message, fix: e.fix })]);
+    return stop([problem('baseline', 'Mốc so sánh', { message: e.message, fix: e.fix })], config.evidence?.dir);
   }
 
   const { rules, missing } = await loadRules(rulesDir);

@@ -2,8 +2,8 @@
 // Trang không tự kết luận: mọi chữ ĐẠT lấy từ danh sách lỗi của phép kiểm.
 import fs from 'node:fs';
 
-import { imagePath } from './evidence-judge.mjs';
-import { cutOff, missingOnScreen } from './examples.mjs';
+import { FRAME, imagePath } from './evidence-judge.mjs';
+import { cutOff, forbiddenOutside, missingOnScreen } from './examples.mjs';
 
 export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA ĐỦ BẰNG CHỨNG' };
 const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
@@ -51,7 +51,7 @@ function checks(example, final) {
   if (!final || final.problem) return '';
   const { missing, forbidden } = missingOnScreen(example, final.text ?? '');
   const cut = cutOff(example, final);
-  const row = (label, s, good, seen) => `<li>${good ? (cut.includes(s) ? '⚠️' : '✅') : '❌'} ${label}: “${esc(s)}” → ${seen ? (cut.includes(s) ? 'có trong trang nhưng bị cắt, xem ảnh' : 'có trên màn hình') : 'không có trên màn hình'}</li>`;
+  const row = (label, s, good, seen) => `<li>${good ? (cut.includes(s) ? '⚠️' : '✅') : '❌'} ${label}: “${esc(s)}” → ${seen ? (cut.includes(s) ? 'có trong trang nhưng bị cắt hoặc bị ẩn, xem ảnh' : 'có trên màn hình') : 'không có trên màn hình'}</li>`;
   const rows = [
     ...example.must.map((s) => row('Phải thấy', s, !missing.includes(s), !missing.includes(s))),
     ...example.mustNot.map((s) => row('Không được thấy', s, !forbidden.includes(s), forbidden.includes(s))),
@@ -61,8 +61,9 @@ function checks(example, final) {
 
 const finalPicture = (out, e, item, width) => {
   if (!item?.final) return '';
-  const who = item.final.who ? ` của ${item.final.who}` : '';
-  return `<figure class="final"${width ? ` style="max-width:${width}px"` : ''}><figcaption><strong>Màn hình cuối${esc(who)}</strong> (cả trang)</figcaption>${picture(out, item.final.image, `Màn hình cuối của ${e.id}`)}</figure>`;
+  const { who: name, size } = item.final;
+  const who = name ? ` của ${name}` : '';
+  return `<figure class="final"${width ? ` style="max-width:${width}px"` : ''}><figcaption><strong>Màn hình cuối${esc(who)}</strong> (cả trang${size ? `, màn hình ${esc(size.width)}×${esc(size.height)}` : ''})</figcaption>${picture(out, item.final.image, `Màn hình cuối của ${e.id}`)}</figure>`;
 };
 
 const problemsOf = (model, e, screen) => model.problems.filter((p) => p.example === e.id && p.screen === screen);
@@ -103,6 +104,7 @@ function otherScreen(model, screen) {
 /** Việc người phải tự xem. Không có gì thì mục này không hiện, để khi hiện là đáng đọc. */
 function attention(model) {
   const items = [];
+  if (model.oldName) items.push(`<p>Việc này trước đây tên là ${esc(model.oldName)}.</p>`);
   if (model.isNew) items.push('<p>Việc mới: chưa có bản trước để so, nên máy không biết lời ví dụ có đúng bản anh đã duyệt hay không.</p>');
   else if (model.changes.length) {
     items.push('<p>Ví dụ bị sửa so với bản trước:</p>', ...model.changes.map((c) => `<p><strong>${c.id}</strong>: ${esc(c.what)}</p>${c.kind === 'removed' ? `<div class="quote">${esc(c.before)}</div>` : c.kind === 'changed' ? `<div class="two"><div><strong>Trước</strong>\n${esc(c.before)}</div><div><strong>Bây giờ</strong>\n${esc(c.after)}</div></div>` : ''}`));
@@ -113,8 +115,12 @@ function attention(model) {
     const actions = (model.notes[e.id] ?? []).filter((n) => n.action);
     if (actions.length) items.push(`<p>${e.id} có bước làm hộ: ${esc(actions.map((n) => n.message).join('; '))}.</p>`);
     for (const screen of model.screens) {
-      const cut = cutOff(e, itemOf(model, e, screen)?.final);
-      if (cut.length) items.push(`<p>${e.id}, ${esc(screenName(screen))}: chữ bị cắt, người dùng có thể không đọc được: ${cut.map((s) => `“${esc(s)}”`).join(', ')}.</p>`);
+      const final = itemOf(model, e, screen)?.final;
+      const cut = cutOff(e, final);
+      for (const o of forbiddenOutside(e, final).filter((x) => x.where !== FRAME)) {
+        items.push(`<p>${e.id}, ${esc(screenName(screen))}: điều không được thấy có ở ${esc(o.where)}: “${esc(o.text)}”. Ảnh không chụp chỗ này.</p>`);
+      }
+      if (cut.length) items.push(`<p>${e.id}, ${esc(screenName(screen))}: chữ bị cắt hoặc bị ẩn, người dùng có thể không đọc được: ${cut.map((s) => `“${esc(s)}”`).join(', ')}.</p>`);
     }
   }
   items.push(...model.edited.map((c) => `<p>${esc(c.message)}. Xem các bước của ${c.id} còn đúng lời ví dụ không.</p>`));
@@ -122,7 +128,7 @@ function attention(model) {
 }
 
 /**
- * model: { name, title, screens, examples, items, problems, notes, changes, isNew, review, out, run: { at, commit, dirty, command, ms, tool } }.
+ * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, review, out, run: { at, commit, dirty, command, ms, tool } }.
  * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
  */
 export function taskPage(model) {
@@ -146,8 +152,9 @@ export function taskPage(model) {
   return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed };
 }
 
-/** rows: [{ name, title, verdict, passed, total }]; verdict là null khi việc đó không chạy lần này. */
-export function indexPage(rows, { at }) {
+/** rows: [{ name, title, verdict, passed, total }]; verdict là null khi việc đó không chạy lần này. removed: việc có ở bản trước mà nay mất. */
+export function indexPage(rows, { at, removed = [] }) {
+  const look = removed.length ? `<div class="look"><h2>Cần anh xem</h2>${removed.map((r) => `<p><code>${esc(r.file)}</code>: ${esc(r.message)}.</p>`).join('\n')}</div>\n` : '';
   const line = (r) => `<tr><td><a href="${esc(encodeURIComponent(r.name))}.html">${esc(r.title)}</a></td><td>${r.verdict ? `${tag(r.verdict)} ${r.passed}/${r.total} ví dụ` : 'không chạy lần này, mở trang để xem lần trước'}</td></tr>`;
-  return shell('Bằng chứng', `<h1>Bằng chứng</h1>\n<p class="meta">Lần chạy gần nhất: ${esc(when(at))}</p>\n<table><tr><th>Việc</th><th>Kết quả</th></tr>${rows.map(line).join('\n')}</table>`);
+  return shell('Bằng chứng', `<h1>Bằng chứng</h1>\n<p class="meta">Lần chạy gần nhất: ${esc(when(at))}</p>\n${look}<table><tr><th>Việc</th><th>Kết quả</th></tr>${rows.map(line).join('\n')}</table>`);
 }

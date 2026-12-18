@@ -22,7 +22,15 @@ function watch(page) {
     const pending = new Set();
     page.on('request', (r) => { if (!ALWAYS_OPEN.has(r.resourceType())) pending.add(r); });
     for (const event of ['requestfinished', 'requestfailed']) page.on(event, (r) => pending.delete(r));
-    watched.set(page, { pending, fromStart: page.url() === 'about:blank' });
+    const dialogs = [];
+    page.on('dialog', (d) => {
+      // "Rời trang?" là câu của trình duyệt, không phải của app; từ chối nó là giữ trang lại, kịch bản không đi tiếp được.
+      const leaving = d.type() === 'beforeunload';
+      if (!leaving) dialogs.push(d.message());
+      // Có người nghe thì Playwright thôi tự đóng hộp thoại; kịch bản có tự xử lý thì để phần đó cho nó.
+      if (page.listenerCount('dialog') + page.context().listenerCount('dialog') <= 1) (leaving ? d.accept() : d.dismiss()).catch(() => {});
+    });
+    watched.set(page, { pending, dialogs, fromStart: page.url() === 'about:blank' });
   }
   return watched.get(page);
 }
@@ -49,17 +57,47 @@ async function settle(page, quiet, deadline) {
 const shoot = (page, options) => page.screenshot({ scale: 'css', animations: 'disabled', ...options });
 
 /**
- * Chữ nằm trong khung bị cắt: có trong trang nên máy đọc được, nhưng người nhìn có thể không thấy hết.
- * Khung một hai điểm ảnh là chữ dành cho trình đọc màn hình, không tính.
+ * Chữ nằm trong khung bị cắt, trong suốt, cỡ 0 hay nằm ngoài trang: có trong trang nên máy đọc được, nhưng
+ * người nhìn có thể không thấy. Khung một hai điểm ảnh là chữ dành cho trình đọc màn hình, không tính.
  */
 const clippedText = (page) => page.evaluate(() => {
   const cuts = (value) => value === 'hidden' || value === 'clip';
-  return [...document.body.querySelectorAll('*')].filter((el) => {
-    if (el.clientWidth <= 2 || el.clientHeight <= 2) return false;
+  const clear = (color) => /^rgba\(.*, 0\)$|^transparent$/.test(color);
+  const isCut = (el) => {
     const { overflowX, overflowY } = getComputedStyle(el);
     return (cuts(overflowX) && el.scrollWidth > el.clientWidth + 1) || (cuts(overflowY) && el.scrollHeight > el.clientHeight + 1);
-  }).map((el) => (el.innerText ?? '').trim().slice(0, 2000)).filter(Boolean).slice(0, 20);
+  };
+  const isUnseen = (el) => {
+    const { opacity, fontSize, color, backgroundClip } = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    // Chữ chuyển sắc: màu chữ trong suốt để nền hiện qua nét chữ, người dùng vẫn đọc được.
+    const painted = backgroundClip.includes('text');
+    return Number(opacity) === 0 || parseFloat(fontSize) === 0 || (clear(color) && !painted) || box.right + scrollX <= 0 || box.bottom + scrollY <= 0;
+  };
+  const found = [];
+  const walk = (el) => {
+    if (getComputedStyle(el).display === 'none') return; // vốn không nằm trong chữ của trang, kể cả <script>
+    const tiny = el.clientWidth <= 2 || el.clientHeight <= 2;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    const unseen = own ? isUnseen(el) : Number(getComputedStyle(el).opacity) === 0;
+    if (unseen || (!tiny && isCut(el))) found.push(el);
+    if (!unseen) for (const child of el.children) walk(child); // đã ẩn thì con nằm trong đó rồi, đừng đếm hai lần
+  };
+  for (const child of document.body.children) walk(child);
+  return found.map((el) => (el.innerText ?? '').trim().slice(0, 2000)).filter(Boolean).slice(0, 20);
 }).catch(() => []);
+
+/** Chữ người dùng có thể thấy mà không nằm trong chữ của trang. used: trang của các bước, không phải cửa sổ lạ. */
+async function outsideText(page, used) {
+  const read = async (where, target) => ({ where, text: (await visibleText(target).catch(() => '')).slice(0, 5000) });
+  const frames = page.frames().filter((f) => f !== page.mainFrame());
+  const windows = page.context().pages().filter((p) => p !== page && !used.has(p) && !p.isClosed());
+  const found = await Promise.all([...frames.map((f) => read('khung nhúng', f)), ...windows.map((w) => read('cửa sổ khác', w))]);
+  return [...found, ...watch(page).dialogs.map((text) => ({ where: 'hộp thoại', text }))].filter((o) => o.text.trim());
+}
+
+/** localhost và 127.0.0.1 cùng cổng là một máy chủ. */
+const originOf = (url) => { try { const u = new URL(url); return `${u.protocol}//${u.host.replace(/^localhost(?=:|$)|^\[::1\]/, '127.0.0.1')}`; } catch { return url; } };
 
 /** Màn hình cuối: chữ đọc trước và sau khi chụp phải như nhau, để thứ máy so cũng là thứ trong ảnh. */
 async function captureFinal(page) {
@@ -78,7 +116,9 @@ module.exports = { evidence };
 function evidence(test) {
   let last = null;
   let count = 0;
+  let home = null;
   const contexts = new Set();
+  const used = new Set();
   const attachJson = (name, value) => test.info().attach(name, { body: JSON.stringify(value), contentType: 'application/json' });
   const attachImage = (name, body) => (body ? test.info().attach(name, { body, contentType: 'image/png' }) : undefined);
 
@@ -86,6 +126,8 @@ function evidence(test) {
     last = null;
     count = 0;
     if (!baseURL) throw new Error('cấu hình Playwright chưa khai use.baseURL là địa chỉ của bản chạy thử');
+    home = baseURL;
+    used.clear();
     const url = new URL(RESET_PATH, baseURL);
     const answer = await fetch(url, { method: 'POST' }).then(async (r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!answer?.ok) throw new Error(`bản chạy thử ở ${url.origin} không trả lời đúng POST ${RESET_PATH} nên không làm lại được dữ liệu giả`);
@@ -98,8 +140,13 @@ function evidence(test) {
     let final = { text: '', image: null, problem: 'trang của bước cuối đã bị đóng' };
     if (!page.isClosed()) {
       try { final = await captureFinal(page); } catch (e) { final = { text: '', image: null, problem: `không chụp được: ${e.message.split('\n')[0]}` }; }
+      const at = originOf(page.url());
+      if (!final.problem && at !== originOf(home)) final.problem = `trang cuối ở ${at}, không phải bản chạy thử`;
     }
-    await attachJson('harness:final', { who, text: final.text, problem: final.problem, clipped: final.clipped ?? [] });
+    await attachJson('harness:final', {
+      who, text: final.text, problem: final.problem, clipped: final.clipped ?? [],
+      outside: page.isClosed() ? [] : await outsideText(page, used), size: page.viewportSize(),
+    });
     await attachImage('harness:final:image', final.image);
     // Đóng ở đây để trang của ví dụ này không gọi tiếp vào dữ liệu của ví dụ sau.
     for (const context of contexts) await context.close().catch(() => {});
@@ -114,6 +161,7 @@ function evidence(test) {
       const name = `harness:step:${count++}`;
       last = { page, who };
       watch(page);
+      used.add(page);
       contexts.add(page.context());
       await test.step(`${who}: ${say}`, async () => {
         let error = null;

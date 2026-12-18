@@ -45,3 +45,16 @@ test('K2 Hai người cùng mượn được một thiết bị', async ({ brows
   await step(lan.page, 'Lan', 'bấm Mượn ở Máy chiếu', () => borrowProjector(lan.page));
   await step(minh.page, 'Minh', 'bấm Mượn ở Máy chiếu', () => borrowProjector(minh.page));
 });
+
+test('K3 Bấm đúp thì mượn luôn cả món kế bên', async ({ browser }) => {
+  const lan = await openAs(browser, 'lan');
+  await step(lan.page, 'Lan', 'mở trang', () => lan.enter());
+  await step(lan.page, 'Lan', 'bấm đúp nút Mượn ở Micro không dây', async () => {
+    const button = lan.page.getByRole('listitem').filter({ hasText: 'Micro không dây' }).getByRole('button', { name: 'Mượn' });
+    // Bấm theo chỗ trên màn hình, không theo nút: lần bấm thứ hai của người thật rơi vào bất cứ thứ gì đang nằm ở đó.
+    await button.hover();
+    const at = await button.boundingBox();
+    if (!at) throw new Error('không thấy nút Mượn');
+    await lan.page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay: 120 });
+  });
+});

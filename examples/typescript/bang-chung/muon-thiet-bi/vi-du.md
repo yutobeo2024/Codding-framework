@@ -28,3 +28,8 @@ Minh mở trang lúc Máy chiếu còn rảnh, Lan mượn trước, rồi Minh 
 - Phải thấy: "Thiết bị vừa có người khác mượn"
 - Phải thấy: "Đang đăng nhập: Minh"
 - Phải thấy: "Chưa mượn gì."
+
+## K3. Bấm đúp thì mượn luôn cả món kế bên
+Lan bấm đúp nút Mượn ở Micro không dây. Mượn xong, Chân máy ảnh trượt lên đúng chỗ vừa bấm.
+- Phải thấy: "Micro không dây, hạn 17/03/2026, đang mượn"
+- Không được thấy: "Chân máy ảnh, hạn"
