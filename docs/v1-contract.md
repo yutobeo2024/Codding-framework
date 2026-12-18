@@ -59,6 +59,87 @@ Luật 8 (`boundaries`) còn đỏ khi một tệp không phải test, ở bất
 
 Thư mục lồng nhau thì khai hẹp hơn thắng. Thư mục khai mà không có tệp nguồn nào là đỏ; riêng khi chính thay đổi đang xét vừa dọn hết tệp ở đó thì chỉ ghi chú. `import.meta.glob` của Vite được tính như import. `harness/known-violations.json` chỉ được thêm mục khi mục đó nằm ngoài phạm vi của `harness.json` ở mốc (vừa bật luật hoặc vừa khai thêm thư mục).
 
+## Bằng chứng (`evidence`)
+Chủ dự án mở một trang là biết việc có đúng điều đã duyệt không. Máy dựng trang từ lần chạy app thật; agent không viết chữ ĐẠT nào.
+
+| Phần | Ở đâu |
+|---|---|
+| Đọc `vi-du.md`, chuẩn hóa chữ | `core/lib/examples.mjs` |
+| Đọc tĩnh kịch bản: mã, dấu giả lập, bước làm hộ | `core/lib/evidence-scripts.mjs` |
+| Bật lệnh của repo, dọn tiến trình | `core/lib/evidence-run.mjs` |
+| So kết quả với ví dụ | `core/lib/evidence-judge.mjs` |
+| Dựng trang | `core/lib/evidence-page.mjs` |
+| Bộ ghi cho Playwright, phần trợ giúp cho kịch bản | `core/evidence/` |
+
+### `harness.json`
+`"evidence": { "dir": "bang-chung", "command": "pnpm exec playwright test", "screens": ["may-tinh", "dien-thoai"] }`. Để trống (hay `null`) là chưa dùng.
+- `dir` có mặc định như trên. `command` chạy ở gốc repo; chỉ chạy một việc thì `check` nối thêm `"<dir>/<việc>/"`, nên lệnh qua `npm run` phải kết bằng `--`. `screens` có ít nhất một tên, không trùng, chỉ gồm chữ thường không dấu, số và `-`; mỗi tên là một project của Playwright.
+- `evidence` không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
+
+### `<dir>/<việc>/vi-du.md`
+Tên việc chỉ gồm chữ thường không dấu, số và `-`, khác `ket-qua`. Máy đọc sau khi chuẩn hóa NFC, bỏ BOM, nhận cả CRLF, bỏ qua khối code (giữa hai dòng ` ``` ` hoặc `~~~`).
+
+| Dòng | Dạng đúng, viết từ đầu dòng |
+|---|---|
+| Tên việc | `# Mượn thiết bị`, đúng một dòng, đứng trước mọi ví dụ |
+| Ví dụ | `## V1. Tên ví dụ` |
+| Điều không được xảy ra | `## K1. Tên ví dụ` |
+| Dòng so | `- Phải thấy: "chuỗi"` hoặc `- Không được thấy: "chuỗi"`, mỗi dòng một chuỗi; ngoặc thẳng `"` hay cong `“ ”` đều được; trong chuỗi không có ngoặc kép |
+
+Chữ còn lại là lời cho người đọc. Ca sai, đều đỏ và chỉ đúng dòng:
+- `##` không phải ví dụ (`## Ghi chú`, `## v1. …`, `## V1 Tên`), mã ví dụ nằm ở tiêu đề cấp khác hoặc ở đầu dòng chữ thường (`### V1. …`, `V1. …`, `**V1.** …`).
+- Dòng mở đầu bằng "phải thấy", "không được thấy" mà sai dạng: thiếu dấu hai chấm, thiếu ngoặc, hai chuỗi một dòng, gõ không dấu, thụt đầu dòng, dùng `*` thay `-`, chuỗi rỗng.
+- Gạch đầu dòng `<chữ>: "chuỗi"` khác hai dạng trên, ví dụ `- Không thấy: "x"`. Muốn ghi lời thường thì đừng để chuỗi trong ngoặc kép ngay sau dấu hai chấm.
+- Dòng so đứng trước ví dụ đầu tiên; khối code không đóng; trùng mã; không có ví dụ; không có `K` nào; `K` không có "Phải thấy".
+- Chuỗi "Không được thấy" nằm trong một chuỗi "Phải thấy" của cùng ví dụ: không cách nào đạt.
+
+`V` không có dòng so thì không đỏ, trang ghi "máy không so được".
+
+### Chữ để so và trang yên
+- **Màn hình cuối:** trang mà bước cuối cùng thao tác trên đó, chụp cả trang khi ví dụ kết thúc, sau khi trang đã yên.
+- **Trang yên:** không còn yêu cầu mạng nào đang chờ và chữ trên trang không đổi trong 500 ms. Quá 10 giây chưa yên là đỏ. Kết nối mở mãi (`EventSource`, WebSocket) không tính là đang chờ. Chữ đọc trước và sau khi chụp phải như nhau, để thứ máy so cũng là thứ trong ảnh.
+- **Chữ trên trang:** `innerText` của thân trang. Chữ trong ô nhập, khung nhúng, shadow DOM và do CSS sinh ra không tính.
+- **So:** hai bên cùng chuẩn hóa NFC, bỏ ký tự rộng 0, gộp khoảng trắng thành một dấu cách, đổi sang chữ thường, rồi tìm chuỗi con.
+
+### Kịch bản
+Tệp `*.spec.ts` (hay `.test.`, và các đuôi JavaScript khác) trong thư mục việc.
+- Tên test là chuỗi viết thẳng, mở đầu bằng mã ví dụ rồi một dấu cách: `test('V1 Mượn một thiết bị', …)`. Mỗi mã đúng một test. Không có `skip`, `only`, `fixme`.
+- Đỏ: `route`, `routeFromHAR`, `routeWebSocket`, `setContent`, `addInitScript`, mở địa chỉ `data:` hay `about:`. Quét cả tệp phụ mà kịch bản import.
+- Ghi chú trên trang, đúng ở ví dụ dùng nó: `evaluate`, gọi thẳng API, bấm ép (`force`), `dispatchEvent` (bốn kiểu này còn lên mục "Cần anh xem"); tự gắn cookie hay phiên đăng nhập (chỉ ghi ở ví dụ). Nằm ngoài thân test, hoặc trong tệp phụ, thì ghi cho mọi ví dụ của kịch bản đó.
+- Import phần trợ giúp từ `harness/evidence/index.mjs`: `const { step } = evidence(test)`, rồi `step(page, 'Lan', 'bấm Mượn ở Máy chiếu', async () => { … })`. Nó làm lại dữ liệu trước mỗi ví dụ, chụp sau mỗi bước và chụp màn hình cuối. Tệp này chỉ chuyển sang bản mà `check` đang chạy chỉ định.
+
+### `check` truyền gì cho lệnh
+| Biến môi trường | Nghĩa |
+|---|---|
+| `HARNESS_EVIDENCE_RUN` | Mã ngẫu nhiên của lần chạy |
+| `HARNESS_EVIDENCE_OUT` | Thư mục ghi kết quả, tuyệt đối: `<repo>/<dir>/ket-qua` |
+| `HARNESS_EVIDENCE_REPORTER` | Bộ ghi của chính bản `check` đang chạy. Cấu hình Playwright phải khai nó trong `reporter` |
+| `HARNESS_EVIDENCE_HELPER` | Phần trợ giúp của chính bản `check` đang chạy |
+| `HARNESS_EVIDENCE_PORT` | Một cổng đang rảnh ở `127.0.0.1` cho bản chạy thử |
+
+Cấu hình không được nhắc tới `reuseExistingServer` (mặc định đã là không dùng lại).
+
+**Bản chạy thử** nghe ở cổng đó, chỉ có dữ liệu giả, và trả lời `POST /__thu/lam-lai` bằng `{ "ok": true, "run": "<HARNESS_EVIDENCE_RUN lúc nó được bật, không có thì null>" }` sau khi đưa dữ liệu về như ban đầu. `run` khác mã lần chạy nghĩa là đang xem nhầm app của bản code khác: đỏ. Đường này không được có trong app thật.
+
+### `<dir>/ket-qua/ket-qua.json`
+Ranh giới giữa bộ khung và công cụ chạy: bộ nền khác chỉ cần ghi đúng tệp này. Thư mục `ket-qua/` không commit.
+
+```
+{ version: 1, run, tool, startedAt, ms,
+  unavailable,            // lý do không mở được trình duyệt, chỉ khi mọi ví dụ cùng hỏng vì vậy; không thì null
+  errors: [chuỗi],        // lỗi ngoài ví dụ: app không bật được, kịch bản không nạp được
+  items: [{ task, id, title, file, line, screen, attempt, status, ms, error,
+            server,       // "run" mà bản chạy thử trả lời trước ví dụ này
+            steps: [{ who, say, ok, error, image }],
+            final: { who, text, problem, image } hoặc null }] }
+```
+`attempt` từ 0; `status` là `passed`, `failed`, `timedOut`, `skipped`, `interrupted`. `final.problem` là lý do màn hình cuối không dùng được (trang không yên, trang đã đóng), không thì `null`. Ảnh là tệp PNG trong `<dir>/ket-qua/anh/`, đường dẫn tính từ `ket-qua/`.
+
+Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùng cuối nhận được, `final.image` là `null`. Chưa có bộ ghi nào làm việc này.
+
+### Trạng thái
+`--fast` chỉ xét phần tĩnh rồi trả `deferred`. `--full` chạy mọi việc. `--evidence [việc]` chỉ chạy phép kiểm này; tên việc không có là đỏ. Không khai và không có `<dir>/<việc>/vi-du.md`, hoặc đã khai mà chưa có việc nào: `not-applicable`. `unavailable` khác `null`: `unchecked`. Mỗi lỗi mang tên việc, và trang lấy kết luận từ đúng danh sách lỗi đó.
+
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
 - Chạy được trên Windows và Linux, đường dẫn có dấu cách và tiếng Việt. Đường dẫn trong kết quả dùng `/`.
