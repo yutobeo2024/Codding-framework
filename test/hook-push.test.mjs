@@ -130,6 +130,29 @@ test('PowerShell: cú pháp riêng', () => {
   ]) assert.equal(judge(command, ps).reason, null, `không được chặn: ${command}`);
 });
 
+test('vỏ bọc chạy lệnh trong chuỗi: Invoke-Expression, Start-Process, powershell, pwsh, cmd, sh, &', () => {
+  const encoded = (text) => Buffer.from(text, 'utf16le').toString('base64');
+  const wrappers = [
+    (c) => [`Invoke-Expression '${c}'`, true], (c) => [`iex "${c}"`, true], (c) => [`Invoke-Expression -Command '${c}'`, true],
+    (c) => [`Start-Process git -ArgumentList '${c.slice(4).split(' ').join("','")}' -Wait`, true],
+    (c) => [`Start-Process git.exe -ArgumentList "${c.slice(4)}" -NoNewWindow -Wait`, true],
+    (c) => [`Start-Process -FilePath 'git' -ArgumentList "${c.slice(4)}"`, true], (c) => [`start git "${c.slice(4)}"`, true],
+    (c) => [`powershell -Command "${c}"`, true], (c) => [`pwsh -c "${c}"`, true], (c) => [`powershell -NoProfile "${c}"`, true],
+    (c) => [`powershell -EncodedCommand ${encoded(c)}`, true], (c) => [`pwsh -enc ${encoded(c)}`, false],
+    (c) => [`cmd /c "${c}"`, true], (c) => [`cmd /c "${c}"`, false], (c) => [`sh -c "${c}"`, false], (c) => [`& ${c}`, true],
+    (c) => [`powershell -Command "${c}"`, false], (c) => [`pwsh -c 'iex ''${c}'''`, true],
+  ];
+  for (const wrap of wrappers) {
+    const [command, powershell] = wrap('git push origin main');
+    assert.ok(blocked(command, { powershell }), `phải chặn (${powershell ? 'PowerShell' : 'Bash'}): ${command}`);
+    for (const benign of ['git push -u origin feat/x', 'git status']) {
+      const [ok, ps] = wrap(benign);
+      assert.equal(judge(ok, { powershell: ps }).reason, null, `không được chặn: ${ok}`);
+    }
+  }
+  assert.equal(judge("Start-Process notepad -ArgumentList 'push','origin','main'", { powershell: true }).reason, null);
+});
+
 test('thư mục: cd và git -C đổi kho đang xét; không biết thư mục thì chỉ chặn khi cần biết nhánh', () => {
   const onMain = makePushRepo();
   gitIn(onMain, 'switch', '-q', 'main');
@@ -193,6 +216,8 @@ test('hook thật: mã 2 và lời tiếng Việt khi chặn; mã 0, im lặng k
     const bad = callHook(payload('git status; git push origin +HEAD:main', tool));
     assert.equal(bad.code, 2, bad.stderr);
     assert.match(bad.stderr, /ĐÃ CHẶN git push: .*ép đẩy/);
+    const hidden = `powershell -EncodedCommand ${Buffer.from('git push origin main', 'utf16le').toString('base64')}`;
+    assert.equal(callHook(payload(hidden, tool)).code, 2, 'lệnh mã hóa không lộ chữ git vẫn phải được xét');
     for (const command of ['git push -u origin feat/x', 'npm test', 'git commit -m "git push origin main"']) {
       const ok = callHook(payload(command, tool));
       assert.deepEqual([ok.code, ok.stdout, ok.stderr], [0, '', ''], command);

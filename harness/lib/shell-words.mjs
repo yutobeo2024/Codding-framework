@@ -171,6 +171,9 @@ const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', 
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
 const POWERSHELLS = new Set(['powershell', 'pwsh']);
 
+/** Bọc lại một từ bằng nháy đơn của Bash để tách lần nữa ra đúng từ đó. */
+const quoteWord = (word) => `'${word.replaceAll("'", "'\\''")}'`;
+
 export const programName = (word) => word.split(/[\\/]/).pop().toLowerCase().replace(/\.(?:exe|cmd)$/, '');
 
 /** xargs thêm tham số đọc từ đầu vào: thay vào chỗ {} (khi có -I), không thì nối vào cuối, số lượng không biết trước. */
@@ -201,12 +204,58 @@ function stripPrefix(words) {
   }
 }
 
-/** Câu lệnh nằm trong tham số của một shell khác, ví dụ bash -c "…". Không phải thì trả null. */
+// Tham số có giá trị đi kèm của powershell.exe, để tìm phần lệnh đứng sau khi không viết -Command.
+const PS_WITH_VALUE = /^-(?:ex(?:ecutionpolicy)?|ep|w(?:indowstyle)?|v(?:ersion)?|psconsolefile|inputformat|if|outputformat|of|configurationname|workingdirectory|wd)$/i;
+const ENCODED = /^-e(?:c|nc|ncodedcommand|ncodedcomman|ncodedcomma|ncoded)?$/i;
+const START_PROCESS = new Set(['start-process', 'saps', 'start']);
+
+/** Start-Process git -ArgumentList 'push','origin','main': chương trình và tham số, viết lại thành một lệnh. */
+function startProcess(words) {
+  const positional = [];
+  let file = null;
+  let list = null;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (/^-(?:f(?:ilepath)?|path)$/i.test(w)) file = words[++i];
+    else if (/^-(?:a(?:rgumentlist)?|args)$/i.test(w)) list = words[++i];
+    else if (/^-(?:workingdirectory|verb|redirectstandard\w*|windowstyle|credential)$/i.test(w)) i++;
+    else if (!w.startsWith('-')) positional.push(w);
+  }
+  file ??= positional.shift();
+  list ??= positional.shift();
+  if (!file) return null;
+  return [file, ...(list ?? '').split(/[\s,]+/).filter(Boolean)];
+}
+
+/** Lệnh PowerShell mã hóa base64 (UTF-16LE) sau -EncodedCommand. */
+const decode = (text) => Buffer.from(text, 'base64').toString('utf16le');
+
+/**
+ * Câu lệnh nằm trong tham số của một shell khác, ví dụ bash -c "…", iex '…'. Trả { text, powershell },
+ * hoặc { words } khi đã ra thẳng một lệnh (Start-Process). Không phải thì trả null.
+ */
 function innerScript(words) {
   const name = programName(words[0]);
   if (name === 'eval') return { text: words.slice(1).join(' '), powershell: false };
+  if (name === 'invoke-expression' || name === 'iex') {
+    return { text: words.slice(1).filter((w) => !/^-c(?:ommand)?$/i.test(w)).join(' '), powershell: true };
+  }
+  if (START_PROCESS.has(name)) {
+    const command = startProcess(words);
+    return command && { words: command };
+  }
+  if (POWERSHELLS.has(name)) {
+    const encoded = words.findIndex((w, i) => i > 0 && ENCODED.test(w));
+    if (encoded > 0 && words[encoded + 1]) return { text: decode(words[encoded + 1]), powershell: true };
+  }
   const flag = words.findIndex((w, i) => i > 0 && (
     SHELLS.has(name) ? /^-\w*c$/.test(w) : POWERSHELLS.has(name) ? /^-c(?:ommand)?$/i.test(w) : name === 'cmd' && /^\/[ck]$/i.test(w)));
+  if (flag < 0 && name === 'powershell' && !words.some((w) => /^-f(?:ile)?$/i.test(w))) {
+    // powershell.exe coi phần còn lại sau các cờ là lệnh, không cần -Command.
+    let i = 1;
+    while (i < words.length && words[i].startsWith('-')) i += PS_WITH_VALUE.test(words[i]) ? 2 : 1;
+    return i < words.length ? { text: words.slice(i).join(' '), powershell: true } : null;
+  }
   if (flag < 0 || words[flag + 1] === undefined) return null;
   const text = SHELLS.has(name) ? words[flag + 1] : words.slice(flag + 1).join(' ');
   return { text, powershell: POWERSHELLS.has(name) };
@@ -221,6 +270,7 @@ export function splitCommands(text, { powershell = false } = {}, depth = 0) {
     const words = stripPrefix(item);
     if (!words.length) return [];
     const inner = depth < 5 ? innerScript(words) : null;
+    if (inner?.words) return [ENTER, ...splitCommands(inner.words.map(quoteWord).join(' '), {}, depth + 1), LEAVE];
     return inner ? [ENTER, ...splitCommands(inner.text, inner, depth + 1), LEAVE] : [words];
   });
 }

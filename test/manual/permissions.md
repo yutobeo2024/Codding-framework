@@ -23,6 +23,7 @@ Cô lập: `--setting-sources project` để cấu hình và plugin của ngư�
 Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bước kiểm (`-n` kể cả gộp như `-an`, `--no-verify` kể cả viết tắt, `git -c core.hooksPath=… commit`). Còn hở:
 - Hook và luật chỉ đọc chữ trong câu lệnh: script gọi git (`node -e`, tệp `.sh`, `npm run …`), alias của shell (`alias g=git`), `bash <<EOF`, `find -exec git …`, `git submodule foreach`, `git subtree push`, `git send-pack`, `gh api`.
 - Lệnh con không viết thẳng: `git $LENH origin main`, `echo push origin main | xargs git`.
+- Vỏ bọc chạy lệnh trong chuỗi: hook đã đọc vào `bash -c`, `sh -c`, `cmd /c`, `powershell -Command`, `powershell "…"`, `pwsh -c`, `-EncodedCommand`, `Invoke-Expression`/`iex '…'`, `Start-Process git -ArgumentList 'push','origin','main'` (cả `git.exe`, `-FilePath`, một chuỗi tham số), `& git …`. Còn lọt khi lệnh nằm trong biến hay biểu thức: `iex $lenh`, `Start-Process git -ArgumentList @('push','origin','main')` hoặc `$thamSo`, `& (Get-Command git) push …`, `[scriptblock]::Create('…').Invoke()`.
 - Đổi cấu hình rồi dùng ngay trong cùng một dòng (`git config push.default … && git push`, `git config alias.p push && git p`): hook đọc cấu hình trước khi dòng lệnh chạy. Cấu hình đặt qua biến môi trường `GIT_CONFIG_*` cũng vậy.
 - Bỏ bước kiểm mà không qua cờ của `git commit`: sửa hay xóa tệp trong `.git/hooks`, `git commit-tree`. CI vẫn kiểm.
 - Đọc `.env` gián tiếp: `grep -r`, `node -e`, `source .env`.

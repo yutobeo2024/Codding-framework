@@ -19,7 +19,8 @@ async function main() {
   try { input = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return block('đầu vào của hook không phải JSON hợp lệ nên không biết lệnh làm gì'); }
   const command = input?.tool_input?.command;
   if (typeof command !== 'string') return block('đầu vào của hook thiếu câu lệnh');
-  if (!/git/i.test(command)) return undefined;
+  // Lệnh PowerShell mã hóa (-EncodedCommand) không lộ chữ git nên phải xét tiếp.
+  if (!/git|\s-e\w*\s/i.test(command)) return undefined;
 
   const { judgeCommand } = await import('../lib/push-target.mjs');
   const projectDir = process.env.CLAUDE_PROJECT_DIR || null;
