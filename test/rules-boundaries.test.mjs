@@ -42,6 +42,21 @@ test('code cũ ngoài tính năng, import type, bí danh, import động, xuất
   assert.deepEqual(failed(r).sort(), ['src/old-a.ts:2', 'src/old-b.ts:1', 'src/old-c.ts:1', 'src/old-d.ts:1', 'src/old-e.cjs:1']);
 });
 
+test('mã chạy thật import từ tệp test: đỏ, chỉ cách chuyển ra tệp nguồn riêng; test import test thì được',async () => {
+  const root = featureRepo({
+    'src/shared/tien.test.ts': "export const dinhDang = (n: number) => `${n} đ`;\nit('a', () => { expect(dinhDang(1)).toBe('1 đ'); });\n",
+    'src/features/orders/ui/LoanList.tsx': "import { dinhDang } from '../../../shared/tien.test.ts';\nexport const LoanList = () => <p>{dinhDang(1)}</p>;\n",
+    'src/features/orders/ui/LoanList.test.tsx': "import { dinhDang } from '../../../shared/tien.test.ts';\nit('b', () => { expect(dinhDang(2)).toBe('2 đ'); });\n",
+  });
+  const r = await runRule(boundaries, root);
+  assert.equal(r.status, 'fail');
+  assert.deepEqual(failed(r), ['src/features/orders/ui/LoanList.tsx:1']);
+  assert.match(r.findings[0].message, /tệp test src\/shared\/tien\.test\.ts/);
+  assert.match(r.findings[0].fix, /tệp nguồn riêng/);
+  assert.deepEqual(await collectViolations({ root, config: configOf(root) }),
+    [{ rule: 'boundaries', from: 'src/features/orders/ui/LoanList.tsx', to: 'src/shared/tien.test.ts' }], 'init ghi được vào danh sách vi phạm cũ');
+});
+
 test('tên tệp có dấu ngoặc vuông vẫn được quét',async () => {
   const r = await runRule(boundaries, featureRepo({ 'src/features/stock/ui/[id].tsx': `import { listOrders } from '../../orders/data/orders.ts';\nexport const P = () => <p>{listOrders.length}</p>;\n` }));
   assert.deepEqual(failed(r), ['src/features/stock/ui/[id].tsx:1']);

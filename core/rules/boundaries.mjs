@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { emptyRoots, featureRoots, findTool, isSource, lineOf, locate, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
+import { DEFAULTS } from '../lib/config.mjs';
 import { listFiles } from '../lib/git.mjs';
+import { matchAny } from '../lib/glob.mjs';
 import { globEdges } from '../lib/import-glob.mjs';
 import { judge } from '../lib/known-violations.mjs';
 import { collectBrowserUnsafe } from './browser-safe.mjs';
@@ -16,7 +18,7 @@ const LOCAL_SPECIFIER = /^(?:\.{0,2}\/|[@~#]\/|[~#])/;
 /** Trả { violations, findings, notes }, hoặc { status, reason } khi không quét được. */
 function collect({ root, config, files, ctx }) {
   const roots = featureRoots(config);
-  if (!roots.length) return { status: 'not-applicable', reason: 'ranh giới tính năng: featureRoots đang trống' };
+  if (!roots.length) return { status: 'not-applicable', reason: 'ranh giới tính năng: featureRoots đang trống; luật mã chạy thật không import từ tệp test cũng chưa áp dụng' };
   const { tool, ...stop } = findTool(root, config);
   if (!tool) return stop;
   const onDisk = sourcesOnDisk(root, roots);
@@ -47,7 +49,8 @@ function collect({ root, config, files, ctx }) {
           notes.push({ file: from, line: lineOf(root, from, module), message: `không lần ra "${module}" trỏ tới đâu nên chưa kiểm được import này` });
         }
         const target = locate(resolved, roots);
-        if (!target || target.feature === home || DOORS.includes(target.inner)) continue;
+        const outward = target && target.feature !== home && !DOORS.includes(target.inner);
+        if (!outward && !importsTest(from, resolved, config)) continue;
         if (violations.some((v) => v.from === from && v.to === resolved)) continue;
         violations.push({ rule: ID, from, to: resolved, glob, line: line ?? lineOf(root, from, module) });
       }
@@ -57,6 +60,9 @@ function collect({ root, config, files, ctx }) {
 }
 
 const locateRoot = (f, roots) => roots.some((r) => r === '.' || f.startsWith(`${r}/`));
+
+/** Mã chạy thật import từ tệp test: gói chạy thật kéo theo cả bộ test. Test import test thì được. */
+const importsTest = (from, to, config) => Boolean(to) && matchAny(to, config.protectedTests) && !matchAny(from, config.protectedTests);
 
 /**
  * Đo hiện trạng cho init: mọi vi phạm luật 8 và 9 đang có, đúng dạng của harness/known-violations.json.
@@ -82,15 +88,21 @@ export default {
     if (found.status) return found;
     const roots = featureRoots(ctx.config);
     const judged = judge(ctx, ID, found.violations.map(({ rule, from, to }) => ({ rule, from, to })), ({ from, to }) => {
-      const { feature } = locate(to, roots);
       const { line, glob } = found.violations.find((v) => v.from === from && v.to === to);
+      if (importsTest(from, to, ctx.config)) {
+        return {
+          file: from, line, message: `mã chạy thật import từ tệp test ${to}: gói chạy thật sẽ kéo theo bộ test và thư viện test`,
+          fix: `Chuyển phần dùng chung trong ${to} ra một tệp nguồn riêng (không phải tệp test), rồi cho cả hai bên import từ tệp đó.`,
+        };
+      }
+      const { feature } = locate(to, roots);
       return {
         file: from,
         line,
         message: `${glob ? 'import.meta.glob lấy' : 'import'} thẳng vào bên trong tính năng ${feature}: ${to}`,
         fix: `Import qua ${feature}/index.ts (máy chủ) hoặc ${feature}/ui/index.ts (giao diện). Thiếu gì thì cho cửa đó xuất ra, không chép code sang.`,
       };
-    }, (v, config) => locate(v.to, featureRoots(config)) !== null);
+    }, (v, config) => featureRoots(config).length > 0 && (locate(v.to, featureRoots(config)) !== null || importsTest(v.from, v.to, { ...DEFAULTS, ...config })));
     const findings = [...found.findings, ...judged.findings];
     return { status: findings.length ? 'fail' : 'ok', findings, notes: [...found.notes, ...judged.notes] };
   },
