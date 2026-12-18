@@ -12,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
-import { BaselineError, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
+import { checkConfigPaths } from './lib/config-paths.mjs';
+import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
@@ -43,13 +44,36 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** Chỉ kiểm harness.json. CI dùng để báo sớm bản của PR bị hỏng, vì phần kiem đọc bản của nhánh gốc. */
+/**
+ * Chỉ kiểm harness.json: hình dạng, rồi đường dẫn và nhánh đã khai có thật không (khi root là kho git).
+ * CI dùng để báo sớm bản của PR bị hỏng, vì phần kiem đọc bản của nhánh gốc.
+ */
 export function runValidate({ root, config }) {
   const file = config ?? path.join(root, CONFIG_FILE);
-  const errors = fs.existsSync(file) ? parseConfig(fs.readFileSync(file, 'utf8')).errors : [`${CONFIG_FILE}: không có tệp`];
+  const parsed = fs.existsSync(file) ? parseConfig(fs.readFileSync(file, 'utf8')) : { errors: [`${CONFIG_FILE}: không có tệp`] };
+  const errors = [...parsed.errors];
+  const notes = [];
+  if (!errors.length && isWorkTree(root)) {
+    const found = checkConfigPaths({ root, config: parsed.config, files: listFiles(root) });
+    errors.push(...found.findings.map((f) => `${f.message}. Cách sửa: ${f.fix}`));
+    notes.push(...found.notes.map((n) => n.message));
+  }
+  const extra = notes.length ? `\nGhi chú:\n${notes.map((n) => `  - ${n}`).join('\n')}` : '';
   return errors.length
-    ? { text: `harness.json SAI:\n${errors.map((e) => `  - ${e}`).join('\n')}`, exitCode: EXIT.red }
-    : { text: 'harness.json hợp lệ', exitCode: EXIT.green };
+    ? { text: `harness.json SAI:\n${errors.map((e) => `  - ${e}`).join('\n')}${extra}`, exitCode: EXIT.red }
+    : { text: `harness.json hợp lệ${extra}`, exitCode: EXIT.green };
+}
+
+const isWorkTree = (root) => git(root, ['rev-parse', '--is-inside-work-tree']).code === 0;
+
+/** Kết quả kiểm đường dẫn trong harness.json, đứng đầu báo cáo như mục cấu hình. */
+function configPathsResult(ctx) {
+  let inChange = null;
+  try { inChange = JSON.parse(ctx.read(CONFIG_FILE)); } catch { /* không có hoặc hỏng: --validate của thay đổi đó sẽ báo */ }
+  const { findings, notes } = checkConfigPaths({
+    root: ctx.root, config: ctx.config, files: ctx.files(), baseFiles: ctx.base.sha ? ctx.baseFiles() : [], inChange,
+  });
+  return { id: 'config', title: 'Đường dẫn trong harness.json', status: findings.length ? 'fail' : 'ok', findings, notes, ms: 0 };
 }
 
 /** Nạp mọi tệp trong rules/. Thiếu luật nào so với danh sách mong đợi thì trả vào missing. */
@@ -140,6 +164,7 @@ export async function runCheck({ root, mode, staged = false, ci = false, config:
   const { rules, missing } = await loadRules(rulesDir);
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
   const ctx = buildContext({ root, mode, staged, ci, config, base });
+  results.push(configPathsResult(ctx));
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
   for (const rule of rules) {
     const r = await runRule(rule, ctx, shared);

@@ -8,6 +8,7 @@
     "harness/hooks/permissions.json",
     "harness/lib/added.mjs",
     "harness/lib/changed-text.mjs",
+    "harness/lib/config-paths.mjs",
     "harness/lib/config.mjs",
     "harness/lib/copy-dir.mjs",
     "harness/lib/depcruise-child.mjs",
