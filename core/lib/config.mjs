@@ -120,7 +120,17 @@ const EXCEPTION = {
   expires: [isDate, 'ngày YYYY-MM-DD, tính theo UTC', true],
   approvedBy: [isStr, 'người duyệt', true],
   maxDrop: [(v) => Number.isInteger(v) && v > 0, 'số test tối đa được bớt, chỉ dùng cho luật tests-kept'],
+  sha256: [(v) => isStr(v) && /^[0-9a-f]{64}$/.test(v), 'mã băm 64 chữ số của tệp được duyệt, check in ra ở dòng Cách sửa'],
 };
+
+const BY_CONTENT = ['migration-safety', 'migration-rollback'];
+/** Duyệt một migration là duyệt đúng nội dung đã xem: thiếu mã băm thì lệnh viết thêm sau đó cũng được miễn. */
+function checkException(e, at, errors) {
+  if (!isObj(e)) return;
+  const needed = BY_CONTENT.includes(e.rule);
+  if (needed && e.sha256 === undefined) errors.push(`${at}.sha256: thiếu, luật ${e.rule} chỉ nhận lời duyệt kèm mã băm`);
+  if (!needed && e.sha256 !== undefined) errors.push(`${at}.sha256: chỉ dùng cho các luật ${BY_CONTENT.join(', ')}`);
+}
 
 function checkShape(value, shape, at, errors) {
   if (!isObj(value)) { errors.push(`${at}: phải là một đối tượng`); return; }
@@ -145,6 +155,7 @@ export function parseConfig(text) {
   each('packages', PACKAGE);
   each('migrations', MIGRATION);
   each('exceptions', EXCEPTION);
+  if (Array.isArray(raw.exceptions)) raw.exceptions.forEach((e, i) => checkException(e, `${CONFIG_FILE}.exceptions[${i}]`, errors));
   if (isObj(raw.maxLines)) checkShape(raw.maxLines, MAX_LINES, `${CONFIG_FILE}.maxLines`, errors);
   if (isObj(raw.evidence)) checkShape(raw.evidence, EVIDENCE, `${CONFIG_FILE}.evidence`, errors);
   if (isObj(raw.heavy)) checkHeavy(raw, errors);

@@ -157,7 +157,9 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 |---|---|---|
 | Nhận mức, tệp khai trong `heavy`, mã nội dung | `core/lib/heavy.mjs` | có |
 | Mã chỗ | `core/lib/site-id.mjs` | có |
-| Bảng quyền, migration có đường lùi, độ mạnh của test, báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có; hợp đồng dưới đây viết trước |
+| Bảng quyền | `core/rules/permissions.mjs`, `core/permissions/run.mjs` | có |
+| Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
+| Độ mạnh của test, báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có; hợp đồng dưới đây viết trước |
 
 ### `harness.json`
 ```
@@ -260,7 +262,24 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
-- Bản cũ chưa khai `heavy.migrate` thì chưa có lệnh `seed` để chạy: `not-applicable` kèm lý do, phần tĩnh vẫn chạy.
+- **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
+- Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
+
+`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt.
+
+`migration-rollback` chạy ở `--full`, ở `--fast` trả `deferred`:
+
+| Bước | Đỏ khi |
+|---|---|
+| Dựng bản cũ cùng dữ liệu giả, rồi nâng cấp | Migration không chạy được trên bảng đã có dòng |
+| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng |
+| Chạy mọi migration từ trắng, so hai cấu trúc | Khác nhau, tức là có migration bị bỏ qua |
+| `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
+
+- Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
+- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
+- Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
+- Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

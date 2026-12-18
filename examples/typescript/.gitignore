@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .data/
+.harness-moc/
 bang-chung/ket-qua/
 .env
 .env.local

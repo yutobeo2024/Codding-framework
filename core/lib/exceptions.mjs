@@ -13,7 +13,8 @@ export const expiredNotes = (exceptions, now) => exceptions.filter((e) => isExpi
 /**
  * Áp ngoại lệ vào kết quả một luật. Ngoại lệ hết hạn không che lỗi; nếu tệp không bị chạm
  * thì lỗi chuyển thành ghi chú, để một bản sửa không liên quan không bị kẹt.
- * Lỗi có amount (số test bị bớt) chỉ được miễn khi ngoại lệ ghi maxDrop đủ lớn.
+ * Lỗi có amount (số test bị bớt) chỉ được miễn khi ngoại lệ ghi maxDrop đủ lớn. Lỗi có sha256 (nội dung tệp) chỉ được
+ * miễn khi ngoại lệ ghi đúng mã đó.
  */
 export function applyExceptions(result, { exceptions, touched, now }) {
   if (!result.findings?.length) return result;
@@ -21,7 +22,7 @@ export function applyExceptions(result, { exceptions, touched, now }) {
   const notes = [...(result.notes ?? [])];
   for (const f of result.findings) {
     const matching = exceptions.filter((e) => e.rule === result.id && f.file && matchGlob(f.file, e.file)
-      && (f.amount === undefined || (e.maxDrop ?? 0) >= f.amount));
+      && (f.amount === undefined || (e.maxDrop ?? 0) >= f.amount) && (f.sha256 === undefined || e.sha256 === f.sha256));
     const active = matching.find((e) => !isExpired(e, now));
     if (active) { notes.push({ file: f.file, message: `được miễn tới ${active.expires}: ${active.reason}` }); continue; }
     // file "." là lỗi tính trên cả repo, nên lúc nào cũng coi như bị chạm.

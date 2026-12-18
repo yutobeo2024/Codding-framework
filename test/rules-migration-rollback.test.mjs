@@ -1,0 +1,224 @@
+// Nâng cấp thử trên Postgres thật. App giả nhỏ, sổ migration bỏ qua mục có thời điểm cũ hơn mục đã chạy, y như Drizzle.
+// Cần DATABASE_URL_TEST trỏ tới Postgres ở máy này; thiếu thì đỏ, không bỏ qua, vì bỏ qua là báo đạt cho phần chưa kiểm.
+import { before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
+import rule from '../core/rules/migration-rollback.mjs';
+import { sqlHash } from '../core/rules/migration-safety.mjs';
+import { EXAMPLE, exampleRepo, runRule as runOnExample } from './feature-repo.mjs';
+import { CONFIG, commitAll, gitIn, makeRepo, write } from './helpers.mjs';
+import { messages, runRule } from './run-rule.mjs';
+
+const URL_TEST = process.env.DATABASE_URL_TEST;
+before(() => assert.ok(URL_TEST, 'cần DATABASE_URL_TEST trỏ tới một Postgres dành riêng cho test ở máy này'));
+
+const MIGRATE = { apply: 'node db/migrate.mjs', seed: 'node db/seed.mjs', pgTest: 'node db/pg-test.mjs', released: 'v*' };
+const config = (more = {}) => ({
+  packages: [{ path: '.', testFast: 'node db/fast.mjs' }],
+  migrations: [{ files: 'drizzle/*.sql', journal: 'drizzle/meta/_journal.json' }],
+  heavy: { paths: ['db/**'], migrate: MIGRATE }, ...more,
+});
+const CONNECT = "import pg from 'pg';\nconst c = new pg.Client({ connectionString: process.env.DATABASE_URL_TEST });\nawait c.connect();\n";
+const USE = (column) => `export async function use(query) {
+  await query("insert into loans (id, device, due_on) values (1, 1, date '2026-03-01' + 14)");
+  await query('select due_on${column ? `, ${column}` : ''} from loans');
+}
+`;
+const FILES = {
+  '.gitignore': 'node_modules\n',
+  'package.json': '{"type":"module"}',
+  'drizzle/0000_init.sql': "create table devices (id int primary key, name text);\ncreate table loans (id int primary key, device int references devices, borrowed_on date default '2026-03-01', due_on date, old_note text);\ncreate table rooms (id int);\n",
+  'drizzle/meta/_journal.json': '{"entries":[{"tag":"0000_init","when":100}]}',
+  'db/migrate.mjs': `import fs from 'node:fs';\n${CONNECT}await c.query('create schema if not exists so; create table if not exists so.da_chay (at int)');
+const last = (await c.query('select coalesce(max(at), 0) m from so.da_chay')).rows[0].m;
+for (const e of JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')).entries) {
+  if (e.when <= last) continue;
+  await c.query(fs.readFileSync('drizzle/' + e.tag + '.sql', 'utf8'));
+  await c.query('insert into so.da_chay values ($1)', [e.when]);
+}
+await c.end();
+`,
+  'db/seed.mjs': `${CONNECT}await c.query("insert into devices values (1, 'Máy'), (2, 'Máy'); insert into loans (id, device, due_on) values (1, 1, '2026-03-15'), (2, 2, null)");\nawait c.end();\n`,
+  // Khóa cố định: chạy trên cơ sở dữ liệu đã có dữ liệu giả thì trùng khóa, là đỏ oan.
+  'db/pg-test.mjs': `import { use } from './use.mjs';\n${CONNECT}await c.query("insert into devices values (1, 'x')");\nawait use((q) => c.query(q));\nawait c.end();\n`,
+  'db/fast.mjs': `import fs from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { use } from './use.mjs';
+if (process.env.DATABASE_URL_TEST) throw new Error('test nhanh không được thấy Postgres');
+const db = new PGlite();
+for (const e of JSON.parse(fs.readFileSync('drizzle/meta/_journal.json', 'utf8')).entries) await db.exec(fs.readFileSync('drizzle/' + e.tag + '.sql', 'utf8'));
+await db.exec("insert into devices values (1, 'x')");
+await use((q) => db.query(q));
+process.exit(0);
+`,
+  'db/use.mjs': USE('old_note'),
+};
+
+const entry = (tag, when) => ({ tag, when });
+const journal = (...entries) => JSON.stringify({ entries: [entry('0000_init', 100), ...entries] });
+
+/** Repo trên main đã có heavy.migrate, đang ở nhánh feat/x. */
+function repo(files = FILES, more = {}) {
+  const root = makeRepo(files, config(more));
+  fs.symlinkSync(path.join(EXAMPLE, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  gitIn(root, 'switch', '-q', '-c', 'feat/x');
+  return root;
+}
+function addMigration(root, sql, { tag = '0001_moi', when = 200, entries } = {}) {
+  write(root, { [`drizzle/${tag}.sql`]: sql, 'drizzle/meta/_journal.json': journal(...(entries ?? [entry(tag, when)])) });
+  commitAll(root);
+}
+async function check(root) {
+  const r = await runRule(rule, root);
+  return { ...r, text: messages(r.findings), noteText: messages(r.notes) };
+}
+async function trial(sql) {
+  const root = repo();
+  addMigration(root, sql);
+  return check(root);
+}
+
+const pg = loadPg(EXAMPLE);
+async function tempNames() {
+  const c = new pg.Client({ connectionString: URL_TEST });
+  await c.connect();
+  try { return (await c.query("select datname from pg_database where datname like 'harness\\_thu\\_%'")).rows.map((r) => r.datname); } finally { await c.end(); }
+}
+
+test('chỉ thêm: xanh, ghi rõ so với bản nào và bảng nào chưa có dữ liệu; dọn sạch đồ thử, thư viện còn nguyên', async () => {
+  const had = await tempNames();
+  const root = repo();
+  addMigration(root, 'alter table loans add column note text; create table fees (id int); create index x on loans (due_on);');
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.text);
+  assert.match(r.noteText, /chưa có thẻ phát hành.*chỉ chứng minh được là lùi được một PR/);
+  assert.match(r.noteText, /chưa có dữ liệu giả.*rooms/);
+  assert.deepEqual((await tempNames()).filter((n) => !had.includes(n)), []);
+  assert.ok(!fs.existsSync(path.join(root, '.harness-moc')));
+  assert.ok(createRequire(path.join(EXAMPLE, 'package.json')).resolve('pg'));
+  assert.equal(gitIn(root, 'status', '--porcelain'), '');
+});
+
+test('không nâng cấp được trên bảng đã có dữ liệu: đỏ, dù dựng từ trắng vẫn chạy', async () => {
+  assert.match((await trial('alter table loans add column place text not null;')).text, /không chạy được trên bảng đã có dữ liệu/);
+  assert.match((await trial('alter table devices add unique (name);')).text, /không chạy được trên bảng đã có dữ liệu/);
+});
+
+test('mất dòng, sửa nội dung cũ: đỏ, nêu bảng và số dòng', async () => {
+  assert.match((await trial('delete from loans;')).text, /bảng "loans": 2 trên 2 dòng cũ/);
+  assert.match((await trial("update loans set due_on = '2026-01-01' where due_on is null;")).text, /bảng "loans": 1 trên 2 dòng cũ/);
+});
+
+test('bản đang chạy hỏng trên cấu trúc mới: đỏ và nói là không lùi được', async () => {
+  for (const sql of ['alter table loans rename column due_on to due_date;', 'alter table loans add constraint short check (due_on - borrowed_on <= 7) not valid;']) {
+    const { text } = await trial(sql);
+    assert.match(text, /chạy sai trên cấu trúc mới \(test nhanh/, sql);
+    assert.match(text, /chạy sai trên cấu trúc mới \(test Postgres/, sql);
+  }
+});
+
+test('migration bị bỏ qua vì thời điểm cũ hơn cái đã chạy: đỏ', async () => {
+  const root = repo({ ...FILES, 'drizzle/0001_truoc.sql': 'alter table loans add column a text;', 'drizzle/meta/_journal.json': journal(entry('0001_truoc', 300)) });
+  addMigration(root, 'alter table loans add column b text;', { tag: '0002_sau', entries: [entry('0001_truoc', 300), entry('0002_sau', 200)] });
+  assert.match((await check(root)).text, /migration bị bỏ qua[\s\S]*thiếu ở bản nâng cấp: cột public\.loans\.b/);
+});
+
+test('lệnh sửa dữ liệu đã được duyệt đúng mã băm: in số dòng thay cho đỏ', async () => {
+  const sql = "update loans set due_on = '2026-01-01' where due_on is null;";
+  const exception = { rule: 'migration-safety', file: 'drizzle/0001_moi.sql', sha256: sqlHash(sql), reason: 'bù hạn trả', expires: '2099-01-01', approvedBy: 'chủ dự án' };
+  const root = repo(FILES, { exceptions: [exception] });
+  addMigration(root, sql);
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.text);
+  assert.match(r.noteText, /1 trên 2 dòng cũ.*đã được duyệt/);
+  addMigration(root, `${sql}\nupdate loans set old_note = 'x';`);
+  assert.equal((await check(root)).status, 'fail', 'thêm lệnh thì lời duyệt cũ hết tác dụng');
+});
+
+test('bỏ dùng cột rồi xóa cột: cùng một lần phát hành thì đỏ, ở lần sau thì xanh', async () => {
+  const root = repo();
+  gitIn(root, 'tag', 'v1');
+  gitIn(root, 'switch', '-q', 'main');
+  write(root, { 'db/use.mjs': USE(null) });
+  commitAll(root, 'bỏ dùng cột old_note');
+  gitIn(root, 'switch', '-q', '-C', 'feat/x');
+  addMigration(root, 'alter table loans drop column old_note;');
+  const same = await check(root);
+  assert.match(same.text, /bản phát hành v1 chạy sai trên cấu trúc mới/);
+  // Thẻ cùng giây thì không biết cái nào sau, nên ghi rõ giờ.
+  write(root, {});
+  process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00Z';
+  try { gitIn(root, '-c', 'tag.gpgSign=false', 'tag', '-a', '-m', 'v2', 'v2', 'main'); } finally { delete process.env.GIT_COMMITTER_DATE; }
+  const next = await check(root);
+  assert.equal(next.status, 'ok', next.text);
+  assert.match(next.reason, /bản phát hành v2/);
+});
+
+test('còn sót từ lần bị ngắt: nêu tên, không tự xóa', async () => {
+  const root = repo();
+  write(root, { '.gitignore': 'node_modules\n.harness-moc\n', '.harness-moc/cu/a.txt': 'x' });
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.text);
+  assert.match(r.noteText, /còn sót.*\.harness-moc\/cu/);
+  assert.ok(fs.existsSync(path.join(root, '.harness-moc/cu/a.txt')));
+});
+
+test('chưa thử được thì không bao giờ là đạt', async () => {
+  const empty = repo({ ...FILES, 'db/seed.mjs': '' });
+  addMigration(empty, 'alter table loans add column note text;');
+  assert.match((await check(empty)).reason, /không ghi dòng nào/);
+
+  const root = repo();
+  addMigration(root, 'alter table loans add column note text;');
+  const withUrl = async (url) => {
+    if (url) process.env.DATABASE_URL_TEST = url; else delete process.env.DATABASE_URL_TEST;
+    try { return await check(root); } finally { process.env.DATABASE_URL_TEST = URL_TEST; }
+  };
+  assert.equal((await withUrl(null)).status, 'unchecked');
+  const far = await withUrl('postgres://u:mat-khau-that@db.example.invalid/app');
+  assert.match(far.text, /trỏ sang máy khác/);
+  assert.doesNotMatch(far.text, /mat-khau-that|example\.invalid/);
+});
+
+test('không có gì để thử thì nói đúng như vậy', async () => {
+  const plain = makeRepo(FILES, { ...CONFIG, ...config(), heavy: { paths: ['db/**'] } });
+  assert.equal((await check(plain)).status, 'not-applicable');
+  const same = repo();
+  write(same, { 'db/use.mjs': USE(null) });
+  commitAll(same);
+  assert.deepEqual([(await check(same)).status, (await check(same)).reason], ['ok', 'không có migration mới']);
+  const many = repo({ ...FILES, 'apps/a/package.json': '{}' }, { packages: [{ path: 'apps/a' }] });
+  addMigration(many, 'alter table loans add column note text;');
+  assert.match((await check(many)).reason, /package nằm ngoài gốc/);
+});
+
+test('địa chỉ: chỉ nhận máy này, kể cả khi tham số host giấu ở cuối', () => {
+  for (const ok of ['postgres://a@localhost:5432/x', 'postgresql://127.0.0.1/x', 'postgres://a:b@[::1]:5432/x']) assert.equal(urlProblem(ok), null, ok);
+  for (const bad of ['postgres://10.0.0.5/x', 'postgres://localhost/x?host=db.example.invalid', 'postgres:///x', 'postgres://localhost.example.invalid/x', 'mysql://localhost/x', 'x']) assert.ok(urlProblem(bad), bad);
+});
+
+test('so dòng cũ: thêm dòng, thêm cột, đổi thứ tự thì không tính; hai dòng giống nhau mất một thì tính', () => {
+  const table = (columns, ...rows) => new Map([['t', { columns, rows }]]);
+  const old = table(['a'], { a: '1' }, { a: '1' }, { a: null });
+  assert.deepEqual(changedRows(old, table(['a', 'b'], { a: null, b: '1' }, { a: '1', b: '2' }, { a: '9', b: '9' }, { a: '1', b: null })), []);
+  assert.deepEqual(changedRows(old, table(['a'], { a: '1' }, { a: null })), [{ table: 't', changed: 1, gone: false }]);
+  assert.deepEqual(changedRows(old, new Map()), [{ table: 't', changed: 3, gone: true }]);
+});
+
+test('app mẫu thật: thêm cột thì xanh; siết hạn mượn còn 7 ngày thì đỏ', async () => {
+  const root = exampleRepo();
+  gitIn(root, 'switch', '-q', '-c', 'feat/x');
+  const file = path.join(root, 'drizzle/meta/_journal.json');
+  const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+  meta.entries.push({ ...meta.entries[0], idx: 1, when: meta.entries[0].when + 1000, tag: '0001_x' });
+  write(root, { 'drizzle/meta/_journal.json': meta, 'drizzle/0001_x.sql': 'ALTER TABLE "loans" ADD COLUMN "note" text;' });
+  const good = await runOnExample(rule, root);
+  assert.equal(good.status, 'ok', messages(good.findings));
+  write(root, { 'drizzle/0001_x.sql': 'ALTER TABLE "loans" ADD CONSTRAINT "short" CHECK ("due_on" - ("borrowed_at" at time zone \'Asia/Ho_Chi_Minh\')::date <= 7) NOT VALID;' });
+  assert.match(messages((await runOnExample(rule, root)).findings), /chạy sai trên cấu trúc mới \(test nhanh/);
+});
