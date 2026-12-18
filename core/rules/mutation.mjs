@@ -1,0 +1,103 @@
+// Test có đủ mạnh không: làm sai từng chỗ trên dòng Nặng vừa đổi rồi chạy test. Test vẫn xanh nghĩa là không ai giữ chỗ đó.
+// Dòng máy không có cách làm sai (hằng số, câu truy vấn, dòng bị xóa) thì nêu riêng từng dòng cho người soát.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { changedLines, toLines, toRanges } from '../lib/changed-lines.mjs';
+import { runTree } from '../lib/evidence-run.mjs';
+import { judgeFile, reportProblem, sameSource } from '../lib/mutation-judge.mjs';
+import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { lineSite } from '../lib/site-id.mjs';
+import { isJs } from '../lib/source.mjs';
+
+const MINUTES = { local: 5, ci: 15 };
+const WIDTH = 120;
+
+const quote = (text) => {
+  const one = maskSecrets(text.trim().replace(/\s+/g, ' '));
+  return `"${one.length > WIDTH ? `${one.slice(0, WIDTH)}…` : one}"`;
+};
+
+/** Các tệp code Nặng vừa đổi: [{ file, oldFile, after, removed }]. Migration và bảng khai báo có phép kiểm riêng. */
+function heavyCode(ctx) {
+  const names = new Set(ctx.level.reasons.filter((r) => r.kind === 'paths').map((r) => r.file));
+  return ctx.changes.filter((c) => names.has(c.path) || names.has(c.oldPath))
+    .map((c) => ({ file: c.path, oldFile: c.oldPath ?? c.path, ...changedLines(ctx, c) }))
+    .filter((f) => f.after.length || f.removed.length);
+}
+
+/** Chạy công cụ của repo. Trả { report }, { timedOut } hoặc { problem }. */
+async function runTool(root, command, mutate, timeoutMs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
+  const out = path.join(dir, 'ket-qua.json');
+  // Nhiều lượt test chạy song song nên không đưa Postgres dùng chung vào: chúng sẽ giẫm lên nhau.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|DATABASE_URL_TEST|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+  Object.assign(env, { HARNESS_MUTATE: mutate.join('\n'), HARNESS_MUTATION_OUT: out });
+  try {
+    const r = await runTree(command, { cwd: root, env, timeoutMs });
+    if (r.timedOut) return { timedOut: true };
+    if (!fs.existsSync(out)) return { problem: [`lệnh "${maskSecrets(command)}" thoát mã ${r.code ?? r.error?.code} mà không ghi báo cáo`, ...outputExcerpt(r.output)].join('\n') };
+    let report;
+    try { report = JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return { problem: 'báo cáo không phải JSON' }; }
+    const problem = reportProblem(report);
+    return problem ? { problem } : { report };
+  } finally {
+    for (const f of fs.readdirSync(dir)) fs.unlinkSync(path.join(dir, f));
+    fs.rmdirSync(dir);
+  }
+}
+
+export default {
+  id: 'mutation',
+  title: 'Test có giữ được dòng Nặng vừa đổi',
+  modes: ['fast', 'full'],
+  /** timeoutMs chỉ để test; lõi luôn gọi với một tham số. */
+  async run(ctx, { timeoutMs } = {}) {
+    const mutation = ctx.config.heavy?.mutation;
+    if (!mutation) return { status: 'not-applicable', reason: 'harness.json không khai heavy.mutation' };
+    if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có dòng nào là vừa đổi' };
+    const targets = heavyCode(ctx);
+    if (!targets.length) return { status: 'ok', reason: 'không có dòng code Nặng nào đổi' };
+    const count = targets.reduce((n, t) => n + t.after.length + t.removed.length, 0);
+    if (ctx.mode === 'fast') return { status: 'deferred', reason: `${count} dòng Nặng chờ thử độ mạnh của test` };
+
+    const findings = [];
+    const notes = [];
+    const ask = (file, line, site, why) => { notes.push({ file, line, site, message: `${why}. Người soát phân xử [mã ${site}]` }); };
+    const askLine = (t, n, kind, why) => ask(t.file, n, lineSite(t.file, ctx.read(t.file), n, kind), `${why}: ${quote(toLines(ctx.read(t.file))[n - 1])}`);
+    for (const t of targets) {
+      for (const n of t.removed) ask(t.oldFile, n, lineSite(t.oldFile, ctx.readBase(t.oldFile), n, 'deleted'), `dòng bị xóa (số dòng ở bản trước): ${quote(toLines(ctx.readBase(t.oldFile))[n - 1])}`);
+    }
+
+    const code = targets.filter((t) => isJs(t.file) && t.after.length);
+    const minutes = ctx.ci ? MINUTES.ci : MINUTES.local;
+    const mutate = code.flatMap((t) => toRanges(t.after).map(([a, b]) => `${t.file}:${a}-${b}`));
+    const { report, timedOut, problem } = code.length ? await runTool(ctx.root, mutation.command, mutate, timeoutMs ?? minutes * 60_000) : { report: { files: {} } };
+    const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: 'Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.' }] });
+    if (problem) return broken(code[0].file, `không thử được độ mạnh của test: ${problem}`);
+    if (timedOut) {
+      for (const t of targets) for (const n of t.after) askLine(t, n, 'untested', 'chưa thử vì hết giờ');
+      return { status: 'unchecked', reason: `chạy quá ${minutes} phút; chia nhỏ thay đổi, hoặc người soát phân xử từng dòng`, notes };
+    }
+
+    const entries = new Map(Object.entries(report.files).map(([f, e]) => [f.replaceAll('\\', '/'), e]));
+    let caught = 0;
+    for (const t of targets) {
+      const source = ctx.read(t.file);
+      if (source === null) continue;
+      const entry = entries.get(t.file);
+      if (entry && !sameSource(entry, source)) return broken(t.file, 'báo cáo nói về một nội dung khác của tệp này');
+      const r = judgeFile({ file: t.file, source, lines: t.after, entry, errorClasses: mutation.errorClasses });
+      caught += r.caught;
+      for (const m of r.weak) {
+        const what = m.status === 'NoCoverage' ? 'không test nào chạy qua chỗ này' : `đổi ${quote(m.from)} thành ${quote(m.to)} mà test vẫn xanh`;
+        findings.push({ file: t.file, line: m.line, site: m.site, message: `${what} [mã ${m.site}]`, fix: 'Thêm một test đỏ khi chỗ này sai. Không sửa code chỉ để né phép kiểm.' });
+      }
+      for (const m of r.untried) ask(t.file, m.line, m.site, `công cụ bỏ qua chỗ này (${m.status}): ${quote(m.from)}`);
+      for (const n of r.silent) askLine(t, n, 'no-mutant', 'máy không có cách làm sai dòng này');
+    }
+    const waiting = notes.length ? `, ${notes.length} chỗ chờ người soát` : '';
+    return { status: findings.length ? 'fail' : 'ok', reason: `test bắt được ${caught} chỗ làm sai${waiting}`, findings, notes };
+  },
+};

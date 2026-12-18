@@ -159,7 +159,8 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 | Mã chỗ | `core/lib/site-id.mjs` | có |
 | Bảng quyền | `core/rules/permissions.mjs`, `core/permissions/run.mjs` | có |
 | Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
-| Độ mạnh của test, báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có; hợp đồng dưới đây viết trước |
+| Độ mạnh của test | `core/rules/mutation.mjs` | có; chỗ chờ người soát mới chỉ được in ra, chưa chặn |
+| Báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có |
 
 ### `harness.json`
 ```
@@ -257,7 +258,15 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 | `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
 | `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
 
-`errorClasses`: bỏ qua đúng những chuỗi là tham số của `new <Lớp>(…)`. Chuỗi khác vẫn tính.
+`errorClasses`: bỏ qua đúng những chuỗi là tham số trực tiếp của `new <Lớp>(…)`. Chuỗi khác vẫn tính, kể cả chuỗi nằm sâu hơn trong tham số. Dòng chỉ còn chuỗi bị bỏ qua thì coi như chưa thử, vì mã lỗi trên dòng đó không ai làm sai.
+
+- Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
+- **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
+- Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
+- Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
+- Lệnh không nhận `DATABASE_URL` lẫn `DATABASE_URL_TEST`: nhiều lượt test chạy song song sẽ giẫm lên nhau.
+- Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
+- Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
 
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.

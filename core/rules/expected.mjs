@@ -13,5 +13,6 @@ export const EXPECTED_RULES = [
   'postgres-tests', // test có hai người cùng lúc, trên Postgres thật
   'migration-rollback', // nâng cấp thử trên dữ liệu cũ, rồi chạy bản code đang phát hành trên cấu trúc mới
   'permissions', // bảng "ai thấy gì", thử từng ô trên app thật
+  'mutation', // làm sai từng chỗ trên dòng Nặng vừa đổi, xem test có bắt được không
   'evidence', // ví dụ nghiệm thu chạy trên app thật, dựng trang cho chủ dự án xem
 ];
