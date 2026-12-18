@@ -15,6 +15,7 @@ export function createApp({ db, clock }: { db: Db; clock: Clock }) {
     await next();
   });
   app.use('/api/*', requireViewer);
+  app.get('/api/me', (c) => c.json({ name: c.get('viewer').name }));
   app.route('/api/loans', loanRoutes);
 
   app.notFound((c) => c.json({ error: 'not_found', message: 'Không tìm thấy' }, 404));

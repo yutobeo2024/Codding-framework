@@ -5,7 +5,7 @@ import { and, eq, gt } from 'drizzle-orm';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from './context.ts';
 import type { Db } from './db/client.ts';
-import { sessions } from './db/schema.ts';
+import { sessions, users } from './db/schema.ts';
 import { AppError } from './errors.ts';
 
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -20,7 +20,8 @@ export async function createSession(db: Db, userId: number, now: Date) {
 export const requireViewer = createMiddleware<AppEnv>(async (c, next) => {
   const token = /^Bearer (\S+)$/.exec(c.req.header('authorization') ?? '')?.[1];
   const [viewer] = token
-    ? await c.get('db').select({ id: sessions.userId }).from(sessions)
+    ? await c.get('db').select({ id: users.id, name: users.name }).from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
       .where(and(eq(sessions.tokenHash, hashToken(token)), gt(sessions.expiresAt, c.get('clock')()))).limit(1)
     : [];
   if (!viewer) throw new AppError(401, 'unauthorized', 'Chưa đăng nhập hoặc phiên đã hết hạn');

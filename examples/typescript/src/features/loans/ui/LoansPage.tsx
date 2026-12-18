@@ -5,16 +5,19 @@ import { LoanList } from './LoanList.tsx';
 
 const DEFAULT_LOAN_DAYS = 7;
 
-/** Danh sách tải từng trang. load phải là hàm cố định, không tạo mới mỗi lần vẽ. */
+/**
+ * Danh sách tải từng trang. load phải là hàm cố định, không tạo mới mỗi lần vẽ.
+ * ready là false khi chưa tải được lần nào: "chưa biết" phải hiện khác với "không có gì".
+ */
 function usePages<T>(load: (cursor?: number) => Promise<{ items: T[]; next: number | null }>) {
-  const [page, setPage] = useState<{ items: T[]; next: number | null }>({ items: [], next: null });
+  const [page, setPage] = useState<{ items: T[]; next: number | null } | null>(null);
   const reload = useCallback(async () => setPage(await load()), [load]);
   const more = async () => {
-    if (page.next === null) return;
+    if (!page || page.next === null) return;
     const { items, next } = await load(page.next);
     setPage({ items: [...page.items, ...items], next });
   };
-  return { ...page, reload, more };
+  return { items: page?.items ?? [], next: page?.next ?? null, ready: page !== null, reload, more };
 }
 
 export function LoansPage() {
@@ -39,6 +42,7 @@ export function LoansPage() {
   const change = (action: () => Promise<void>) => void run(() => action().finally(reloadAll));
 
   useEffect(() => { void run(reloadAll); }, [run, reloadAll]);
+  const notReady = <p>{error ? 'Chưa tải được danh sách.' : 'Đang tải…'}</p>;
 
   return (
     <main>
@@ -47,16 +51,18 @@ export function LoansPage() {
       <fieldset disabled={busy}>
         <legend>Thiết bị đang rảnh</legend>
         <label>Ngày trả <input type="date" value={dueOn} min={today} onChange={(e) => setDueOn(e.target.value)} /></label>
-        <ul>
-          {devices.items.map((d) => (
-            <li key={d.id}>{d.name} <button type="button" onClick={() => change(() => borrow(d.id, dueOn))}>Mượn</button></li>
-          ))}
-        </ul>
+        {devices.ready ? (
+          <ul>
+            {devices.items.map((d) => (
+              <li key={d.id}>{d.name} <button type="button" onClick={() => change(() => borrow(d.id, dueOn))}>Mượn</button></li>
+            ))}
+          </ul>
+        ) : notReady}
         {devices.next !== null && <button type="button" onClick={() => void run(devices.more)}>Xem thêm thiết bị</button>}
       </fieldset>
       <fieldset disabled={busy}>
         <legend>Tôi đang mượn</legend>
-        <LoanList loans={loans.items} today={today} onReturn={(id) => change(() => giveBack(id))} />
+        {loans.ready ? <LoanList loans={loans.items} today={today} onReturn={(id) => change(() => giveBack(id))} /> : notReady}
         {loans.next !== null && <button type="button" onClick={() => void run(loans.more)}>Xem thêm lượt mượn</button>}
       </fieldset>
     </main>

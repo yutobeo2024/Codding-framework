@@ -74,7 +74,7 @@ export async function runScripts({ root, evidence, tasks, only, timeoutMs }) {
     HARNESS_EVIDENCE_RUN: run,
     HARNESS_EVIDENCE_OUT: out,
     HARNESS_EVIDENCE_REPORTER: path.join(TOOLS, 'reporter.mjs'),
-    HARNESS_EVIDENCE_HELPER: path.join(TOOLS, 'helper.mjs'),
+    HARNESS_EVIDENCE_HELPER: path.join(TOOLS, 'helper.cjs'),
     HARNESS_EVIDENCE_PORT: String(await freePort()),
   };
   // Dấu "/" ở cuối để tên việc này không chọn luôn việc có tên dài hơn; kết quả vẫn được lọc lại theo thư mục.
