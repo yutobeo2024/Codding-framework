@@ -108,6 +108,17 @@ jobs:
           if [ -n "$HARNESS_MOC" ]; then tham_so+=(--base "$HARNESS_MOC"); fi
           node "$HARNESS_GOC/harness/check.mjs" "${tham_so[@]}"
 
+      # Kịch bản chạy bằng Chrome có sẵn trên máy này. Đỏ thì càng phải xem được trang, nên luôn lưu.
+      - name: Lưu trang bằng chứng
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bang-chung
+          path: |
+            **/ket-qua/*.html
+            !**/node_modules/**
+          if-no-files-found: ignore
+
       - name: Kiểm định dạng harness.json của chính thay đổi này
         if: ${{ !cancelled() }}
         run: |

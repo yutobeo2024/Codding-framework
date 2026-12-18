@@ -59,12 +59,13 @@ export const withEol = (text, like) => (like?.includes('\r\n') ? text.replace(/\
 const START = '<!-- sdlc-harness:bat-dau -->';
 const END = '<!-- sdlc-harness:ket-thuc -->';
 
-export function claudeBlock(exampleFeature) {
+export function claudeBlock(exampleFeature, exampleTask = null) {
   return [
     START,
     '## Kiểm code',
     'Trước khi commit chạy `node harness/check.mjs --fast`, trước khi mở PR chạy `node harness/check.mjs --full`. Đỏ thì làm theo dòng "Cách sửa" nó in ra.',
     ...(exampleFeature ? [`Viết tính năng mới thì theo mẫu ở \`${exampleFeature}\`.`] : []),
+    ...(exampleTask ? [`Việc người dùng nhìn thấy được thì viết ví dụ và kịch bản theo mẫu ở \`${exampleTask}\`, rồi chạy \`node harness/check.mjs --evidence <việc>\`.`] : []),
     END,
   ].join('\n');
 }
@@ -110,4 +111,21 @@ export function putReleaseAge(text) {
 export function dropReleaseAge(text) {
   const lines = withEol(AGE_LINES, text);
   return text?.includes(lines) ? text.replace(lines, '') : null;
+}
+
+const IGNORE_MARK = '# sdlc-harness: ảnh và trang bằng chứng, mỗi lần kiểm dựng lại';
+
+/** Thêm một thư mục vào .gitignore; trả null khi đã có dòng đó. */
+export function putIgnore(text, dir) {
+  const bare = (line) => line.trim().replace(/^\/|\/$/g, '');
+  if ((text ?? '').split('\n').some((l) => bare(l) === bare(dir))) return null;
+  const gap = !text || text.endsWith('\n') ? '' : '\n';
+  return (text ?? '') + withEol(`${gap}${IGNORE_MARK}\n${dir}\n`, text);
+}
+
+/** Bỏ dòng dấu mốc và dòng thư mục ngay dưới nó; null khi không có. */
+export function dropIgnore(text) {
+  const rows = text?.split('\n') ?? [];
+  const at = rows.findIndex((l) => l.trim() === IGNORE_MARK);
+  return at < 0 ? null : [...rows.slice(0, at), ...rows.slice(at + 2)].join('\n');
 }

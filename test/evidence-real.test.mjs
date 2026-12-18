@@ -8,7 +8,9 @@ import net from 'node:net';
 import path from 'node:path';
 
 import { addHarness, EXAMPLE, exampleRepo } from './feature-repo.mjs';
-import { makeRepo } from './helpers.mjs';
+import { runInit } from '../init/init.mjs';
+import { commitAll, gitIn, makeRepo } from './helpers.mjs';
+import { target } from './init-helpers.mjs';
 
 const CHANNEL = process.platform === 'win32' ? 'msedge' : 'chrome';
 
@@ -144,6 +146,19 @@ test('app mẫu: hai người, hai cỡ màn hình, kể cả khi có người �
   const page = fs.readFileSync(path.join(root, 'bang-chung/ket-qua/muon-thiet-bi.html'), 'utf8');
   assert.match(page, /ĐẠT/);
   assert.ok(!/KHÔNG ĐẠT|CHƯA ĐỦ/.test(page.replace(/<style[\s\S]*?<\/style>/g, '')));
+});
+
+test('repo mới tinh, cài bằng kho bộ khung thật: có sẵn bằng chứng mẫu và đạt ngay', async () => {
+  const own = (p) => fs.readFileSync(path.join(EXAMPLE, p), 'utf8');
+  const root = target({ '.gitignore': 'node_modules/\ndist/\n', ...Object.fromEntries(['package.json', 'tsconfig.json', 'eslint.config.js'].map((p) => [p, own(p)])) });
+  const { text, exitCode } = await runInit({ root, apply: true });
+  assert.equal(exitCode, 0, text);
+  fs.symlinkSync(path.join(EXAMPLE, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  commitAll(root, 'cài bộ khung');
+  const { out } = await node(['harness/check.mjs', '--full'], { cwd: root });
+  assert.match(out, /đạt: Bằng chứng chạy thật/, out);
+  assert.doesNotMatch(out, /LỖI/, out);
+  assert.equal(gitIn(root, 'status', '--porcelain'), '', 'kết quả chạy không được lẫn vào kho');
 });
 
 test('app mẫu cài lỗi lộ lượt mượn của người khác, máy chủ trả lời chậm: K1 đỏ cả 5 lần', async () => {

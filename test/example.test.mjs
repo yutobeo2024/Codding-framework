@@ -57,7 +57,17 @@ test('manifest: tệp có thật, và chép đúng danh sách là tính năng m�
   assert.deepEqual([...local].filter((f) => !manifest.files.includes(f)), [], 'tệp chép đi còn cần các tệp này');
 
   const all = { ...pkg.dependencies, ...pkg.devDependencies };
-  const declared = [...manifest.requires, ...Object.keys(manifest.devDependencies)];
-  assert.deepEqual(declared.filter((name) => !all[name]), []);
-  for (const [name, range] of Object.entries(manifest.devDependencies)) assert.equal(range, all[name], name);
+  const { evidence } = manifest;
+  for (const part of [manifest, evidence]) {
+    assert.deepEqual([...part.requires, ...Object.keys(part.devDependencies)].filter((name) => !all[name]), []);
+    for (const [name, range] of Object.entries(part.devDependencies)) assert.equal(range, all[name], name);
+  }
+
+  const shown = fs.readdirSync(path.join(EXAMPLE, 'bang-chung'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(EXAMPLE, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).filter((f) => !f.startsWith('bang-chung/ket-qua/'));
+  const given = new Set([...manifest.files, ...evidence.files]);
+  for (const f of evidence.files) assert.ok(fs.existsSync(path.join(EXAMPLE, f)), f);
+  assert.deepEqual([...shown, ...sources.filter((f) => f.startsWith('src/web/'))].filter((f) => !given.has(f)), [], 'thiếu tệp của phần bằng chứng');
+  assert.ok(shown.some((f) => f.startsWith(`${evidence.example}/`)));
+  assert.deepEqual({ command: `pnpm exec ${evidence.command}`, screens: evidence.screens }, JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'harness.json'), 'utf8')).evidence);
 });

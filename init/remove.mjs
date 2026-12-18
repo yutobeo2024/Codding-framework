@@ -4,7 +4,8 @@ import path from 'node:path';
 import { detectRepo, readJson, readText } from './detect.mjs';
 import { RECORD, SETTINGS, fileOp } from './install.mjs';
 import { KNOWN } from './known.mjs';
-import { dropBlock, dropReleaseAge, printJson, subtractJson } from './merge.mjs';
+import { EVIDENCE_DIR } from '../core/lib/config.mjs';
+import { dropBlock, dropIgnore, dropReleaseAge, printJson, subtractJson } from './merge.mjs';
 
 export function planRemove(root, kit) {
   const { files } = detectRepo(root);
@@ -27,6 +28,8 @@ export function planRemove(root, kit) {
     const left = files.filter((f) => f.startsWith('harness/') && !own.has(f));
     if (left.length) plan.notes.push(`Giữ lại tệp không phải của bộ khung: ${left.join(', ')}.`);
     if (config?.exampleFeature && has(config.exampleFeature)) plan.notes.push(`Giữ lại ${config.exampleFeature} và các tệp đi kèm: đó là code của ứng dụng, không cần nữa thì tự xóa.`);
+    const shown = config?.evidence?.dir ?? EVIDENCE_DIR;
+    if (files.some((f) => f.startsWith(`${shown}/`))) plan.notes.push(`Giữ lại ${shown}/: ví dụ và kịch bản là của ứng dụng. Kịch bản dùng phần trợ giúp trong harness/ nên từ giờ không chạy được nữa; không cần thì tự xóa.`);
 
     const before = readText(root, SETTINGS);
     if (!record) plan.notes.push(`Không có ${RECORD} nên gỡ khỏi ${SETTINGS} mọi mục trùng với mẫu, kể cả mục bạn tự thêm trước đó.`);
@@ -39,6 +42,7 @@ export function planRemove(root, kit) {
   }
   keepRest('CLAUDE.md', dropBlock(readText(root, 'CLAUDE.md')), 'bỏ khối của bộ khung');
   keepRest('pnpm-workspace.yaml', dropReleaseAge(readText(root, 'pnpm-workspace.yaml')), 'bỏ dòng của bộ khung');
+  keepRest('.gitignore', dropIgnore(readText(root, '.gitignore')), 'bỏ dòng của bộ khung');
   for (const o of kit.gitHookRemoval(root)) {
     plan.ops.push(o.action === 'delete' ? { path: o.path, action: 'delete', reason: 'git hook' } : fileOp(root, o.path, o.content, 'bỏ phần của bộ khung', o.executable));
   }

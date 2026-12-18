@@ -106,7 +106,7 @@ Tệp `*.spec.ts` (hay `.test.`, và các đuôi JavaScript khác) trong thư m�
 - Tên test là chuỗi viết thẳng, mở đầu bằng mã ví dụ rồi một dấu cách: `test('V1 Mượn một thiết bị', …)`. Mỗi mã đúng một test. Không có `skip`, `only`, `fixme`.
 - Đỏ: `route`, `routeFromHAR`, `routeWebSocket`, `setContent`, `addInitScript`, mở địa chỉ `data:` hay `about:`. Quét cả tệp phụ mà kịch bản import.
 - Ghi chú trên trang, đúng ở ví dụ dùng nó: `evaluate`, gọi thẳng API, bấm ép (`force`), `dispatchEvent` (bốn kiểu này còn lên mục "Cần anh xem"); tự gắn cookie hay phiên đăng nhập (chỉ ghi ở ví dụ). Nằm ngoài thân test, hoặc trong tệp phụ, thì ghi cho mọi ví dụ của kịch bản đó.
-- Import phần trợ giúp từ `harness/evidence/index.mjs`: `const { step } = evidence(test)`, rồi `step(page, 'Lan', 'bấm Mượn ở Máy chiếu', async () => { … })`. Nó làm lại dữ liệu trước mỗi ví dụ, chụp sau mỗi bước và chụp màn hình cuối. Tệp này chỉ chuyển sang bản mà `check` đang chạy chỉ định.
+- Import phần trợ giúp từ `harness/evidence/index.mjs`: `const { step } = evidence(test)`, rồi `step(page, 'Lan', 'bấm Mượn ở Máy chiếu', async () => { … })`. Nó làm lại dữ liệu trước mỗi ví dụ, chụp sau mỗi bước và chụp màn hình cuối. Tệp này chỉ chuyển sang bản mà `check` đang chạy chỉ định. Playwright nạp nó theo kiểu của repo, nên nó không dùng `import.meta` và phần trợ giúp là `.cjs`: repo ESM hay CommonJS đều nạp được.
 
 ### `check` truyền gì cho lệnh
 | Biến môi trường | Nghĩa |
@@ -139,6 +139,9 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 ### Trạng thái
 `--fast` chỉ xét phần tĩnh rồi trả `deferred`. `--full` chạy mọi việc. `--evidence [việc]` chỉ chạy phép kiểm này; tên việc không có là đỏ. Không khai và không có `<dir>/<việc>/vi-du.md`, hoặc đã khai mà chưa có việc nào: `not-applicable`. `unavailable` khác `null`: `unchecked`. Mỗi lỗi mang tên việc, và trang lấy kết luận từ đúng danh sách lỗi đó.
+
+### Cài đặt
+Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
