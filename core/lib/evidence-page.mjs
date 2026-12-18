@@ -1,0 +1,147 @@
+// Dựng trang bằng chứng cho người không đọc code. Một tệp HTML tự đủ: ảnh nằm trong tệp, không gọi mạng, không có script.
+// Trang không tự kết luận: mọi chữ ĐẠT lấy từ danh sách lỗi của phép kiểm.
+import fs from 'node:fs';
+
+import { imagePath } from './evidence-judge.mjs';
+import { missingOnScreen } from './examples.mjs';
+
+export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA ĐỦ BẰNG CHỨNG' };
+const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
+const screenName = (s) => SCREEN_NAME[s] ?? s;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const seconds = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
+const when = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+
+const STYLE = `
+:root{color-scheme:light}
+body{font:17px/1.6 system-ui,"Segoe UI",sans-serif;color:#1c1c1c;background:#fff;max-width:1080px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:28px;line-height:1.3;margin:0 0 12px}h2{font-size:22px;margin:44px 0 12px;border-bottom:1px solid #ddd;padding-bottom:6px}h3{font-size:19px;margin:0 0 6px}
+p{margin:8px 0}.meta{color:#555;font-size:15px}.text{white-space:pre-wrap;margin:6px 0 12px}
+.verdict{font-size:24px;font-weight:700;padding:14px 18px;border-radius:8px;margin:0 0 12px}
+.pass{background:#e3f4e8;color:#0b5c2a}.fail{background:#fde7e9;color:#9b0016}.missing{background:#fdf1d8;color:#774a00}
+.tag{display:inline-block;font-size:14px;font-weight:700;padding:2px 10px;border-radius:99px;margin-left:8px;vertical-align:middle}
+.example{border:1px solid #ddd;border-radius:10px;padding:18px;margin:18px 0}
+.look{border:2px solid #c77700;border-radius:10px;padding:6px 18px 14px;margin:20px 0}.look h2{border:0;margin:10px 0 4px}
+.note{background:#fdf1d8;padding:8px 12px;border-radius:6px;margin:8px 0}.error{background:#fde7e9;padding:8px 12px;border-radius:6px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;margin:12px 0}
+figure{margin:0}figcaption{font-size:15px;margin-bottom:6px}img{max-width:100%;border:1px solid #bbb;border-radius:4px;display:block}
+.final img{max-height:none}.checks{list-style:none;padding:0;margin:8px 0}.checks li{padding:3px 0}
+.phones{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.two>div,.quote{background:#f5f5f5;border-radius:6px;padding:8px 12px;white-space:pre-wrap}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #ddd}
+@media(max-width:640px){.two{grid-template-columns:1fr}}`;
+
+const shell = (title, body) => `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head>
+<body>
+${body}
+</body></html>
+`;
+
+const section = (title, items) => (items.length ? `<h2>${esc(title)}</h2>\n${items.join('\n')}` : '');
+const tag = (kind, text = VERDICT[kind]) => `<span class="tag ${kind}">${esc(text)}</span>`;
+
+function picture(out, image, alt) {
+  const file = imagePath(out, image);
+  return file ? `<img alt="${esc(alt)}" src="data:image/png;base64,${fs.readFileSync(file).toString('base64')}">` : '<p class="note">Không có ảnh.</p>';
+}
+
+/** Dòng "Phải thấy", "Không được thấy" kèm dấu có hay không trên đúng màn hình cuối này. */
+function checks(example, final) {
+  if (!final || final.problem) return '';
+  const { missing, forbidden } = missingOnScreen(example, final.text ?? '');
+  const row = (label, s, good, seen) => `<li>${good ? '✅' : '❌'} ${label}: “${esc(s)}” → ${seen ? 'có trên màn hình' : 'không có trên màn hình'}</li>`;
+  const rows = [
+    ...example.must.map((s) => row('Phải thấy', s, !missing.includes(s), !missing.includes(s))),
+    ...example.mustNot.map((s) => row('Không được thấy', s, !forbidden.includes(s), forbidden.includes(s))),
+  ];
+  return rows.length ? `<ul class="checks">${rows.join('')}</ul>` : '<p class="note">Máy không so được ví dụ này, anh xem ảnh.</p>';
+}
+
+const finalPicture = (out, e, item, width) => {
+  if (!item?.final) return '';
+  const who = item.final.who ? ` của ${item.final.who}` : '';
+  return `<figure class="final"${width ? ` style="max-width:${width}px"` : ''}><figcaption><strong>Màn hình cuối${esc(who)}</strong> (cả trang)</figcaption>${picture(out, item.final.image, `Màn hình cuối của ${e.id}`)}</figure>`;
+};
+
+const problemsOf = (model, e, screen) => model.problems.filter((p) => p.example === e.id && p.screen === screen);
+const kindOf = (problems) => (problems.some((p) => p.kind === 'failed') ? 'fail' : problems.length ? 'missing' : 'pass');
+const itemOf = (model, e, screen) => model.items.filter((i) => i.id === e.id && i.screen === screen).at(-1) ?? null;
+/** Lỗi chung của cả lần chạy thì không ví dụ nào được ghi ĐẠT. */
+const exampleKind = (model, e) => {
+  const kind = kindOf(model.problems.filter((p) => p.example === e.id));
+  return kind === 'pass' && model.problems.some((p) => !p.example) ? 'missing' : kind;
+};
+
+function example(model, e) {
+  const [main] = model.screens;
+  const item = itemOf(model, e, main);
+  const change = model.changes.find((c) => c.id === e.id && c.kind === 'changed');
+  const steps = (item?.steps ?? []).map((s, i) => `<figure><figcaption>${i + 1}. <strong>${esc(s.who)}</strong> ${esc(s.say)}${s.ok ? '' : ' ❌'}</figcaption>${picture(model.out, s.image, s.say)}</figure>`);
+  const errors = problemsOf(model, e, main).map((p) => `<p class="error">${esc(p.message)}</p>`);
+  return `<div class="example" id="${e.id}">
+<h3>${e.id}. ${esc(e.title)} ${tag(exampleKind(model, e))}</h3>
+${change ? `<p class="note">Lời ví dụ khác với bản trước:</p><div class="two"><div><strong>Trước</strong>\n${esc(change.before)}</div><div><strong>Bây giờ</strong>\n${esc(change.after)}</div></div>` : `<div class="text">${esc(e.body)}</div>`}
+${(model.notes[e.id] ?? []).map((n) => `<p class="note">Lưu ý: ${esc(n.message)}.</p>`).join('\n')}
+${errors.join('\n')}
+${checks(e, item?.final)}
+${steps.length ? `<div class="steps">${steps.join('\n')}</div>` : ''}
+${finalPicture(model.out, e, item)}
+</div>`;
+}
+
+function otherScreen(model, screen) {
+  const cards = model.examples.map((e) => {
+    const problems = problemsOf(model, e, screen);
+    const item = itemOf(model, e, screen);
+    return `<div><h3>${e.id} ${tag(model.problems.some((p) => !p.example) && !problems.length ? 'missing' : kindOf(problems))}</h3><p class="meta">${esc(e.title)}</p>${problems.map((p) => `<p class="error">${esc(p.message)}</p>`).join('')}${checks(e, item?.final)}${finalPicture(model.out, e, item, 420)}</div>`;
+  });
+  return section(screenName(screen), cards.length ? [`<div class="phones">${cards.join('\n')}</div>`] : []);
+}
+
+/** Việc người phải tự xem. Không có gì thì mục này không hiện, để khi hiện là đáng đọc. */
+function attention(model) {
+  const items = [];
+  if (model.isNew) items.push('<p>Việc mới: chưa có bản trước để so, nên máy không biết lời ví dụ có đúng bản anh đã duyệt hay không.</p>');
+  else if (model.changes.length) {
+    items.push('<p>Ví dụ bị sửa so với bản trước:</p>', ...model.changes.map((c) => `<p><strong>${c.id}</strong>: ${esc(c.what)}</p>${c.kind === 'removed' ? `<div class="quote">${esc(c.before)}</div>` : c.kind === 'changed' ? `<div class="two"><div><strong>Trước</strong>\n${esc(c.before)}</div><div><strong>Bây giờ</strong>\n${esc(c.after)}</div></div>` : ''}`));
+  }
+  const blind = model.examples.filter((e) => !e.must.length && !e.mustNot.length).map((e) => e.id);
+  if (blind.length) items.push(`<p>${blind.join(', ')}: máy không so được, anh xem ảnh.</p>`);
+  for (const e of model.examples) {
+    const actions = (model.notes[e.id] ?? []).filter((n) => n.action);
+    if (actions.length) items.push(`<p>${e.id} có bước làm hộ: ${esc(actions.map((n) => n.message).join('; '))}.</p>`);
+  }
+  return items.length ? `<div class="look"><h2>Cần anh xem</h2>${items.join('\n')}</div>` : '';
+}
+
+/**
+ * model: { name, title, screens, examples, items, problems, notes, changes, isNew, review, out, run: { at, commit, dirty, command, ms, tool } }.
+ * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
+ */
+export function taskPage(model) {
+  const verdict = kindOf(model.problems);
+  const passed = model.examples.filter((e) => exampleKind(model, e) === 'pass').length;
+  const { at, commit, dirty, command, ms, tool } = model.run;
+  const general = model.problems.filter((p) => !p.example).map((p) => `<p class="error">${esc(p.message)}</p>`);
+  const version = commit ? `bản code ${commit}` : 'chưa có bản code nào được lưu';
+  const body = [
+    `<h1>${esc(model.title)}</h1>`,
+    `<div class="verdict ${verdict}">${VERDICT[verdict]}: ${passed} trên ${model.examples.length} ví dụ đạt</div>`,
+    `<p class="meta">Chạy lúc ${esc(when(at))}, ${esc(version)}. ${dirty ? `<strong>Có ${dirty} tệp sửa dở chưa lưu vào bản code này.</strong>` : 'Không có tệp sửa dở.'}</p>`,
+    ...general,
+    attention(model),
+    section('Ví dụ', model.examples.filter((e) => e.id[0] === 'V').map((e) => example(model, e))),
+    section('Điều không được xảy ra', model.examples.filter((e) => e.id[0] === 'K').map((e) => example(model, e))),
+    ...model.screens.slice(1).map((s) => otherScreen(model, s)),
+    section('Người soát độc lập', [model.review ? `<div class="text">${esc(model.review)}</div>` : '<p>Chưa có người soát.</p>']),
+    section('Cho kỹ sư', [`<p class="meta">Lệnh: <code>${esc(command ?? 'chưa chạy')}</code><br>Thời gian: ${ms === null ? 'không đo được' : seconds(ms)}<br>Công cụ: ${esc(tool ?? 'không rõ')}<br>Việc: <code>${esc(model.name)}</code></p>`]),
+  ];
+  return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed };
+}
+
+/** rows: [{ name, title, verdict, passed, total }]; verdict là null khi việc đó không chạy lần này. */
+export function indexPage(rows, { at }) {
+  const line = (r) => `<tr><td><a href="${esc(encodeURIComponent(r.name))}.html">${esc(r.title)}</a></td><td>${r.verdict ? `${tag(r.verdict)} ${r.passed}/${r.total} ví dụ` : 'không chạy lần này, mở trang để xem lần trước'}</td></tr>`;
+  return shell('Bằng chứng', `<h1>Bằng chứng</h1>\n<p class="meta">Lần chạy gần nhất: ${esc(when(at))}</p>\n<table><tr><th>Việc</th><th>Kết quả</th></tr>${rows.map(line).join('\n')}</table>`);
+}

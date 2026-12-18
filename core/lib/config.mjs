@@ -12,8 +12,11 @@ export const DEFAULTS = {
   browserRoots: [],
   serverRoots: [],
   exampleFeature: null,
+  evidence: null,
   exceptions: [],
 };
+
+export const EVIDENCE_DIR = 'bang-chung';
 
 export const DEFAULT_MAX_LINES = {
   limit: 400,
@@ -38,6 +41,7 @@ const TOP = {
   serverRoots: [isStrList, 'danh sách thư mục chỉ chạy ở máy chủ, ví dụ "src/server"'],
   exampleFeature: [(v) => v === null || isStr(v), 'đường dẫn hoặc null'],
   maxLines: [isObj, '{ limit, exclude }'],
+  evidence: [(v) => v === null || isObj(v), '{ dir, command, screens } hoặc null'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
 };
 
@@ -58,8 +62,15 @@ const MAX_LINES = {
   limit: [(v) => Number.isInteger(v) && v > 0, 'số nguyên dương', true],
   exclude: [isStrList, 'danh sách mẫu đường dẫn'],
 };
+const EVIDENCE = {
+  dir: [(v) => isStr(v) && /^[^\\/:*?"<>|]+(?:\/[^\\/:*?"<>|]+)*$/.test(v) && !v.split('/').some((p) => /^\.{1,2}$/.test(p)), 'thư mục trong repo, dùng "/", không có "/" ở cuối, ví dụ "bang-chung"'],
+  command: [isStr, 'lệnh chạy mọi kịch bản, ví dụ "pnpm exec playwright test"', true],
+  screens: [(v) => isStrList(v) && v.length > 0 && new Set(v).size === v.length && v.every((s) => /^[a-z0-9-]+$/.test(s)), 'danh sách tên cỡ màn hình không trùng, chữ thường không dấu, ví dụ ["may-tinh", "dien-thoai"]', true],
+};
+// Ngoại lệ miễn theo tệp, quá rộng cho phép kiểm bằng chứng: một dòng sẽ miễn luôn cả "Phải thấy" bị thiếu.
+const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => id !== 'evidence');
 const EXCEPTION = {
-  rule: [(v) => EXPECTED_RULES.includes(v), `một trong: ${EXPECTED_RULES.join(', ')}`, true],
+  rule: [(v) => WITH_EXCEPTIONS.includes(v), `một trong: ${WITH_EXCEPTIONS.join(', ')}`, true],
   file: [isStr, 'đường dẫn hoặc mẫu', true],
   reason: [isStr, 'lý do', true],
   expires: [isDate, 'ngày YYYY-MM-DD, tính theo UTC', true],
@@ -91,6 +102,7 @@ export function parseConfig(text) {
   each('migrations', MIGRATION);
   each('exceptions', EXCEPTION);
   if (isObj(raw.maxLines)) checkShape(raw.maxLines, MAX_LINES, `${CONFIG_FILE}.maxLines`, errors);
+  if (isObj(raw.evidence)) checkShape(raw.evidence, EVIDENCE, `${CONFIG_FILE}.evidence`, errors);
   if (raw.profile === 'typescript' && Array.isArray(raw.packages)) {
     if (!raw.packages.length) errors.push(`${CONFIG_FILE}.packages: profile typescript cần ít nhất một package`);
     raw.packages.forEach((p, i) => {
@@ -98,5 +110,6 @@ export function parseConfig(text) {
     });
   }
   if (errors.length) return { config: null, errors };
-  return { config: { ...DEFAULTS, ...raw, maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
+  const evidence = raw.evidence ? { dir: EVIDENCE_DIR, ...raw.evidence } : null;
+  return { config: { ...DEFAULTS, ...raw, evidence, maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
 }

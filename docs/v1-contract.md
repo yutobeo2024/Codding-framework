@@ -135,7 +135,7 @@ Ranh giới giữa bộ khung và công cụ chạy: bộ nền khác chỉ cầ
 ```
 `attempt` từ 0; `status` là `passed`, `failed`, `timedOut`, `skipped`, `interrupted`. `final.problem` là lý do màn hình cuối không dùng được (trang không yên, trang đã đóng), không thì `null`. Ảnh là tệp PNG trong `<dir>/ket-qua/anh/`, đường dẫn tính từ `ket-qua/`.
 
-Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùng cuối nhận được, `final.image` là `null`. Chưa có bộ ghi nào làm việc này.
+Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùng cuối nhận được, `final.image` là `null`. Hiện `image` là `null` thì vẫn đỏ, vì chưa có bộ ghi nào làm việc này.
 
 ### Trạng thái
 `--fast` chỉ xét phần tĩnh rồi trả `deferred`. `--full` chạy mọi việc. `--evidence [việc]` chỉ chạy phép kiểm này; tên việc không có là đỏ. Không khai và không có `<dir>/<việc>/vi-du.md`, hoặc đã khai mà chưa có việc nào: `not-applicable`. `unavailable` khác `null`: `unchecked`. Mỗi lỗi mang tên việc, và trang lấy kết luận từ đúng danh sách lỗi đó.

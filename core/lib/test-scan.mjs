@@ -84,7 +84,9 @@ function readTitle(code, text, callStart) {
   const from = skipSpace(code, callStart + 1);
   const quoted = /["'`]/.test(code[from] ?? '');
   const end = quoted ? code.indexOf(code[from], from + 1) : code.slice(from).search(/[,)]/) + from;
-  return { title: squash(text.slice(quoted ? from + 1 : from, end)), end: quoted ? end + 1 : end };
+  // Chuỗi viết thẳng: không ghép, không chèn biến. "${" còn nguyên trong code vì nó không thuộc nội dung chuỗi.
+  const literal = quoted && !code.slice(from, end).includes('${') && code[skipSpace(code, end + 1)] === ',';
+  return { title: squash(text.slice(quoted ? from + 1 : from, end)), end: quoted ? end + 1 : end, literal };
 }
 
 function readAssertions(code, text, start, end) {
@@ -159,8 +161,8 @@ export function hasTests(text) {
 
 /**
  * Trả { tests, groups, skips }.
- * tests, groups (describe): { title, line, table, assertions, empty }; table là null nếu không dùng .each,
- * empty là không có thân hàm hoặc thân chỉ có chú thích.
+ * tests, groups (describe): { title, literal, line, lastLine, table, assertions, empty }; table là null nếu không
+ * dùng .each, empty là không có thân hàm hoặc thân chỉ có chú thích, literal là tên là một chuỗi viết thẳng.
  * skips: { line, kind, title }, gồm cả describe.
  */
 export function readTests(raw) {
@@ -175,10 +177,10 @@ export function readTests(raw) {
     const call = readCall(code, text, m.index + m[0].length, m[2]);
     if (!call) continue;
     const line = lineAt(text, m.index);
-    const { title, end } = readTitle(code, text, call.start);
+    const { title, end, literal: plain } = readTitle(code, text, call.start);
     const isGroup = /describe|suite/.test(m[1]);
     (isGroup ? groups : tests).push({
-      title, line,
+      title, line, literal: plain, lastLine: lineAt(text, call.end - 1),
       table: call.table && tableText(code, text, call.table),
       assertions: isGroup ? [] : readAssertions(code, text, call.start, call.end),
       empty: EMPTY_CALL.test(code.slice(call.start, call.end)),
