@@ -7,7 +7,7 @@ import path from 'node:path';
 import { runCheck } from '../core/check.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { runTree } from '../core/lib/evidence-run.mjs';
-import { commitAll, gitIn, tmpDir, write } from './helpers.mjs';
+import { commitAll, gitIn, gone, tmpDir, write } from './helpers.mjs';
 import { EVIDENCE, SPEC, VI_DU, calls, check, evidenceRepo, only, page, replan, results } from './evidence-helpers.mjs';
 
 const MD = 'bang-chung/muon/vi-du.md';
@@ -366,5 +366,5 @@ test('chạy quá giờ thì dừng cả cây tiến trình mình bật', async 
   assert.equal(r.timedOut, true);
   assert.match(r.output, /đã bật/);
   const pid = Number(fs.readFileSync(path.join(dir, 'pid.txt'), 'utf8'));
-  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  assert.ok(await gone(pid), 'tiến trình cháu phải bị dừng theo');
 });

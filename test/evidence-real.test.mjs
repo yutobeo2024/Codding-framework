@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { addHarness, EXAMPLE, exampleRepo } from './feature-repo.mjs';
 import { runInit } from '../init/init.mjs';
-import { commitAll, gitIn, makeRepo, write } from './helpers.mjs';
+import { commitAll, gitIn, gone, makeRepo, write } from './helpers.mjs';
 import { target } from './init-helpers.mjs';
 
 const CHANNEL = process.platform === 'win32' ? 'msedge' : 'chrome';
@@ -89,7 +89,6 @@ function node(args, { cwd, env = {}, until } = {}) {
 }
 const check = (root, args = [], env = {}) => node(['harness/check.mjs', '--evidence', ...args], { cwd: root, env });
 const resultOf = (root) => JSON.parse(fs.readFileSync(path.join(root, 'bang-chung/ket-qua/ket-qua.json'), 'utf8'));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** Chiều cao ảnh PNG, đọc thẳng trong phần đầu tệp. */
 const pngHeight = (file) => fs.readFileSync(file).readUInt32BE(20);
 const edit = (root, file, from, to) => {
@@ -143,7 +142,7 @@ test('trang thật: chờ đủ dữ liệu rồi mới so; trang không yên l�
   assert.match(out, /an\/vi-du\.md:3: K1, may-tinh: chữ bị cắt hoặc bị ẩn[^\n]*"Chữ trong suốt", "Chữ cỡ không", "Chữ ngoài màn hình"/);
   for (const where of ['cửa sổ khác', 'hộp thoại']) assert.ok(out.includes(`điều không được thấy có ở ${where}: "Máy chiếu"`), where);
   assert.ok(pngHeight(path.join(root, 'bang-chung/ket-qua', items.get('dai').final.image)) > 5000, 'ảnh phải là cả trang');
-  assert.ok(!alive(Number(fs.readFileSync(path.join(root, 'pid.txt'), 'utf8'))), 'máy chủ chạy thử phải tắt');
+  assert.ok(await gone(Number(fs.readFileSync(path.join(root, 'pid.txt'), 'utf8'))), 'máy chủ chạy thử phải tắt');
 });
 
 test('đang xem nhầm app của bản code khác: đỏ', async () => {
