@@ -1,6 +1,9 @@
 # sdlc — AI-native SDLC harness cho Claude Code
 
-> **Nhánh chính đang xây bản 1.0, chưa phát hành. Bản ổn định là thẻ [`v0.3.1`](https://github.com/yutobeo2024/Codding-framework/tree/v0.3.1).**
+> **Nhánh chính đang xây bản 1.0, chưa phát hành. Bản ổn định là thẻ [`v0.3.1`](https://github.com/yutobeo2024/Codding-framework/tree/v0.3.1). Các lệnh cài dưới đây đều lấy bản ổn định.**
+>
+> Đã cài từ trước thì máy có thể đang theo nhánh chính. Muốn về bản ổn định: chạy `claude plugin marketplace remove sdlc-harness`
+> (gỡ luôn plugin `sdlc` và các tùy chọn đã lưu của nó, không đụng thư mục dự án), rồi cài lại theo bước 1.
 
 Đóng gói 6 giai đoạn (Plan → Design → Build → Test → Deploy → Maintain) thành một plugin:
 lệnh cho từng giai đoạn, chuỗi artifact trong git, và 2 hook cưỡng chế.
@@ -38,7 +41,7 @@ Nếu buộc phải chạy từ trong Claude Code (đang ở đúng thư mục d
 ! powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/yutobeo2024/Codding-framework/main/scripts/bootstrap.ps1))) -Yes"
 ```
 
-Script làm 5 việc: cài plugin `sdlc` cho cả máy (lần sau chỉ cập nhật), `git init`, **cài lõi
+Script làm 5 việc: cài plugin `sdlc` bản ổn định cho cả máy, `git init`, **cài lõi
 repository-harness vào thư mục này** (ghim theo tag phát hành; do bạn chạy, đúng luật K4 nên agent không bao giờ
 phải `curl | bash`), và **lưu mốc git** cho lõi. Toàn bộ output của trình cài lõi được ghi vào `.harness-install.log`;
 khi hỏng, script in 3 dòng cuối của log và lệnh cài trực tiếp để bạn thấy đủ thông báo.
@@ -101,7 +104,7 @@ Chưa qua `/sdlc:launch` → chưa có người dùng thật, chưa có dữ li�
 
 ### Bảo trì
 - `/sdlc:update`: cập nhật lõi Harness (merge 3 chiều, không mất phần bạn đã chỉnh).
-- Chạy lại lệnh bootstrap bất kỳ lúc nào: cập nhật plugin lên bản mới nhất.
+- Plugin được ghim ở bản ổn định nên chạy lại bootstrap không tự lên bản mới. Khi có bản ổn định mới: chạy `claude plugin marketplace remove sdlc-harness` rồi chạy lại bootstrap.
 - Nghi bị tấn công: `/sdlc:incident`. Lỗi thường: `/sdlc:triage`.
 - Agent cứ lặp lại cùng một kiểu sai: `/sdlc:improve <mô tả>` (dành cho người bảo trì).
 
@@ -146,10 +149,10 @@ claude --plugin-dir /duong/dan/toi/Codding-framework
 
 Qua marketplace, trong Claude Code:
 ```
-/plugin marketplace add yutobeo2024/Codding-framework
+/plugin marketplace add yutobeo2024/Codding-framework@v0.3.1
 /plugin install sdlc@sdlc-harness
 ```
-Hoặc ngoài terminal: `claude plugin marketplace add yutobeo2024/Codding-framework && claude plugin install sdlc@sdlc-harness -s user`.
+Hoặc ngoài terminal: `claude plugin marketplace add yutobeo2024/Codding-framework@v0.3.1 && claude plugin install sdlc@sdlc-harness -s user`.
 Sau khi sửa hook hoặc agent: chạy `/reload-plugins` hoặc mở lại Claude Code.
 Yêu cầu: `bash`, và một trong `jq`, `python3`, `python` (hook tự chọn cái chạy được).
 Trên Windows, `python3` thường chỉ là stub của Microsoft Store nên hook sẽ tự thử `python`.

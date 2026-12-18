@@ -7,7 +7,8 @@
 set -euo pipefail
 
 MARKET_NAME="sdlc-harness"
-MARKET_SRC="yutobeo2024/Codding-framework"
+# Ghim bản ổn định: nhánh main đang xây bản sau. Phát hành bản mới thì đổi thẻ ở đây, ở bootstrap.ps1 và README.
+MARKET_SRC="yutobeo2024/Codding-framework@v0.3.1"
 PLUGIN="sdlc"
 # Trình cài lõi Harness ghim theo tag phát hành (không lấy từ main để nội dung không đổi giữa các lần chạy).
 HARNESS_REF="${HARNESS_REF:-harness-v0.1.10}"
