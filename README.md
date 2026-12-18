@@ -1,5 +1,7 @@
 # sdlc — AI-native SDLC harness cho Claude Code
 
+> **Nhánh chính đang xây bản 1.0, chưa phát hành. Bản ổn định là thẻ [`v0.3.1`](https://github.com/yutobeo2024/Codding-framework/tree/v0.3.1).**
+
 Đóng gói 6 giai đoạn (Plan → Design → Build → Test → Deploy → Maintain) thành một plugin:
 lệnh cho từng giai đoạn, chuỗi artifact trong git, và 2 hook cưỡng chế.
 Nền bên dưới là lõi [repository-harness](https://github.com/hoangnb24/repository-harness)
@@ -164,12 +166,12 @@ Cú pháp lệnh plugin có thể đổi theo phiên bản: https://code.claude.
 | `/sdlc:spec <slug>` | 2 Design | `sdlc/<slug>/spec.md` (có "Điểm đáng lo") |
 | `/sdlc:plan <slug>` | 3 Build | `sdlc/<slug>/plan.md`, chưa sửa code |
 | `/sdlc:build <slug> [--fix]` | 3+4 Build, Test | code + test + output kiểm chứng |
-| `/sdlc:review [slug]` | 5 Deploy | phát hiện theo 3 lượt, không tự duyệt |
+| `/sdlc:review [slug]` | 5 Deploy | phát hiện có cách tái hiện, từ một người soát chưa nghe giải thích; không tự duyệt |
 | `/sdlc:triage <ticket/log>` | 6 Maintain | PR nhỏ hoặc `intent.md` mới |
 | `/sdlc:quick <việc nhỏ>` | đường tắt | plan ngắn + test, tự từ chối nếu việc lớn |
 | `/sdlc:vibe <mong muốn>` | chế độ nontech | `docs/product/<slug>.md`, plan ở `docs/plans/`, nhánh `vibe/<slug>` |
 | `/sdlc:undo [n]` | hoàn tác | quay về mốc trước, giữ nhánh sao lưu |
-| `/sdlc:rule <quy tắc>` | encode-invariant | decision + kiểm tra tự động có bằng chứng hai chiều |
+| `/sdlc:rule <quy tắc>` | giữ luật bằng máy | ràng buộc, test hoặc luật lint có sẵn, kèm một ca vi phạm và một ca hợp lệ |
 | `/sdlc:onboard [phạm vi]` | repo có sẵn | khảo sát chỉ đọc → đề xuất runbook/tài liệu |
 | `/sdlc:improve <ma sát>` | bảo trì hướng dẫn | sửa nhỏ nhất + chạy lại bằng agent mới |
 | `/sdlc:update` | bảo trì lõi | `harness update` merge 3 chiều, giải thích xung đột |
@@ -182,7 +184,7 @@ Cú pháp lệnh plugin có thể đổi theo phiên bản: https://code.claude.
 Thành phần khác:
 - Skills của plugin: `artifact-chain` (quy ước + template), `grill` (phỏng vấn), `tdd-loop` (đỏ → xanh → dọn), `an-toan` (luật OWASP + template an toàn)
 - Skills của lõi Harness (trong repo đích, `.agents/skills/`): `encode-invariant`, `onboard-repository`,
-  `audit-onboarding-proposal`, `improve-harness`. Các lệnh `/sdlc:rule`, `/sdlc:onboard`, `/sdlc:improve`
+  `audit-onboarding-proposal`, `improve-harness`. Các lệnh `/sdlc:onboard`, `/sdlc:improve`
   chỉ là lớp mỏng bảo agent làm theo skill đó, nên `harness update` vẫn cập nhật được nội dung.
 - Subagents: `verifier` (kiểm chứng độc lập), `reviewer` (review 3 lượt), `security-auditor` (kiểm tra bảo mật độc lập)
 

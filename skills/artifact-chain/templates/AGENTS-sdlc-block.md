@@ -18,7 +18,7 @@ Repo này dùng lõi Harness ở trên làm nền và plugin `sdlc` làm lớp q
 Chung cho cả hai:
 - Quyết định sản phẩm còn mở → dừng trước khi sửa, đưa lựa chọn cụ thể. Giá trị
   mặc định của công cụ không phải thẩm quyền.
-- "Không bao giờ được…" → `/sdlc:rule` (encode-invariant). Repo lạ → `/sdlc:onboard`.
+- "Không bao giờ được…" → `/sdlc:rule`. Repo lạ → `/sdlc:onboard`.
   Ma sát lặp lại → báo cáo, chỉ sửa hướng dẫn khi được gọi `/sdlc:improve`.
 - Xong chỉ khi có bằng chứng quan sát được; báo cáo tách sự thật, giới hạn, phần chưa làm.
 - Hook của plugin chặn: sửa test khi đang fix-mode, push thẳng main, force push,

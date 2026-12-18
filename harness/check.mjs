@@ -3,6 +3,7 @@
 //   node harness/check.mjs --fast      tệp đổi, kể cả chưa git add; không build, không chạy test Postgres
 //   node harness/check.mjs --fast --staged   như trên nhưng chỉ bản đã git add, dành cho git hook
 //   node harness/check.mjs --full      mọi thứ
+//   node harness/check.mjs --evidence [việc]   chỉ chạy ví dụ nghiệm thu trên app thật và dựng trang bằng chứng
 //   node harness/check.mjs --doctor    tự thử các lớp chặn
 //   node harness/check.mjs --validate  chỉ kiểm harness.json
 // Cho CI: --ci, --root <repo cần kiểm>, --config <harness.json của nhánh gốc>, --base <commit mốc>
@@ -11,18 +12,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
+import { CONFIG_FILE, EVIDENCE_DIR, parseConfig } from './lib/config.mjs';
 import { checkConfigPaths } from './lib/config-paths.mjs';
+import { dropPages } from './lib/evidence-run.mjs';
 import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MODES = ['--fast', '--full', '--doctor', '--validate'];
+const MODES = ['--fast', '--full', '--evidence', '--doctor', '--validate'];
 
 export function parseArgs(argv) {
-  const opts = { mode: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
+  const opts = { mode: null, task: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
   const value = (i, name) => {
     if (argv[i + 1] === undefined) throw new Error(`thiếu giá trị cho ${name}`);
     return argv[i + 1];
@@ -32,6 +34,7 @@ export function parseArgs(argv) {
     if (MODES.includes(a)) {
       if (opts.mode) throw new Error(`chỉ chọn một trong ${MODES.join(', ')}`);
       opts.mode = a.slice(2);
+      if (a === '--evidence' && argv[i + 1] && !argv[i + 1].startsWith('--')) opts.task = argv[++i];
     } else if (a === '--ci') opts.ci = true;
     else if (a === '--staged') opts.staged = true;
     else if (a === '--root') opts.root = path.resolve(value(i++, a));
@@ -89,14 +92,14 @@ export async function loadRules(dir = path.join(HERE, 'rules')) {
 const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: [finding], notes: [], ms: 0 });
 
 /** staged: chỉ xét bản đã git add. Không có thì xét bản trên đĩa, gồm cả tệp chưa theo dõi. */
-export function buildContext({ root, mode, staged = false, ci, config, base }) {
+export function buildContext({ root, mode, task = null, staged = false, ci, config, base }) {
   const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
     const abs = path.join(root, p);
     return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
   };
   return {
-    root, mode, staged, ci, config, base, changes,
+    root, mode, task, staged, ci, config, base, changes,
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
     read: memo((p) => (staged ? showFile(root, '', p) : readDisk(p))),
@@ -118,7 +121,7 @@ function resultProblem({ status, reason, findings }, mode) {
   if (!Object.hasOwn(LABEL, status ?? '')) return `luật trả trạng thái lạ: ${status}`;
   if ((status === 'fail') !== findings.length > 0) return status === 'fail' ? 'luật ghi là lỗi nhưng không nói lỗi gì' : `luật trả lỗi nhưng lại ghi là ${status}`;
   if (NEEDS_REASON.includes(status) && !reason) return `luật trả ${status} mà không nói lý do`;
-  if (status === 'deferred' && mode !== 'fast') return 'luật để dành việc cho --full, nhưng đây đã là --full';
+  if (status === 'deferred' && mode !== 'fast') return `luật để dành việc cho --full, nhưng đây đã là --${mode}`;
   return null;
 }
 
@@ -137,20 +140,26 @@ async function runRule(rule, ctx, shared) {
 }
 
 /** Trả { results, text, exitCode }. now đổi được để test. */
-export async function runCheck({ root, mode, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
+export async function runCheck({ root, mode, task = null, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
   const done = (results) => {
     const kind = overall(results);
     const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
     return { results, text: formatReport(results, { ci }), exitCode };
   };
 
+  // Dừng trước khi chạy được luật nào: trang bằng chứng của lần trước không còn nói đúng về lần này.
+  const stop = (results, dir = EVIDENCE_DIR) => {
+    if (mode !== 'fast') dropPages(root, dir);
+    return done(results);
+  };
+
   const file = configPath ?? path.join(root, CONFIG_FILE);
   if (!fs.existsSync(file)) {
-    return done([problem('config', 'Cấu hình', { file: CONFIG_FILE, message: 'không có tệp cấu hình', fix: 'Chạy init để cài bộ khung.' })]);
+    return stop([problem('config', 'Cấu hình', { file: CONFIG_FILE, message: 'không có tệp cấu hình', fix: 'Chạy init để cài bộ khung.' })]);
   }
   const { config, errors } = parseConfig(fs.readFileSync(file, 'utf8'));
   if (errors.length) {
-    return done([{ ...problem('config', 'Cấu hình', null), findings: errors.map((message) => ({ message })) }]);
+    return stop([{ ...problem('config', 'Cấu hình', null), findings: errors.map((message) => ({ message })) }]);
   }
 
   let base;
@@ -158,12 +167,12 @@ export async function runCheck({ root, mode, staged = false, ci = false, config:
     base = resolveBase(root, { mode, mainBranches: config.mainBranches, explicit });
   } catch (e) {
     if (!(e instanceof BaselineError)) throw e;
-    return done([problem('baseline', 'Mốc so sánh', { message: e.message, fix: e.fix })]);
+    return stop([problem('baseline', 'Mốc so sánh', { message: e.message, fix: e.fix })], config.evidence?.dir);
   }
 
   const { rules, missing } = await loadRules(rulesDir);
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
-  const ctx = buildContext({ root, mode, staged, ci, config, base });
+  const ctx = buildContext({ root, mode, task, staged, ci, config, base });
   results.push(configPathsResult(ctx));
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
   for (const rule of rules) {

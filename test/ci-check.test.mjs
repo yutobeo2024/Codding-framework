@@ -181,6 +181,8 @@ test('workflow: quyền chỉ đọc, action ghim theo mã commit, không chèn 
   assert.match(CHECK, /fetch-depth: 0/);
   assert.match(CHECK, /DATABASE_URL_TEST: postgres:/);
   assert.match(CHECK, /^ {2}pull_request:$/m);
+  // Bước kiểm đỏ thì vẫn phải lưu trang: lúc đó mới cần xem nhất.
+  assert.match(CHECK, /if: \$\{\{ !cancelled\(\) \}\}\n {8}uses: actions\/upload-artifact@/);
 });
 
 test('tep-canh-gac: chạy từ nhánh mặc định, không nhắc tới code của PR', () => {

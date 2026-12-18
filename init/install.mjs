@@ -8,7 +8,8 @@ import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
 import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
-import { claudeBlock, mergeJson, printJson, putBlock, putReleaseAge, subtractJson } from './merge.mjs';
+import { chooseEvidence, evidenceNotes, resultDir, sampleTask, tsconfigAdvice } from './evidence.mjs';
+import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 
 export const RECORD = 'harness/installed.json';
 export const SETTINGS = '.claude/settings.json';
@@ -111,16 +112,22 @@ export async function planInstall(root, kit) {
   }
 
   let measured;
+  let evidence = { files: [], config: null, reason: null };
   if (currentText === null) {
     const example = chooseExample(root, facts, kit);
     if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
     else {
-      facts = withExtraFiles(facts, root, example.files);
+      evidence = chooseEvidence(root, facts, kit);
+      facts = withExtraFiles(facts, root, [...example.files, ...evidence.files]);
       plan.ops.push(...example.files.map((f) => fileOp(root, f.path, f.content, 'tính năng mẫu')));
-      const lacking = kit.example.devDependencies.filter((d) => !facts.packages[0].deps[d.name]);
+      plan.ops.push(...evidence.files.map((f) => fileOp(root, f.path, f.content, 'bằng chứng mẫu')));
+      const tools = [...kit.example.devDependencies, ...(evidence.config ? kit.evidence.devDependencies : [])];
+      const lacking = tools.filter((d) => !facts.packages[0].deps[d.name]);
       if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${lacking.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ')}`);
+      const advice = evidence.config && tsconfigAdvice(root, facts);
+      if (advice) plan.manual.push(advice);
     }
-    const built = buildConfig(facts, example.reason ? null : kit.example.feature);
+    const built = buildConfig(facts, example.reason ? {} : { exampleFeature: kit.example.feature, evidence: evidence.config });
     plan.config = built.config;
     plan.notes.push(...built.notes, ...facts.rootNotes);
     if (!facts.mainBranch.sure) plan.notes.push(`Chưa chắc nhánh chính, tạm ghi "${facts.mainBranch.name}" vào mainBranches; kiểm lại.`);
@@ -154,7 +161,10 @@ export async function planInstall(root, kit) {
   const settings = settingsOps(root, kit, record, plan);
   plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings, measured }, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
   plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
-  plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature)), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
+  plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature, sampleTask(plan.config, facts.files, kit))), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
+  const ignore = plan.config.evidence && putIgnore(readText(root, '.gitignore'), resultDir(plan.config));
+  if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit ảnh và trang bằng chứng'));
+  plan.notes.push(...evidenceNotes({ config: plan.config, evidence: kit.evidence, reason: evidence.reason, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] }));
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);

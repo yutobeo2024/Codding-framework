@@ -65,6 +65,8 @@ test('danh sách chia trang, không lặp và không sót', async () => {
   const second = await page(`&before=${first.next}`);
   expect([...first.items, ...second.items].map((l) => l.device)).toEqual(['C', 'B', 'A']);
   expect(second.next).toBeNull();
+  const whole = (await an('GET', '/api/loans?limit=3')).body as { items: unknown[]; next: number | null };
+  expect([whole.items.length, whole.next]).toEqual([3, null]); // vừa khít một trang thì không mời xem thêm
 });
 
 test('hết phiên thì phải đăng nhập lại', async () => {

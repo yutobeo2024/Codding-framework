@@ -8,8 +8,8 @@ import { scan } from '../core/lib/depcruise.mjs';
 import { runFile, runShell } from '../core/lib/run.mjs';
 import boundaries from '../core/rules/boundaries.mjs';
 import browserSafe from '../core/rules/browser-safe.mjs';
-import { configOf, EXAMPLE } from './feature-repo.mjs';
-import { commitAll, gitIn, tmpDir } from './helpers.mjs';
+import { configOf, EXAMPLE, exampleRepo } from './feature-repo.mjs';
+import { tmpDir } from './helpers.mjs';
 
 const config = configOf(EXAMPLE);
 const manifest = JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'manifest.json'), 'utf8'));
@@ -25,16 +25,7 @@ test('mẫu đạt luật 8 và 9',async () => {
 });
 
 test('mẫu đạt check --full ở một repo riêng; không có Postgres thì chỉ mục đó chưa kiểm',async (t) => {
-  const root = tmpDir('mau');
-  const own = new Set(['node_modules', 'dist', '.data']);
-  fs.cpSync(EXAMPLE, root, { recursive: true, filter: (p) => !own.has(path.relative(EXAMPLE, p)) });
-  // Có filter thì Node chép bằng mã JavaScript; bản không filter ghi sai chỗ khi đường dẫn Windows có dấu.
-  fs.cpSync(new URL('../core/', import.meta.url), path.join(root, 'harness'), { recursive: true, filter: () => true });
-  fs.symlinkSync(path.join(EXAMPLE, 'node_modules'), path.join(root, 'node_modules'), 'junction');
-  gitIn(root, 'init', '-q', '-b', 'main');
-  for (const [k, v] of [['user.name', 'Nguoi Thu'], ['user.email', 'nguoi-thu@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', '.git/hooks']]) gitIn(root, 'config', k, v);
-  commitAll(root, 'mẫu');
-
+  const root = exampleRepo();
   const { DATABASE_URL_TEST: _, ...env } = process.env;
   const r = runFile(process.execPath, ['harness/check.mjs', '--full'], { cwd: root, env });
   t.diagnostic(`\n${r.stdout}${r.stderr}`);
@@ -66,7 +57,17 @@ test('manifest: tệp có thật, và chép đúng danh sách là tính năng m�
   assert.deepEqual([...local].filter((f) => !manifest.files.includes(f)), [], 'tệp chép đi còn cần các tệp này');
 
   const all = { ...pkg.dependencies, ...pkg.devDependencies };
-  const declared = [...manifest.requires, ...Object.keys(manifest.devDependencies)];
-  assert.deepEqual(declared.filter((name) => !all[name]), []);
-  for (const [name, range] of Object.entries(manifest.devDependencies)) assert.equal(range, all[name], name);
+  const { evidence } = manifest;
+  for (const part of [manifest, evidence]) {
+    assert.deepEqual([...part.requires, ...Object.keys(part.devDependencies)].filter((name) => !all[name]), []);
+    for (const [name, range] of Object.entries(part.devDependencies)) assert.equal(range, all[name], name);
+  }
+
+  const shown = fs.readdirSync(path.join(EXAMPLE, 'bang-chung'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(EXAMPLE, path.join(e.parentPath, e.name)).replaceAll('\\', '/')).filter((f) => !f.startsWith('bang-chung/ket-qua/'));
+  const given = new Set([...manifest.files, ...evidence.files]);
+  for (const f of evidence.files) assert.ok(fs.existsSync(path.join(EXAMPLE, f)), f);
+  assert.deepEqual([...shown, ...sources.filter((f) => f.startsWith('src/web/'))].filter((f) => !given.has(f)), [], 'thiếu tệp của phần bằng chứng');
+  assert.ok(shown.some((f) => f.startsWith(`${evidence.example}/`)));
+  assert.deepEqual({ command: `pnpm exec ${evidence.command}`, screens: evidence.screens }, JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'harness.json'), 'utf8')).evidence);
 });

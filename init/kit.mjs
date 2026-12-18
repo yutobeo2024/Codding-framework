@@ -37,24 +37,27 @@ export async function loadKit(sourceDir) {
     for (const id of (await load(sourceDir, 'core/rules/expected.mjs')).EXPECTED_RULES) need(`core/rules/${id}.mjs`);
   }
   const manifest = manifestText && JSON.parse(manifestText);
-  for (const p of manifest?.files ?? []) need(`${EXAMPLE}/${p}`);
+  for (const p of [...(manifest?.files ?? []), ...(manifest?.evidence.files ?? [])]) need(`${EXAMPLE}/${p}`);
   if (missing.length) throw new InitError(`Kho bộ khung thiếu: ${missing.join(', ')}. Tải lại kho đầy đủ rồi chạy lại; init chưa ghi gì.`);
 
   const { gitHookOperations, gitHookRemoval } = await load(sourceDir, 'init/git-hook.mjs');
   const { collectViolations } = await load(sourceDir, 'core/rules/boundaries.mjs');
   if (!collectViolations) throw new InitError('core/rules/boundaries.mjs của kho bộ khung không xuất collectViolations.');
+  /** Phần chung của tính năng mẫu và bằng chứng mẫu: gói phải có sẵn, gói phải cài, tệp phải chép. */
+  const part = (m) => ({
+    requires: names(m.requires).map(([n]) => n),
+    devDependencies: names(m.devDependencies).map(([name, range]) => ({ name, spec: range ? `${name}@${range}` : name })),
+    files: m.files.map((p) => ({ path: p, content: text(`${EXAMPLE}/${p}`) })),
+  });
+  const { example, command, screens } = manifest.evidence;
   return {
     core: walk(path.join(sourceDir, 'core')).map((p) => ({ path: `harness/${p}`, content: text(`core/${p}`) })),
     settings: JSON.parse(settings),
     workflows,
     gitHookOperations,
     gitHookRemoval,
-    example: {
-      feature: manifest.feature,
-      requires: names(manifest.requires).map(([n]) => n),
-      devDependencies: names(manifest.devDependencies).map(([name, range]) => ({ name, spec: range ? `${name}@${range}` : name })),
-      files: manifest.files.map((p) => ({ path: p, content: text(`${EXAMPLE}/${p}`) })),
-    },
+    example: { feature: manifest.feature, ...part(manifest) },
+    evidence: { example, command, screens, ...part(manifest.evidence) },
     collectViolations,
   };
 }

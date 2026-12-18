@@ -11,9 +11,11 @@ const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const OUTSIDE_PACKAGES = /^(harness|\.github|\.claude)\//;
 
 /** Tệp nguồn mới, hoặc vừa dời ra khỏi package, mà không package nào nhận: nếu không đỏ thì nó không được kiểm. */
-function orphanSources({ changes, config: { packages } }) {
+function orphanSources({ changes, config: { packages, evidence } }) {
+  // Kịch bản bằng chứng do phép kiểm evidence chạy. Mã dời từ package sang đó thì vẫn là thoát kiểm.
+  const isScript = (c) => c.status === 'A' && evidence && c.path.startsWith(`${evidence.dir}/`);
   return changes
-    .filter((c) => c.status === 'A' || (c.status === 'R' && packageOf(c.oldPath, packages)))
+    .filter((c) => !isScript(c) && (c.status === 'A' || (c.status === 'R' && packageOf(c.oldPath, packages))))
     .map((c) => c.path)
     .filter((p) => SOURCE.test(p) && p.includes('/') && !OUTSIDE_PACKAGES.test(p) && !packageOf(p, packages))
     .map((file) => ({

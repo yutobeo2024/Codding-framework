@@ -8,20 +8,19 @@ import { borrowDevice, listFreeDevices, listLoans, returnDevice } from '../data/
 
 const MAX_LOAN_DAYS = 14;
 
-/** next là mã để xin trang kế; null là đã hết. */
-const toPage = <T extends { id: number }>(items: T[], limit: number) => ({
-  items,
-  next: items.length === limit ? (items.at(-1)?.id ?? null) : null,
-});
+/** Xin dư một dòng để biết còn trang kế hay không. next là mã để xin trang kế; null là đã hết. */
+async function toPage<T extends { id: number }, P extends { limit: number }>(page: P, list: (page: P) => PromiseLike<T[]>) {
+  const found = await list({ ...page, limit: page.limit + 1 });
+  const items = found.slice(0, page.limit);
+  return { items, next: found.length > page.limit ? (items.at(-1)?.id ?? null) : null };
+}
 
 export const loanRoutes = new Hono<AppEnv>()
   .get('/', validate('query', z.object({ limit: pageSize, before: idText.optional() })), async (c) => {
-    const page = c.req.valid('query');
-    return c.json(toPage(await listLoans(c.get('db'), c.get('viewer'), page), page.limit));
+    return c.json(await toPage(c.req.valid('query'), (page) => listLoans(c.get('db'), c.get('viewer'), page)));
   })
   .get('/free-devices', validate('query', z.object({ limit: pageSize, after: idText.optional() })), async (c) => {
-    const page = c.req.valid('query');
-    return c.json(toPage(await listFreeDevices(c.get('db'), page), page.limit));
+    return c.json(await toPage(c.req.valid('query'), (page) => listFreeDevices(c.get('db'), page)));
   })
   .post('/', validate('json', z.object({ deviceId: id, dueOn: z.iso.date() })), async (c) => {
     const input = c.req.valid('json');

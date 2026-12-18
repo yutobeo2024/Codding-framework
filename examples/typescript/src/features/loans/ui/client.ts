@@ -2,7 +2,10 @@
 import { hc } from 'hono/client';
 import type { LoanRoutes } from '../api/routes.ts';
 
-const api = hc<LoanRoutes>('/api/loans');
+/** Không tới được máy chủ thì trình duyệt báo bằng tiếng Anh: đổi thành lời người dùng hiểu. */
+const reach: typeof fetch = (...args) => fetch(...args).catch(() => { throw new Error('Không nối được tới máy chủ, thử lại sau'); });
+
+const api = hc<LoanRoutes>('/api/loans', { fetch: reach });
 
 /** Ném lỗi kèm lời của máy chủ khi gọi không thành công. */
 async function ensureOk<R extends Response>(res: R): Promise<R> {

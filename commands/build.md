@@ -19,5 +19,5 @@ Chế độ `--fix` (sửa bug):
 
 Kết thúc (cả hai chế độ):
 - Gọi subagent `verifier` để kiểm tra độc lập trong ngữ cảnh mới.
-- Báo cáo: đã đổi gì, DÁN NGUYÊN output của lệnh test/build, điểm nào lệch plan, việc còn dang dở. Không có output test thì không được nói "xong".
+- Báo cáo: đã đổi gì, DÁN NGUYÊN output của lệnh test/build, điểm nào lệch plan, việc còn dang dở. Không có output test thì không được nói "xong". `harness.json` có khai `evidence` thì bằng chứng là trang `bang-chung/ket-qua/<việc>.html` do `node harness/check.mjs --evidence <việc>` dựng: dẫn tới trang đó, không tự viết kết luận thay nó.
 - Đề xuất mở PR lên nhánh riêng (không push thẳng nhánh chính). Bước kế tiếp: `/sdlc:review <slug>`.

@@ -36,5 +36,23 @@
     "src/shared/time.ts",
     "vitest.config.ts"
   ],
-  "feature": "src/features/loans"
+  "feature": "src/features/loans",
+  "evidence": {
+    "requires": ["@hono/node-server", "vite"],
+    "devDependencies": { "@playwright/test": "^1.66.0" },
+    "files": [
+      "index.html",
+      "vite.config.ts",
+      "src/web/main.tsx",
+      "src/web/SignedInAs.tsx",
+      "src/server/try.ts",
+      "playwright.config.ts",
+      "bang-chung/nguoi.ts",
+      "bang-chung/muon-thiet-bi/vi-du.md",
+      "bang-chung/muon-thiet-bi/vi-du.spec.ts"
+    ],
+    "example": "bang-chung/muon-thiet-bi",
+    "command": "playwright test",
+    "screens": ["may-tinh", "dien-thoai"]
+  }
 }

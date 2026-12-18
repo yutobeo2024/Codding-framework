@@ -18,5 +18,6 @@
   "browserRoots": ["src/web"],
   "serverRoots": ["src/server"],
   "exampleFeature": "src/features/loans",
+  "evidence": { "command": "pnpm exec playwright test", "screens": ["may-tinh", "dien-thoai"] },
   "maxLines": { "limit": 400 }
 }

@@ -10,4 +10,5 @@ export const EXPECTED_RULES = [
   'secrets', // gitleaks
   'commands', // types, lint, format, test, build do repo khai
   'postgres-tests', // test có hai người cùng lúc, trên Postgres thật
+  'evidence', // ví dụ nghiệm thu chạy trên app thật, dựng trang cho chủ dự án xem
 ];

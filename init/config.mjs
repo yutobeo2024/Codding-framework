@@ -6,7 +6,7 @@ import { DEFAULTS,DEFAULT_MAX_LINES } from '../core/lib/config.mjs';
 export const VERSION = '1.0.0';
 
 const RUN = { npm: 'npm run', pnpm: 'pnpm run', yarn: 'yarn run', bun: 'bun run' };
-const EXEC = { npm: 'npx --no-install', pnpm: 'pnpm exec', yarn: 'yarn run', bun: 'bun run' };
+export const EXEC = { npm: 'npx --no-install', pnpm: 'pnpm exec', yarn: 'yarn run', bun: 'bun run' };
 const PG_EXCLUDE = '--exclude "**/*.pg.test.ts"';
 
 const CANDIDATES = {
@@ -71,7 +71,7 @@ export function packageEntry(pkg, manager, { derive = true } = {}) {
 }
 
 /** Trả { config, missing, notes }. missing khác rỗng thì config chưa hợp lệ, không được ghi. */
-export function buildConfig(facts, exampleFeature = null) {
+export function buildConfig(facts, { exampleFeature = null, evidence = null } = {}) {
   const manager = facts.manager.name;
   const typescript = [...facts.packages, facts.rootPackage].some((p) => p && (p.hasTsconfig || p.deps.typescript));
   const result = (entries, notes = []) => ({
@@ -89,6 +89,7 @@ export function buildConfig(facts, exampleFeature = null) {
       browserRoots: facts.browserRoots,
       serverRoots: facts.serverRoots,
       exampleFeature,
+      evidence,
       maxLines: DEFAULT_MAX_LINES,
       exceptions: [],
     },

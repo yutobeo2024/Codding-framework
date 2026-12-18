@@ -48,4 +48,16 @@ export function makeRepo(files = {}, config = {}) {
   return root;
 }
 
+/**
+ * Chờ tới khi tiến trình mất hẳn, tối đa ms; trả false nếu nó còn sống. Trên Linux, tiến trình vừa bị dừng còn nằm
+ * lại một thoáng chờ hệ điều hành dọn, hỏi ngay thì vẫn thấy.
+ */
+export async function gone(pid, ms = 5000) {
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`mã tiến trình không hợp lệ: ${pid}`);
+  for (const end = Date.now() + ms; ; await new Promise((ok) => { setTimeout(ok, 20); })) {
+    try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; throw e; }
+    if (Date.now() > end) return false;
+  }
+}
+
 export const lines = (n, text = 'x') => `${Array(n).fill(text).join('\n')}\n`;

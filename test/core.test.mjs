@@ -30,7 +30,24 @@ test('cấu hình: ngoại lệ ghi sai mã luật thì báo ngay, vì nó khôn
   const e = { file: 'a.ts', reason: 'gấp', expires: '2026-12-31', approvedBy: 'x' };
   const errors = (rule) => parseConfig(JSON.stringify({ ...CONFIG, exceptions: [{ ...e, rule }] })).errors.join('\n');
   assert.match(errors('max-line'), /exceptions\[0\]\.rule.*max-lines/);
-  for (const id of EXPECTED_RULES) assert.equal(errors(id), '', id);
+  for (const id of EXPECTED_RULES.filter((r) => r !== 'evidence')) assert.equal(errors(id), '', id);
+  assert.match(errors('evidence'), /exceptions\[0\]\.rule/, 'bằng chứng không nhận ngoại lệ, nếu không trang và check sẽ lệch nhau');
+});
+
+test('cấu hình evidence: để trống được, điền mặc định; thiếu lệnh, tên cỡ màn hình sai hay trùng đều đỏ', () => {
+  const parse = (evidence) => parseConfig(JSON.stringify({ ...CONFIG, evidence }));
+  assert.equal(parseConfig(JSON.stringify(CONFIG)).config.evidence, null);
+  assert.equal(parse(null).config.evidence, null);
+  const good = { command: 'pnpm exec playwright test', screens: ['may-tinh', 'dien-thoai'] };
+  assert.deepEqual(parse(good).config.evidence, { dir: 'bang-chung', ...good });
+  const bad = [
+    [{ screens: ['a'] }, /evidence\.command: thiếu/], [{ command: 'x' }, /evidence\.screens: thiếu/],
+    [{ ...good, screens: [] }, /evidence\.screens/], [{ ...good, screens: ['a', 'a'] }, /evidence\.screens/],
+    [{ ...good, screens: ['Máy tính'] }, /evidence\.screens/], [{ ...good, dir: '../ngoai' }, /evidence\.dir/],
+    [{ ...good, dir: '.' }, /evidence\.dir/], [{ ...good, dir: 'a\\b' }, /evidence\.dir/], [{ ...good, dir: 'a/' }, /evidence\.dir/],
+    [{ ...good, folder: 'x' }, /evidence\.folder: trường lạ/], ['bang-chung', /evidence/],
+  ];
+  for (const [value, pattern] of bad) assert.match(parse(value).errors.join('\n'), pattern, JSON.stringify(value));
 });
 
 test('mẫu đường dẫn', () => {
@@ -187,6 +204,26 @@ test('--fast kiểm bản trên đĩa, kể cả tệp chưa add; --staged chỉ
   const run = async (staged) => (await runCheck({ root, mode: 'fast', staged, rulesDir })).text;
   assert.match(await run(false), /ngoài đĩa\ncũ\n2 3/, 'chạy tay trước khi add mà không thấy gì thì là xanh giả');
   assert.match(await run(true), /đã add\ncũ\n1 2/, 'git hook kiểm đúng thứ sắp commit');
+});
+
+test('tham số: --evidence nhận tên việc hoặc để trống', () => {
+  const pick = (...argv) => { const { mode, task, root } = parseArgs(argv); return { mode, task, root: path.basename(root) }; };
+  const here = path.basename(process.cwd());
+  assert.deepEqual(pick('--evidence'), { mode: 'evidence', task: null, root: here });
+  assert.deepEqual(pick('--evidence', 'muon-thiet-bi'), { mode: 'evidence', task: 'muon-thiet-bi', root: here });
+  assert.deepEqual(pick('--evidence', '--root', 'x'), { mode: 'evidence', task: null, root: 'x' });
+  assert.throws(() => parseArgs(['--full', 'muon']), /tham số lạ: muon/);
+});
+
+test('--evidence chỉ chạy phép kiểm khai chế độ đó, và luật để dành việc ở chế độ này là đỏ', async () => {
+  const root = makeRepo();
+  const rulesDir = fakeRules({ secrets: 'khongCo()' });
+  fs.writeFileSync(path.join(rulesDir, 'evidence.mjs'), "export default { id: 'evidence', title: 'Bằng chứng', modes: ['fast', 'full', 'evidence'], async run(ctx) { return ctx.mode === 'evidence' && ctx.task === 'a' ? { status: 'ok' } : { status: 'deferred', reason: 'chờ' }; } };\n");
+  const run = (task) => runCheck({ root, mode: 'evidence', task, rulesDir });
+  const good = await run('a');
+  assert.equal(good.exitCode, 0, good.text);
+  assert.deepEqual(good.results.map((r) => r.id).filter((id) => EXPECTED_RULES.includes(id)), ['evidence']);
+  assert.equal((await run(null)).exitCode, 1);
 });
 
 test('tham số: --staged chỉ đi với --fast', () => {

@@ -12,7 +12,8 @@ Nguồn tiêu chí, theo thứ tự ưu tiên:
 
 1. Chạy build, test, lint. Ghi lại lệnh và output thật.
 2. Với mỗi tiêu chí (tình huống "Khi tôi… tôi thấy…" hoặc yêu cầu R#): chỉ ra test nào chứng minh nó. Tiêu chí không có test là một phát hiện.
-3. Chạy được app theo runbook: chỉ khởi động instance riêng, xác nhận điều kiện "đã chạy xong", tạo trạng thái sạch theo runbook, rồi làm từng tiêu chí qua giao diện thật và HAI luồng lân cận gần nhất. Có công cụ trình duyệt thì chụp màn hình từng tiêu chí. Không có runbook đã kiểm chứng thì KHÔNG bịa lệnh, ghi vào "Chưa kiểm chứng được". Tắt chỉ những gì bạn đã mở.
+3. `harness.json` có khai `evidence`: KHÔNG tự mở app và không tự kết luận phần "Làm được gì". Chạy `node harness/check.mjs --evidence`, chép kết luận nó in ra và dẫn tới trang `bang-chung/ket-qua/<việc>.html`; tiêu chí nào không có ví dụ trong `vi-du.md` là một phát hiện.
+   Không khai `evidence` mà chạy được app theo runbook: chỉ khởi động instance riêng, xác nhận điều kiện "đã chạy xong", tạo trạng thái sạch theo runbook, rồi làm từng tiêu chí qua giao diện thật và HAI luồng lân cận gần nhất. Có công cụ trình duyệt thì chụp màn hình từng tiêu chí. Không có runbook đã kiểm chứng thì KHÔNG bịa lệnh, ghi vào "Chưa kiểm chứng được". Tắt chỉ những gì bạn đã mở.
 4. Xem `git diff --stat`: có file nào đổi mà plan không nhắc? Có file test nào bị nới lỏng, skip, xoá?
 5. An toàn (luật K7, K4 trong `an-toan/LUAT-CHUNG.md`): quét bí mật trong diff và file mới (`gitleaks detect` nếu có; không thì grep mẫu khóa/token, chỉ báo vị trí, không in giá trị); package mới có trong `DEPENDENCIES.md` và ghim phiên bản chưa; `.env.example` còn khớp biến mà code đọc; kiểm soát nào (xác thực, validate, rate limit, CORS, RLS, test) bị tắt hay nới lỏng (K9). Được đưa mã luật cụ thể thì kiểm từng luật đó: ĐẠT / CHƯA ĐẠT kèm bằng chứng. Không đọc `.env` thật (K1).
 

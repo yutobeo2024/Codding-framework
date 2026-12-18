@@ -1,6 +1,6 @@
 # Thử luật quyền và hook bằng Claude Code thật
 
-Luật quyền do chính Claude Code khớp nên `npm test` không thử được. Chạy script này **khi đổi** `templates/settings.json` hoặc phần gọi hook, không chạy mỗi commit. Cần Claude Code từ 2.1.295. Sáu lượt ngắn, khoảng 0,45 USD với Sonnet.
+Luật quyền do chính Claude Code khớp nên `npm test` không thử được. Chạy script này **khi đổi** `templates/settings.json` hoặc phần gọi hook, không chạy mỗi commit. Cần Claude Code từ 2.1.295. Sáu lượt ngắn, khoảng 0,50 USD với Sonnet.
 
 ```bash
 node test/manual/permissions.mjs --out <thư mục trống> [--claude <đường dẫn claude>] [--only bash-default,hook]
@@ -17,7 +17,9 @@ Script tự dựng repo giả (remote là thư mục trên máy, không có `pac
 Cô lập: `--setting-sources project` để cấu hình và plugin của người dùng không xen vào; `--allowedTools` mở sẵn công cụ, vì ở chế độ thường `-p` từ chối mọi lệnh cần hỏi, không mở thì lệnh nào cũng "bị chặn" và không chứng minh được gì.
 
 ## Kết quả gần nhất
-18/12/2026, Claude Code 2.1.348 trên Windows: cả sáu lượt đúng mong đợi, gồm hook bản có bung alias. Luật `ask` vẫn giữ ở chế độ bỏ qua quyền (`-p` không có ai trả lời nên lệnh không chạy). Chưa thử trên Linux.
+18/12/2026, chạy lại ở bản có lát 2, Claude Code 2.1.348 trên Windows, 0,441 USD: năm lượt đúng mong đợi trọn vẹn. Lượt `powershell-default` bị cắt vì hết trần tiền: các lệnh đã gọi đều đúng, 8 lệnh cuối chưa gọi tới (`con/.env.local`, `Remove-Item -Recurse`, `git reset --hard` và 5 lệnh lành); đúng 8 lệnh này đã đúng ở `powershell-bypass`. Sáu lượt cần khoảng 0,50 USD, và `--max-usd` là trần của **từng lượt**, không phải cả sáu.
+
+Lần trước, cùng ngày, trước lát 2: cả sáu lượt đúng mong đợi, gồm hook bản có bung alias. Luật `ask` vẫn giữ ở chế độ bỏ qua quyền (`-p` không có ai trả lời nên lệnh không chạy). Chưa thử trên Linux.
 
 ## Lối lách đã biết, không hứa chặn
 Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bước kiểm (`-n` kể cả gộp như `-an`, `--no-verify` kể cả viết tắt, `git -c core.hooksPath=… commit`), chặn mọi `git config` ghi hay gỡ `core.hooksPath` (không phân biệt hoa thường, cả `git config set`, `--file`, `--unset`, `--remove-section core`). Còn hở:

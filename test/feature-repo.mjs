@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildContext } from '../core/check.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { resolveBase } from '../core/lib/git.mjs';
-import { makeRepo } from './helpers.mjs';
+import { commitAll, gitIn, makeRepo, tmpDir } from './helpers.mjs';
 
 export const EXAMPLE = fileURLToPath(new URL('../examples/typescript/', import.meta.url));
 const MODULES = path.join(EXAMPLE, 'node_modules');
@@ -51,6 +51,25 @@ export function featureRepo(files = {}, { config = {}, modules = 'all' } = {}) {
     link(path.join(MODULES, 'dependency-cruiser'), path.join(at, 'dependency-cruiser'));
     fs.writeFileSync(path.join(at, 'typescript/package.json'), JSON.stringify({ name: 'typescript', version: modules.typescript }));
   }
+  return root;
+}
+
+/** Chép core/ thành harness/ của repo giả, như init làm, và mượn node_modules thật của mẫu. */
+export function addHarness(root) {
+  // Có filter thì Node chép bằng mã JavaScript; bản không filter ghi sai chỗ khi đường dẫn Windows có dấu.
+  fs.cpSync(new URL('../core/', import.meta.url), path.join(root, 'harness'), { recursive: true, filter: () => true });
+  link(MODULES, path.join(root, 'node_modules'));
+}
+
+/** Bản chép của app mẫu ở một repo riêng, đã commit trên main. */
+export function exampleRepo() {
+  const root = tmpDir('mau');
+  const own = new Set(['node_modules', 'dist', '.data', path.join('bang-chung', 'ket-qua')]);
+  fs.cpSync(EXAMPLE, root, { recursive: true, filter: (p) => !own.has(path.relative(EXAMPLE, p)) });
+  addHarness(root);
+  gitIn(root, 'init', '-q', '-b', 'main');
+  for (const [k, v] of [['user.name', 'Nguoi Thu'], ['user.email', 'nguoi-thu@example.invalid'], ['core.autocrlf', 'false'], ['core.hooksPath', '.git/hooks']]) gitIn(root, 'config', k, v);
+  commitAll(root, 'mẫu');
   return root;
 }
 

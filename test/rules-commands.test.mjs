@@ -115,6 +115,17 @@ test('tệp nguồn mới ngoài mọi package: đỏ; ở gốc, harness, .gith
   assert.deepEqual(findings.map((f) => f.file).sort(), ['apps/moi/src/a.tsx', 'apps/web-2/a.cjs']);
 });
 
+test('kịch bản trong thư mục bằng chứng đã khai không cần thuộc package; dời mã từ package vào đó thì vẫn đỏ', async () => {
+  const r = repo([pkg('apps/web'), pkg('apps/api')], { 'apps/web/src/dai.ts': 'export const dai = 1;\n'.repeat(20) });
+  const evidence = { dir: 'bang-chung', command: 'x', screens: ['may-tinh'] };
+  write(r.root, { 'bang-chung/muon/vi-du.spec.ts': 'x', 'bang-chung-cu/a.ts': 'x' });
+  fs.renameSync(path.join(r.root, 'apps/web/src/dai.ts'), path.join(r.root, 'bang-chung/dai.ts'));
+  commitAll(r.root);
+  const files = async (config) => (await run({ root: r.root, config }, 'fast')).findings.map((f) => f.file).sort();
+  assert.deepEqual(await files({ ...r.config, evidence }), ['bang-chung-cu/a.ts', 'bang-chung/dai.ts']);
+  assert.deepEqual(await files(r.config), ['bang-chung-cu/a.ts', 'bang-chung/dai.ts', 'bang-chung/muon/vi-du.spec.ts']);
+});
+
 test('dời tệp từ trong package ra ngoài cũng là thoát kiểm: đỏ', async () => {
   const r = repo([pkg('apps/web'), pkg('apps/api')], { 'apps/web/src/dai.ts': 'export const dai = 1;\n'.repeat(20) });
   fs.mkdirSync(path.join(r.root, 'lib'));

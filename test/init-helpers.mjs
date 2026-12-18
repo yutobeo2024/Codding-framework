@@ -42,6 +42,11 @@ const SAMPLE = {
   'vitest.config.ts': 'export default {};\n',
 };
 
+export const EVIDENCE_SAMPLE = {
+  'index.html': '<div id="root"></div>\n',
+  'bang-chung/ghi-chu/vi-du.md': '# Ghi chú\n',
+};
+
 /** Kho bộ khung giả. Phần của worker khác là bản giả; lõi thật chép nguyên khi realCore. */
 export function fakeKit({ violations = '[]', omit = [], realCore = false } = {}) {
   const kit = tmpDir('bo-khung');
@@ -58,8 +63,11 @@ export default { id: 'boundaries', title: 'boundaries', modes: ['fast', 'full'],
     'templates/workflows/harness-check.yml': 'on:\n  push:\n    branches: [main]\n',
     'templates/workflows/harness-guard.yml': 'on: pull_request_target\n',
     'init/git-hook.mjs': GIT_HOOK,
-    'examples/typescript/manifest.json': { requires: ['hono', 'react'], devDependencies: ['dependency-cruiser'], files: Object.keys(SAMPLE), feature: 'src/features/ghi-chu' },
-    ...Object.fromEntries(Object.entries(SAMPLE).map(([p, c]) => [`examples/typescript/${p}`, c])),
+    'examples/typescript/manifest.json': {
+      requires: ['hono', 'react'], devDependencies: ['dependency-cruiser'], files: Object.keys(SAMPLE), feature: 'src/features/ghi-chu',
+      evidence: { requires: ['vite'], devDependencies: { '@playwright/test': '^1.66.0' }, files: Object.keys(EVIDENCE_SAMPLE), example: 'bang-chung/ghi-chu', command: 'playwright test', screens: ['may-tinh', 'dien-thoai'] },
+    },
+    ...Object.fromEntries(Object.entries({ ...SAMPLE, ...EVIDENCE_SAMPLE }).map(([p, c]) => [`examples/typescript/${p}`, c])),
   };
   for (const p of omit) delete files[p];
   write(kit, files);

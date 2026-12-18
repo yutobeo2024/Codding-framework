@@ -1,15 +1,11 @@
 ---
-description: "Giai đoạn 5 (Deploy): review diff theo REVIEW.md, đối chiếu với spec.md và plan.md"
-argument-hint: "[slug] [nhánh gốc, mặc định main]"
+description: "Giai đoạn 5 (Deploy): một người soát độc lập tìm cách phá thay đổi, đối chiếu với ví dụ nghiệm thu hoặc spec và plan"
+argument-hint: "[việc hoặc slug] [nhánh gốc, mặc định main]"
 ---
 Tham số: $ARGUMENTS
 
-Giao việc cho subagent `reviewer` để có ngữ cảnh sạch, không bị ảnh hưởng bởi giả định của phiên đã viết code. Đưa cho nó: diff so với nhánh gốc, `REVIEW.md`, và `sdlc/<slug>/spec.md`, `plan.md` nếu có slug.
+1. Giao cho một subagent `reviewer` **mới**. Chỉ đưa: tên việc, nhánh gốc để nó tự lấy diff, và đường dẫn các tệp có thật trong số này: `bang-chung/<việc>/vi-du.md`, trang `bang-chung/ket-qua/<việc>.html`, `sdlc/<slug>/spec.md`, `plan.md`, `REVIEW.md`. **Không** kể vì sao viết như vậy, không nói chỗ nào bạn thấy chắc hay thấy lo: người soát biết trước là mất tác dụng.
+2. Repo có `bang-chung/<việc>/`: lưu **nguyên văn** báo cáo vào `bang-chung/<việc>/soat.md`, không tóm tắt, không bỏ phát hiện mình không đồng ý, rồi commit. Trang bằng chứng sẽ hiện nguyên văn đó ở lần chạy `check` kế tiếp.
+3. Trình lại cho người dùng: số phát hiện theo mức, rồi từng phát hiện. Không đồng ý phát hiện nào thì nói lý do ngay cạnh nó.
 
-Yêu cầu kết quả:
-1. Ba lượt, mỗi phát hiện gắn nhãn lượt: **Bug** (logic, biên, hồi quy), **Bảo mật** (injection, thiếu xác thực, lộ PII/secrets trong log), **Tuân thủ** (diff có khớp spec.md và plan.md không; phần nào trong diff mà plan không nhắc tới; yêu cầu nào trong spec chưa được làm).
-2. Mức độ theo định nghĩa trong REVIEW.md: `Quan trọng` hoặc `Vặt`. Tối đa 5 mục Vặt, phần còn lại chỉ đếm.
-3. Mỗi phát hiện có: file:dòng, vì sao là vấn đề, gợi ý sửa.
-4. Kết thúc bằng bảng đếm theo lượt × mức độ, và một câu: "Con người cần xem kỹ nhất chỗ nào".
-
-Nguyên tắc: bạn KHÔNG phê duyệt PR. Phát hiện chỉ là thông tin cho code owner. Nếu cùng một lỗi xuất hiện lần thứ hai, ghi mục "Ma sát cho người bảo trì" (triệu chứng, ở đâu, mấy lần) và đề xuất chạy `/sdlc:improve`; không tự sửa CLAUDE.md hay AGENTS.md. Nếu diff làm CLAUDE.md, `docs/product/` hoặc `docs/runbook.md` lỗi thời, nói rõ.
+Bạn KHÔNG phê duyệt PR; phát hiện là thông tin cho người quyết định. Sửa xong một phát hiện thì chạy lại đúng cách tái hiện của nó. Nếu cùng một lỗi xuất hiện lần thứ hai, ghi mục "Ma sát cho người bảo trì" (triệu chứng, ở đâu, mấy lần) và đề xuất chạy `/sdlc:improve`; không tự sửa CLAUDE.md hay AGENTS.md. Nếu diff làm CLAUDE.md, `docs/product/` hoặc `docs/runbook.md` lỗi thời, nói rõ.
