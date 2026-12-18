@@ -53,7 +53,7 @@ export function maskSecrets(text, databaseUrl = process.env.DATABASE_URL_TEST) {
 }
 
 /** Phần cuối output, kèm vài dòng lỗi đầu tiên: tsc và build in lỗi trước rồi mới in phần dài. */
-function excerpt(text) {
+export function outputExcerpt(text) {
   const lines = maskSecrets(stripVTControlCharacters(text)).split(/\r?\n/).filter((l) => l.trim());
   const early = lines.slice(0, -TAIL_LINES).filter((l) => ERROR_LINE.test(l)).slice(0, ERROR_LINES);
   return [...early, ...(early.length ? ['…'] : []), ...lines.slice(-TAIL_LINES)].map((l) => `    ${l.length > LINE_WIDTH ? `${l.slice(0, LINE_WIDTH)}…` : l}`);
@@ -70,7 +70,7 @@ export function runPackageCommand(root, pkg, name) {
   const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
   return {
     file: packageFile(pkg),
-    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...excerpt(r.stdout), ...excerpt(r.stderr)].join('\n'),
+    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n'),
     fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.`,
   };
 }
