@@ -31,4 +31,6 @@ Hook có bung alias của git, hiểu `xargs`, và chặn commit bỏ qua bướ
 
 ## Chỗ có thể chặn nhầm
 - Luật deny không hiểu dấu nháy: thông điệp commit chứa ` --no-verify` hoặc ` -n ` cũng bị chặn. Viết thông điệp vào tệp rồi dùng `git commit -F`. Riêng hook thì phân biệt được.
+- Hook chặn `git commit -m x --no-verify --verify` dù cờ sau cùng bật lại bước kiểm: thấy `--no-verify` là chặn. Bỏ cờ thừa là qua.
+- Luật deny không biết `--dry-run`: `git push --dry-run origin main` bị luật chặn dù không đẩy gì; riêng hook cho qua `--dry-run` và `-n`.
 - Hook chặn mọi `xargs git push …` có đích chưa biết, và mọi alias chạy shell (`!…`) có chữ `push`, kể cả khi đích là nhánh riêng. Gõ thẳng lệnh `git push` là qua.

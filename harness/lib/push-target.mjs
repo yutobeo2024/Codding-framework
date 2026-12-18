@@ -152,6 +152,7 @@ const show = (text) => text.replaceAll(UNKNOWN, '…').replaceAll(CURRENT_BRANCH
 /** Lý do phải chặn một lệnh git push, hoặc null khi được qua. */
 function pushReason(repo, args, projectDir) {
   const { flags, remote: given, refspecs } = parsePushArgs(args);
+  if (flags.has('--dry-run') || flags.has('-n')) return null; // chạy thử, không đẩy gì lên máy chủ
   if (flags.has('--force') || flags.has('--force-with-lease')) return 'lệnh ép đẩy, ghi đè lịch sử trên máy chủ';
   if (flags.has('--mirror')) return '--mirror ghi đè và xóa nhánh trên máy chủ cho giống hệt máy này';
   if (flags.has('--prune')) return '--prune xóa nhánh trên máy chủ';

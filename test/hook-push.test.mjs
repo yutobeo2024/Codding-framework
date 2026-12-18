@@ -104,6 +104,8 @@ const PASS = [
   'rm ghi-chu-git-push.txt',
   'echo 12 | xargs -I{} git push origin feat/{}',
   'git branch --merged | xargs git branch -d',
+  // Chạy thử không đẩy gì.
+  'git push --dry-run origin main', 'git push -n origin main', 'git push --dry origin +HEAD:main', 'git push -nf origin main',
 ];
 
 test('chặn: đích là nhánh chính, ép đẩy, xóa nhánh, kể cả lệnh ghép', () => {
