@@ -18,6 +18,12 @@ const EMPTY_CALL = /^\(\s*(["'`])\s*\1\s*,?\s*\)$|^\(\s*(["'`])\s*\2\s*,\s*(?:\{
 const CHAIN = /\s*\.\s*\w+\s*/y;
 const SKIPPING = new Set(['skip', 'only', 'todo', 'fixme', 'skipIf', 'runIf', 'fails', 'failing']);
 
+// Lời gọi .skip( … trên bất cứ thứ gì (tên khác, namespace, test.extend(), (test), test?.): trong tệp test
+// mà tham số đầu là tên test thì là bỏ qua. skipIf, runIf thì nhận điều kiện rồi gọi tiếp. skip(10) của luồng thì không.
+const LOOSE_CALL = /(?<!\.)\??\.\s*(skip|only|todo|fixme|fails|failing|skipIf|runIf)\s*(?:\?\.\s*)?\(/g;
+// { skip: true } viết thẳng ở đâu trong tệp test cũng tính: lồng trong tùy chọn hay để trong biến đều vậy.
+const LOOSE_OPTION = /(?<![\w$.])(skip|only|todo)\s*:\s*true\b/g;
+
 const squash = (s) => s.replace(/\s+/g, ' ').replace(/\s*\.\s*(?=\w)/g, '.').trim();
 
 function stickyMatch(re, text, at) {
@@ -191,5 +197,28 @@ export function readTests(raw) {
     const line = lineAt(text, at);
     skips.push({ line, kind, title: text.split('\n')[line - 1].trim() });
   }
+  const seen = new Set(skips.map((s) => `${s.line} ${s.kind}`));
+  for (const s of looseSkips(code, text)) {
+    if (!seen.has(`${s.line} ${s.kind}`)) skips.push(s);
+    seen.add(`${s.line} ${s.kind}`);
+  }
   return { tests, groups, skips };
+}
+
+/** Các dạng bỏ qua mà HEAD không nhận ra vì đứng sau tên lạ: xem LOOSE_CALL, LOOSE_OPTION. */
+function looseSkips(code, text) {
+  const found = [];
+  const lineTitle = (at) => text.split('\n')[lineAt(text, at) - 1].trim();
+  for (const m of code.matchAll(LOOSE_CALL)) {
+    const open = m.index + m[0].length - 1;
+    const kind = m[1];
+    if (kind === 'skipIf' || kind === 'runIf') {
+      if (!/[(.`]/.test(code[skipSpace(code, closeOf(code, open))] ?? '')) continue;
+      found.push({ line: lineAt(text, m.index), kind, title: lineTitle(m.index) });
+    } else if (/["'`]/.test(code[skipSpace(code, open + 1)] ?? '')) {
+      found.push({ line: lineAt(text, m.index), kind, title: readTitle(code, text, open).title });
+    }
+  }
+  for (const m of code.matchAll(LOOSE_OPTION)) found.push({ line: lineAt(text, m.index), kind: m[1], title: lineTitle(m.index) });
+  return found;
 }

@@ -8,6 +8,7 @@ const MAX_NOTES_PER_FILE = 5;
 const NO_TESTS_FLAG = /pass-?with-?no-?tests(?!["']?\s*[:=]\s*false)/gi;
 const FLAG_FILES = ['package.json', 'harness.json', '{vitest,vite,jest}.config.*', 'vitest.workspace.*', '.github/**', '.husky/**'];
 const EMPTY_BODY = /\{\s*\}/g;
+const EMPTY_TABLE = /^\(\s*\[\s*\]\s*\)$/;
 const NOT_A_FUNCTION = /(?:^|[^\w$.])(?:if|for|while|switch|catch|with|constructor)\s*$/;
 
 const quote = (s) => `"${s.length > 80 ? `${s.slice(0, 80)}…` : s}"`;
@@ -153,6 +154,8 @@ export default {
       // Trong tệp test, hàm giả rỗng là chuyện thường nên chỉ báo test có thân rỗng.
       ...addedInTests((r) => r.tests.filter((t) => t.empty).map(({ line, title }) => ({ line, title, kind: 'test rỗng' })))
         .map((o) => ({ file: o.file, line: o.line, message: `mới thêm ${o.kind}, chạy luôn đạt mà không kiểm gì: ${quote(o.title)}` })),
+      ...addedInTests((r) => [...r.tests, ...r.groups].filter((t) => EMPTY_TABLE.test(t.table ?? '')).map(({ line, title }) => ({ line, title, kind: 'bảng rỗng' })))
+        .map((o) => ({ file: o.file, line: o.line, message: `mới thêm .each hoặc .for với bảng rỗng, test không chạy lần nào: ${quote(o.title)}` })),
     ];
     const uncounted = ctx.files().filter((p) => isProtected(p) && !isJs(p)).length;
     const reason = uncounted ? `chưa đếm được ${uncounted} tệp test không phải JavaScript hay TypeScript` : undefined;
