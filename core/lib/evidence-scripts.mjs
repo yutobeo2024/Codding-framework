@@ -30,6 +30,27 @@ const SHORTCUTS = [
   { kind: 'login', action: false, find: /\b(?:addCookies|storageState|extraHTTPHeaders|setExtraHTTPHeaders|httpCredentials)\b|(["'`])[^"'`\n]*\/__thu\/(?!lam-lai)/g, message: 'đăng nhập sẵn bằng phiên của người dùng giả, không qua màn hình đăng nhập' },
 ];
 
+/** Thân từng test theo mã ví dụ, bỏ chú thích và khoảng trắng thừa. */
+function bodies(texts) {
+  const found = new Map();
+  for (const text of texts) {
+    let bare = text;
+    for (const [from, to] of splitSource(text).ranges) bare = bare.slice(0, from) + bare.slice(from, to).replace(/[^\r\n]/g, ' ') + bare.slice(to);
+    const rows = bare.split('\n');
+    for (const t of readTests(text).tests) {
+      const id = CODE.exec(t.title)?.[1];
+      if (id) found.set(id, rows.slice(t.line - 1, t.lastLine).join(' ').replace(/\s+/g, ''));
+    }
+  }
+  return found;
+}
+
+/** Mã những ví dụ có kịch bản ở cả hai bản mà thân khác nhau. Hàm dùng chung nằm ngoài test thì không xét. */
+export function editedScripts(oldTexts, newTexts) {
+  const now = bodies(newTexts);
+  return [...bodies(oldTexts)].filter(([id, body]) => now.has(id) && now.get(id) !== body).map(([id]) => id);
+}
+
 /** Tìm trên mã thật, không tính chú thích. Chuỗi thì chỉ nhận khi chỗ bắt đầu khớp là mã (dấu chấm, ngoặc, tên hàm, dấu nháy mở). */
 function occurrences(source, { find }) {
   const { code, text } = source;

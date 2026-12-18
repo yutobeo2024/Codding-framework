@@ -131,9 +131,9 @@ Ranh giới giữa bộ khung và công cụ chạy: bộ nền khác chỉ cầ
   items: [{ task, id, title, file, line, screen, attempt, status, ms, error,
             server,       // "run" mà bản chạy thử trả lời trước ví dụ này
             steps: [{ who, say, ok, error, image }],
-            final: { who, text, problem, image } hoặc null }] }
+            final: { who, text, problem, image, clipped } hoặc null }] }
 ```
-`attempt` từ 0; `status` là `passed`, `failed`, `timedOut`, `skipped`, `interrupted`. `final.problem` là lý do màn hình cuối không dùng được (trang không yên, trang đã đóng), không thì `null`. Ảnh là tệp PNG trong `<dir>/ket-qua/anh/`, đường dẫn tính từ `ket-qua/`.
+`attempt` từ 0; `status` là `passed`, `failed`, `timedOut`, `skipped`, `interrupted`. `final.problem` là lý do màn hình cuối không dùng được (trang không yên, trang đã đóng), không thì `null`. `final.clipped` (bỏ trống được) là chữ của các khung bị cắt bằng `overflow`; "Phải thấy" nằm trong đó thì không đỏ nhưng trang ghi là bị cắt và đưa lên "Cần anh xem". Kịch bản của một ví dụ đã có bị sửa mà lời ví dụ giữ nguyên cũng lên mục đó; hàm dùng chung nằm ngoài thân test thì không xét. Ảnh là tệp PNG trong `<dir>/ket-qua/anh/`, đường dẫn tính từ `ket-qua/`.
 
 Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùng cuối nhận được, `final.image` là `null`. Hiện `image` là `null` thì vẫn đỏ, vì chưa có bộ ghi nào làm việc này.
 

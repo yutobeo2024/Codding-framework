@@ -34,6 +34,7 @@ if (plan.print) console.log(plan.print);
 if (!plan.silent) {
   fs.mkdirSync(out, { recursive: true });
   const image = (task, name) => { const p = path.join(out, 'anh', task); fs.mkdirSync(p, { recursive: true }); fs.writeFileSync(path.join(p, name), Buffer.from('${PNG}', 'base64')); return 'anh/' + task + '/' + name; };
+  if (plan.extraImage) { fs.mkdirSync(path.dirname(path.join(out, plan.extraImage)), { recursive: true }); fs.writeFileSync(path.join(out, plan.extraImage), Buffer.from('${PNG}', 'base64')); }
   const items = plan.items.map((i) => {
     const item = { task: 'muon', title: i.id, file: 'x', line: 1, attempt: 0, status: 'passed', ms: 1000, error: null, server: run, steps: [], ...i };
     if (item.final === undefined) item.final = { who: 'Lan', text: i.text, problem: i.problem ?? null, image: i.noImage ? null : image(item.task, item.id + '-' + item.screen + '.png') };

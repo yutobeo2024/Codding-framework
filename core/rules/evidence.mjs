@@ -7,8 +7,8 @@ import { EVIDENCE_DIR } from '../lib/config.mjs';
 import { judge } from '../lib/evidence-judge.mjs';
 import { indexPage, taskPage } from '../lib/evidence-page.mjs';
 import { RESULT_DIR, runScripts } from '../lib/evidence-run.mjs';
-import { isScript, readScripts } from '../lib/evidence-scripts.mjs';
-import { compareExamples, parseExamples } from '../lib/examples.mjs';
+import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
+import { compareExamples, cutOff, parseExamples } from '../lib/examples.mjs';
 import { git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
@@ -54,12 +54,20 @@ function readTask(ctx, files, dir, name) {
 
   const change = ctx.changes.find((c) => c.path === file);
   const oldText = change?.status === 'A' || !ctx.base.sha ? null : ctx.readBase(change?.oldPath ?? file);
+  const changes = oldText === null ? [] : compareExamples(oldText, text ?? '');
+  // Lời ví dụ giữ nguyên mà thao tác khác đi: có thể là sửa cho khớp giao diện, cũng có thể là né chỗ hỏng.
+  const touched = ctx.changes.filter((c) => c.path.startsWith(`${folder}/`) && isScript(c.path));
+  const edited = oldText === null ? [] : editedScripts(
+    touched.filter((c) => c.status !== 'A').map((c) => ctx.readBase(c.oldPath ?? c.path) ?? ''),
+    touched.filter((c) => c.status !== 'D').map((c) => ctx.read(c.path) ?? ''),
+  ).filter((id) => !changes.some((c) => c.id === id));
   return {
     name, file, examples, title: title ?? name,
     findings: found.map((f) => ({ task: name, example: null, kind: 'missing', ...f })),
     notes: scripts.notes,
     isNew: oldText === null,
-    changes: oldText === null ? [] : compareExamples(oldText, text ?? ''),
+    changes,
+    edited: edited.map((id) => ({ id, file: touched.find((c) => c.status !== 'D').path, message: `${id}: kịch bản bị sửa so với bản trước, lời ví dụ giữ nguyên` })),
   };
 }
 
@@ -158,6 +166,7 @@ export default {
     const mine = (f) => !only || !f.task || f.task === only;
     const findings = [...found.findings, ...misplaced, ...hidden, ...reuseFindings(files, ctx.read, dir), ...tasks.flatMap((t) => t.findings)].filter(mine);
     notes.push(...tasks.flatMap((t) => t.changes.map((c) => ({ file: t.file, line: c.line, message: `${c.id}: ${c.what}` }))));
+    notes.push(...tasks.flatMap((t) => t.edited.map(({ file, message }) => ({ file, message }))));
     if (mode === 'fast') {
       return findings.length ? { status: 'fail', findings: toReport(findings), notes } : { status: 'deferred', reason: `${tasks.length} việc chờ chạy trên app thật`, notes };
     }
@@ -181,6 +190,13 @@ export default {
       }
     }
     writePages({ ctx, tasks, all: found.names, dir, findings, outcome });
+    for (const t of tasks) {
+      for (const item of (outcome?.data?.items ?? []).filter((i) => i.task === t.name)) {
+        const example = t.examples.find((e) => e.id === item.id);
+        const cut = example ? cutOff(example, item.final) : [];
+        if (cut.length) notes.push({ file: t.file, line: example.line, message: `${item.id}, ${item.screen}: chữ bị cắt, người dùng có thể không đọc được: ${cut.map((s) => `"${s}"`).join(', ')}` });
+      }
+    }
 
     const time = (t) => (outcome?.data?.items ?? []).filter((i) => i.task === t.name).reduce((n, i) => n + i.ms, 0);
     const page = `trang: ${dir}/${RESULT_DIR}/${only ?? 'index'}.html`;

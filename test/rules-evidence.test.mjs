@@ -186,6 +186,27 @@ test('so với mốc: ví dụ bị xóa, dòng so bị đổi thì check in ra 
   assert.match((await check(root, { mode: 'fast' })).notes.map((n) => n.message).join('\n'), /V2: ví dụ bị xóa/);
 });
 
+test('kịch bản của ví dụ đã có bị sửa mà lời ví dụ không đổi: nhắc người xem; chỉ thêm ví dụ mới hay đổi chú thích thì không', async () => {
+  const before = { [MD]: VI_DU, [SCRIPT]: SPEC };
+  const edited = evidenceRepo({ before, after: { [SCRIPT]: SPEC.replace("'V1 Mượn', async () => {}", "'V1 Mượn', async () => { await bamThem(); }") } });
+  const r = await check(edited);
+  assert.match(r.notes.map((n) => `${n.file} ${n.message}`).join('\n'), /vi-du\.spec\.ts V1: kịch bản bị sửa so với bản trước, lời ví dụ giữ nguyên/);
+  assert.match(page(edited), /Cần anh xem[\s\S]*V1: kịch bản bị sửa[\s\S]*<h2>Ví dụ/);
+  assert.doesNotMatch(page(edited), /K1: kịch bản bị sửa/);
+  const harmless = evidenceRepo({ before, after: { [SCRIPT]: `// chú thích mới\n${SPEC.replace('async () => {});', 'async () => {\n  // ghi thêm\n});')}` } });
+  assert.deepEqual((await check(harmless)).notes, []);
+});
+
+test('chữ bị cắt khỏi mắt người trên màn hình cuối: không đỏ, nhưng trang nói rõ chứ không chỉ ghi "có trên màn hình"', async () => {
+  const items = results(only('V1', 'dien-thoai', { final: { who: 'Lan', text: 'Tôi đang mượn\nMáy chiếu, đang mượn', problem: null, image: 'anh/x.png', clipped: ['Máy chiếu, đang mượn'] } }));
+  const root = evidenceRepo();
+  replan(root, { items, extraImage: 'anh/x.png' });
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.red);
+  assert.match(page(root), /Cần anh xem[\s\S]*V1, Điện thoại: chữ bị cắt[^<]*Máy chiếu, đang mượn[\s\S]*<h2>Ví dụ/);
+  assert.match(r.notes.map((n) => n.message).join('\n'), /V1, dien-thoai: chữ bị cắt/);
+});
+
 test('không đổi ví dụ: mục "Cần anh xem" không hiện; việc mới thì ghi không có bản trước; xóa cả việc thì nhắc', async () => {
   const files = { [MD]: VI_DU, [SCRIPT]: SPEC };
   const root = evidenceRepo({ before: files, after: {} });

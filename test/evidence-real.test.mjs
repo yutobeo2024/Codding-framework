@@ -26,6 +26,7 @@ const PAGES = {
   '/cho-mai': page("fetch('/khong-tra-loi');"),
   '/mo-mai': page(set + "new EventSource('/dong-su-kien'); a.textContent = 'Xong';"),
   '/dai': page(set + "a.textContent = 'Đầu trang'; document.body.insertAdjacentHTML('beforeend', '<div style=\\"height:5000px\\"></div><p>Cuối trang</p>');"),
+  '/cat': page(set + "a.textContent = 'Máy chiếu, hạn 15/03/2026, đang mượn'; a.style.cssText = 'width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'; document.body.insertAdjacentHTML('beforeend', '<span style=\\"position:absolute;width:1px;height:1px;overflow:hidden\\">Chỉ cho trình đọc màn hình</span>');"),
 };
 http.createServer((req, res) => {
   if (req.url === '/__thu/lam-lai') return res.end(JSON.stringify({ ok: true, run: process.env.GIA_MA ?? process.env.HARNESS_EVIDENCE_RUN }));
@@ -102,6 +103,7 @@ test('trang thật: chờ đủ dữ liệu rồi mới so; trang không yên l�
     ['cho-mai', '/cho-mai', ['- Phải thấy: "Đang tải"']],
     ['mo-mai', '/mo-mai', ['- Phải thấy: "Xong"']],
     ['dai', '/dai', ['- Phải thấy: "Cuối trang"']],
+    ['cat', '/cat', ['- Phải thấy: "đang mượn"', '- Phải thấy: "Chỉ cho trình đọc màn hình"']],
   ]);
   const { code, out } = await check(root);
   assert.equal(code, 1, out);
@@ -110,8 +112,11 @@ test('trang thật: chờ đủ dữ liệu rồi mới so; trang không yên l�
   for (const task of ['cham', 'ro-cham', 'mo-mai', 'dai']) assert.equal(problem(task), null, task);
   assert.match(problem('khong-yen'), /quá 10 giây trang chưa yên \(chữ trên trang còn đổi\)/);
   assert.match(problem('cho-mai'), /quá 10 giây trang chưa yên \(còn chờ GET \/khong-tra-loi\)/);
-  const red = [...out.matchAll(/bang-chung\/([\w-]+)\//g)].map((m) => m[1]).filter((t) => t !== 'ket-qua');
+  const red = [...out.matchAll(/LỖI \[evidence\] bang-chung\/([\w-]+)\//g)].map((m) => m[1]);
   assert.deepEqual([...new Set(red)].sort(), ['cho-mai', 'khong-yen', 'ro-cham'], out);
+  assert.deepEqual(items.get('cat').final.clipped, ['Máy chiếu, hạn 15/03/2026, đang mượn']);
+  assert.deepEqual(items.get('dai').final.clipped, []);
+  assert.match(out, /K1, may-tinh: chữ bị cắt, người dùng có thể không đọc được: "đang mượn"/);
   assert.ok(pngHeight(path.join(root, 'bang-chung/ket-qua', items.get('dai').final.image)) > 5000, 'ảnh phải là cả trang');
   assert.ok(!alive(Number(fs.readFileSync(path.join(root, 'pid.txt'), 'utf8'))), 'máy chủ chạy thử phải tắt');
 });

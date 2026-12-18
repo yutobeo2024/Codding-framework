@@ -100,6 +100,12 @@ export function missingOnScreen({ must, mustNot }, screenText) {
   return { missing: must.filter((s) => !seen(s)), forbidden: mustNot.filter(seen) };
 }
 
+/** Điều phải thấy mà chỗ chứa nó bị cắt trên màn hình: máy đọc được nhưng người có thể không thấy. */
+export function cutOff({ must }, final) {
+  const cut = (final?.clipped ?? []).map(normalizeText);
+  return must.filter((s) => cut.some((t) => t.includes(normalizeText(s))));
+}
+
 const expectations = (e) => [...e.must.map((s) => `Phải thấy: "${s}"`), ...e.mustNot.map((s) => `Không được thấy: "${s}"`)];
 const wording = (e) => `${e.id}. ${e.title}\n${e.body}`.trim();
 const without = (a, b) => a.filter((x) => !b.some((y) => normalizeText(x) === normalizeText(y)));
