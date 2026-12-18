@@ -90,6 +90,19 @@ function checkMode(root, home) {
   return out;
 }
 
+/**
+ * Xóa cả cây thư mục. Không dùng fs.rmSync đệ quy: đã gặp trên Windows, Node 25.3, đường dẫn có dấu
+ * tiếng Việt thì nó không xóa gì mà cũng không báo lỗi. Tệp trong .git là chỉ đọc nên phải mở quyền ghi rồi mới xóa được.
+ */
+function removeTree(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) { removeTree(p); continue; } // lối tắt (symlink, junction) không tính là thư mục nên không đi vào
+    try { fs.unlinkSync(p); } catch { fs.chmodSync(p, 0o666); fs.unlinkSync(p); }
+  }
+  fs.rmdirSync(dir);
+}
+
 /** Commit thử trên bản clone tạm: một commit lành phải qua, một commit có tệp quá dài phải bị chặn. */
 function checkPreCommit(root, config) {
   const fix = 'Chạy lại init để cài pre-commit. Hook của git không đi theo khi clone.';
@@ -136,7 +149,10 @@ function checkPreCommit(root, config) {
   if (!good.passed) return [bad(`pre-commit chặn cả commit lành: ${good.out.trim().split('\n').slice(0, 3).join(' / ')}. ${where}`, 'Chạy "node harness/check.mjs --fast" để xem lỗi đầy đủ.')];
   if (long.passed) return [bad(`pre-commit cho qua một tệp quá dài (${config.maxLines.limit + 1} dòng). ${where}`, fix)];
   if (!long.out.includes('harness-doctor.ts')) return [bad(`pre-commit chặn nhưng không phải vì tệp vi phạm. ${where}`, 'Chạy "node harness/check.mjs --fast" để xem lỗi đầy đủ.')];
-  return [ok(`pre-commit: commit lành qua, commit vi phạm bị chặn. ${where}`)];
+  // Đạt thì dọn bản clone, hỏng thì giữ để người xem. Thư mục do mkdtemp vừa tạo nên xóa không đụng gì của người dùng.
+  let kept = '';
+  try { removeTree(temp); } catch { kept = `. Không dọn được bản clone thử ở ${temp}`; }
+  return [ok(`pre-commit: commit lành qua, commit vi phạm bị chặn${kept}`)];
 }
 
 /** home đổi được để test. */

@@ -44,9 +44,11 @@ test('cài đủ: xanh, nói rõ luật deny chưa thử thật, không đụng 
 
 test('chạy qua check.mjs --doctor như người dùng gõ', () => {
   const root = installed();
-  const r = runFile(process.execPath, ['harness/check.mjs', '--doctor'], { cwd: root, env: { ...process.env, USERPROFILE: HOME, HOME } });
+  const temp = tmpDir('tam'); // thư mục tạm riêng, để đếm được thứ --doctor để lại
+  const r = runFile(process.execPath, ['harness/check.mjs', '--doctor'], { cwd: root, env: { ...process.env, USERPROFILE: HOME, HOME, TEMP: temp, TMP: temp, TMPDIR: temp } });
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /KẾT QUẢ: XANH/);
+  assert.deepEqual(fs.readdirSync(temp).filter((n) => n.startsWith('harness-doctor-')), [], `đạt thì không để lại bản clone thử\n${r.stdout}`);
 });
 
 test('settings bị nới: thiếu luật, hook không phủ PowerShell, thiếu onFailure, tắt hook đều đỏ', async () => {
@@ -86,6 +88,8 @@ test('pre-commit chưa cài, hoặc cài mà không chặn: đỏ', async () => 
   const r = await doctor(root);
   assert.equal(r.exitCode, 1);
   assert.match(r.text, /pre-commit cho qua một tệp quá dài/);
+  const clone = /Bản clone thử ở (.+?), xem xong/.exec(r.text)?.[1];
+  assert.ok(clone && fs.existsSync(clone), 'hỏng thì giữ bản clone để người xem');
 });
 
 test('chế độ quyền: in đúng nơi khai; thiếu settings hoặc harness.json là đỏ', async () => {
