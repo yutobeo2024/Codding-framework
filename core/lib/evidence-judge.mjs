@@ -3,9 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { missingOnScreen } from './examples.mjs';
+import { forbiddenOutside, missingOnScreen } from './examples.mjs';
 
 const SHOWN_TEXT = 300;
+/** Khung nhúng nằm ngay trên màn hình cuối nên chữ cấm ở đó là đỏ; cửa sổ khác, hộp thoại thì chỉ nhắc người xem. */
+export const FRAME = 'khung nhúng';
 
 // Lỗi kiểu "missing" là chưa có bằng chứng (trang: CHƯA ĐỦ BẰNG CHỨNG), "failed" là đã thấy sai (KHÔNG ĐẠT).
 const FIX = {
@@ -33,11 +35,21 @@ function judgeOne(example, items, { run, out }) {
   if (last.status !== 'passed') return failed(`kịch bản trượt: ${firstLines(last.error) || last.status}`);
   if (items.length > 1) return failed(items.some((i) => i.attempt > 0) ? 'phải chạy lại mới đạt' : 'có hơn một kết quả cho cùng ví dụ');
   if (last.server !== run) return missing('app vừa xem không phải bản do lần kiểm này bật (mã lần chạy lệch)');
+  // Kịch bản bắt lỗi của step() rồi đi tiếp thì test vẫn "passed", nhưng thao tác đó đã không làm được.
+  const broken = (last.steps ?? []).findIndex((s) => s.ok === false);
+  if (broken >= 0) {
+    const { who, say, error } = last.steps[broken];
+    return failed(`bước ${broken + 1} hỏng mà kịch bản vẫn đi tiếp (${who}: ${say}): ${firstLines(error, 2)}`);
+  }
   if (!last.final) return failed('không có màn hình cuối: kịch bản không có bước nào, hoặc không dùng step() của bộ khung');
   if (last.final.problem) return failed(`màn hình cuối không dùng được: ${last.final.problem}`);
   if (!imagePath(out, last.final.image)) return missing('thiếu ảnh màn hình cuối');
   const { missing: absent, forbidden } = missingOnScreen(example, last.final.text ?? '');
-  const parts = [...absent.map((s) => `"Phải thấy" mà không có: "${s}"`), ...forbidden.map((s) => `"Không được thấy" mà lại có: "${s}"`)];
+  const framed = forbiddenOutside(example, last.final).filter((o) => o.where === FRAME);
+  const parts = [
+    ...absent.map((s) => `"Phải thấy" mà không có: "${s}"`), ...forbidden.map((s) => `"Không được thấy" mà lại có: "${s}"`),
+    ...framed.map((o) => `"Không được thấy" mà lại có trong ${o.where}: "${o.text}"`),
+  ];
   return parts.length ? failed(`${parts.join('; ')}. Màn hình cuối${last.final.who ? ` của ${last.final.who}` : ''} có: ${excerpt(last.final.text ?? '') || '(trống)'}`) : null;
 }
 

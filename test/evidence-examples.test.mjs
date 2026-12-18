@@ -48,9 +48,21 @@ test('dòng trông giống mà sai ngữ pháp: đỏ, chỉ đúng dòng', () =
     '  - Không được thấy: "Máy chiếu"', '* Không được thấy: "Máy chiếu"', 'Không được thấy: "Máy chiếu"', '- **Không được thấy**: "Máy chiếu"',
     '- Không được thấy: ""', '- Không được thấy: "\u200B "', '- Không thấy: "Máy chiếu"', '- Phải hiện: “Máy chiếu”', '- Không được thấy: \'Máy chiếu\'',
     '- Không được thấy: "Máy chiếu', '- Không được thấy: "Máy chiếu".', '> - Không được thấy: "Máy chiếu"',
+    '1. Không được thấy: "Máy chiếu"', '2) Không được thấy "Máy chiếu"', '- [ ] Không được thấy: "Máy chiếu"', '| Không được thấy: "Máy chiếu" |',
+    '| 1 | Không được thấy: "Máy chiếu" |', 'Minh mở trang, không được thấy: "Máy chiếu"',
   ];
   for (const line of bad) assert.match(errorsOf(inK(line)), /^11: /, line);
-  for (const line of ['Lan không được thấy gì ở đây.', '- Lưu ý: màn "Tôi đang mượn" để trống', '- Phần "Máy chiếu" nằm trên']) assert.equal(errorsOf(inK(line)), '', line);
+  for (const line of ['1. Lan mở trang.', '| Thiết bị | Hạn trả |', 'Lan không được thấy gì ở đây.','- Lưu ý: màn "Tôi đang mượn" để trống', '- Phần "Máy chiếu" nằm trên']) assert.equal(errorsOf(inK(line)), '', line);
+});
+
+test('so với mốc: tên việc hay lời mở đầu bị đổi thì cũng báo, vì nó đổi được nghĩa của mọi ví dụ', () => {
+  for (const [from, to] of [['Lời mở đầu.', 'Lời mở đầu. Riêng thủ kho thấy lượt mượn của mọi người.'], ['# Mượn thiết bị', '# Mượn thiết bị của kho']]) {
+    const [change, ...rest] = compareExamples(GOOD, GOOD.replace(from, to));
+    assert.deepEqual(rest, []);
+    assert.deepEqual([change.id, change.kind, change.line], ['Lời mở đầu', 'changed', 1]);
+    assert.ok(change.before.includes(from.replace('# ', '')) && change.after.includes(to.replace('# ', '')));
+  }
+  assert.deepEqual(compareExamples(GOOD, GOOD.replace('Lời mở đầu.', 'Lời  mở\nđầu.')), [], 'chỉ xuống dòng khác đi thì không báo');
 });
 
 test('tiêu đề sai: đỏ, chỉ đúng dòng', () => {

@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { EVIDENCE_DIR } from '../lib/config.mjs';
-import { judge } from '../lib/evidence-judge.mjs';
+import { FRAME, judge } from '../lib/evidence-judge.mjs';
 import { indexPage, taskPage } from '../lib/evidence-page.mjs';
-import { RESULT_DIR, runScripts } from '../lib/evidence-run.mjs';
+import { RESULT_DIR, dropPages, runScripts } from '../lib/evidence-run.mjs';
 import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
-import { compareExamples, cutOff, parseExamples } from '../lib/examples.mjs';
+import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
 import { git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
@@ -61,20 +61,45 @@ function readTask(ctx, files, dir, name) {
     touched.filter((c) => c.status !== 'A').map((c) => ctx.readBase(c.oldPath ?? c.path) ?? ''),
     touched.filter((c) => c.status !== 'D').map((c) => ctx.read(c.path) ?? ''),
   ).filter((id) => !changes.some((c) => c.id === id));
+  const [oldName, ...oldRest] = taskOf(change?.oldPath ?? '', dir);
   return {
     name, file, examples, title: title ?? name,
     findings: found.map((f) => ({ task: name, example: null, kind: 'missing', ...f })),
     notes: scripts.notes,
     isNew: oldText === null,
+    oldName: oldRest.length && oldName !== name ? oldName : null,
     changes,
     edited: edited.map((id) => ({ id, file: touched.find((c) => c.status !== 'D').path, message: `${id}: kịch bản bị sửa so với bản trước, lời ví dụ giữ nguyên` })),
   };
 }
 
-/** Việc có ở mốc mà nay không còn vi-du.md: mọi ví dụ của nó đã bị xóa. */
+/** Việc có ở mốc mà nay không còn vi-du.md, hoặc tệp đó bị dời đi chỗ máy không đọc: mọi ví dụ của nó đã mất. */
 function removedTasks(ctx, dir) {
-  return ctx.changes.filter((c) => c.status === 'D' && taskOf(c.path, dir).length === 2 && c.path.endsWith(`/${EXAMPLES}`))
-    .map((c) => ({ file: c.path, message: `cả việc bị xóa cùng ${parseExamples(ctx.readBase(c.path) ?? '').examples.length} ví dụ đã có ở mốc` }));
+  const isExamples = (p) => taskOf(p ?? '', dir).length === 2 && p.endsWith(`/${EXAMPLES}`);
+  return ctx.changes.filter((c) => (c.status === 'D' ? isExamples(c.path) : isExamples(c.oldPath) && !isExamples(c.path)))
+    .map((c) => c.oldPath ?? c.path)
+    .map((file) => ({ file, message: `cả việc bị xóa cùng ${parseExamples(ctx.readBase(file) ?? '').examples.length} ví dụ đã có ở mốc` }));
+}
+
+/** Tệp ví dụ có trên đĩa mà git không thấy. Đọc tên thật trong thư mục: trên Windows thì Vi-Du.md cũng "tồn tại" dưới tên vi-du.md. */
+function hiddenExamples(root, dir, files) {
+  const top = path.join(root, dir);
+  const names = fs.existsSync(top) ? fs.readdirSync(top, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== RESULT_DIR).map((d) => d.name) : [];
+  return names.filter((name) => fs.readdirSync(path.join(top, name)).includes(EXAMPLES) && !files.includes(`${dir}/${name}/${EXAMPLES}`)).map((name) => ({
+    task: name, kind: 'missing', file: `${dir}/${name}/${EXAMPLES}`, message: 'tệp ví dụ đang bị .gitignore nên không vào kho và CI không thấy', fix: 'Sửa .gitignore: chỉ bỏ qua thư mục ket-qua/.',
+  }));
+}
+
+/** Điều người phải tự xem trên màn hình cuối: chữ bị che mắt, điều cấm ở cửa sổ khác hay hộp thoại. */
+function screenNotes(tasks, items) {
+  return tasks.flatMap((t) => items.filter((i) => i.task === t.name).flatMap((item) => {
+    const example = t.examples.find((e) => e.id === item.id);
+    if (!example) return [];
+    const cut = cutOff(example, item.final);
+    const messages = forbiddenOutside(example, item.final).filter((o) => o.where !== FRAME).map((o) => `điều không được thấy có ở ${o.where}: "${o.text}"`);
+    if (cut.length) messages.push(`chữ bị cắt hoặc bị ẩn, người dùng có thể không đọc được: ${cut.map((s) => `"${s}"`).join(', ')}`);
+    return messages.map((m) => ({ file: t.file, line: example.line, message: `${item.id}, ${item.screen}: ${m}` }));
+  }));
 }
 
 /** reuseExistingServer là lời khuyên của chính Playwright khi cổng bận; làm theo là dùng nhầm máy chủ của bản code khác. */
@@ -109,7 +134,7 @@ function codeVersion(root) {
   return { commit: head.code === 0 ? head.stdout.trim() : null, dirty };
 }
 
-function writePages({ ctx, tasks, all, dir, findings, outcome }) {
+function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
   const out = path.join(ctx.root, dir, RESULT_DIR);
   fs.mkdirSync(out, { recursive: true });
   const at = new Date().toISOString();
@@ -127,7 +152,7 @@ function writePages({ ctx, tasks, all, dir, findings, outcome }) {
     return [t.name, { verdict, passed, total: t.examples.length, title: t.title }];
   }));
   const rows = all.filter((name) => done.has(name) || fs.existsSync(path.join(out, `${name}.html`))).map((name) => ({ name, title: name, verdict: null, ...done.get(name) }));
-  fs.writeFileSync(path.join(out, 'index.html'), indexPage(rows, { at }));
+  fs.writeFileSync(path.join(out, 'index.html'), indexPage(rows, { at, removed }));
 }
 
 const toReport = (findings) => findings.map(({ file, line, message, fix }) => ({ file, line, message, fix }));
@@ -142,6 +167,7 @@ export default {
     const files = ctx.files();
     const inDefault = files.filter((p) => taskOf(p, EVIDENCE_DIR).length === 2 && p.endsWith(`/${EXAMPLES}`));
     if (!evidence) {
+      if (mode !== 'fast') dropPages(root, EVIDENCE_DIR);
       if (inDefault.length) {
         return { status: 'fail', findings: inDefault.map((file) => ({ file, message: 'có ví dụ nghiệm thu nhưng harness.json chưa khai evidence nên không ví dụ nào được chạy', fix: TWO_STEPS })) };
       }
@@ -151,10 +177,11 @@ export default {
 
     const { dir } = evidence;
     const found = findTasks(files, dir);
-    const notes = removedTasks(ctx, dir);
+    if (mode !== 'fast') dropPages(root, dir, found.names);
+    const removed = removedTasks(ctx, dir);
+    const notes = [...removed];
     const misplaced = dir === EVIDENCE_DIR ? [] : inDefault.map((file) => ({ task: null, kind: 'missing', file, message: `ví dụ nằm ngoài thư mục đã khai (${dir}) nên không được chạy`, fix: `Dời vào ${dir}/, hoặc sửa evidence.dir.` }));
-    const hidden = !ctx.staged && fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)).map((n) => `${dir}/${n}/${EXAMPLES}`)
-      .filter((p) => fs.existsSync(path.join(root, p)) && !files.includes(p)).map((file) => ({ task: null, kind: 'missing', file, message: 'tệp ví dụ đang bị .gitignore nên không vào kho và CI không thấy', fix: 'Sửa .gitignore: chỉ bỏ qua thư mục ket-qua/.' })) : [];
+    const hidden = ctx.staged ? [] : hiddenExamples(root, dir, files);
     if (only && !found.names.includes(only)) {
       return { status: 'fail', notes, findings: [{ file: dir, message: `không có việc "${only}"; đang có: ${found.names.join(', ') || 'chưa có việc nào'}`, fix: 'Gõ đúng tên thư mục của việc.' }] };
     }
@@ -165,6 +192,7 @@ export default {
     const tasks = (only ? [only] : found.names).map((name) => readTask(ctx, files, dir, name));
     const mine = (f) => !only || !f.task || f.task === only;
     const findings = [...found.findings, ...misplaced, ...hidden, ...reuseFindings(files, ctx.read, dir), ...tasks.flatMap((t) => t.findings)].filter(mine);
+    notes.push(...tasks.filter((t) => t.oldName).map((t) => ({ file: t.file, message: `việc này trước đây tên là ${t.oldName}` })));
     notes.push(...tasks.flatMap((t) => t.changes.map((c) => ({ file: t.file, line: c.line, message: `${c.id}: ${c.what}` }))));
     notes.push(...tasks.flatMap((t) => t.edited.map(({ file, message }) => ({ file, message }))));
     if (mode === 'fast') {
@@ -189,14 +217,8 @@ export default {
         }
       }
     }
-    writePages({ ctx, tasks, all: found.names, dir, findings, outcome });
-    for (const t of tasks) {
-      for (const item of (outcome?.data?.items ?? []).filter((i) => i.task === t.name)) {
-        const example = t.examples.find((e) => e.id === item.id);
-        const cut = example ? cutOff(example, item.final) : [];
-        if (cut.length) notes.push({ file: t.file, line: example.line, message: `${item.id}, ${item.screen}: chữ bị cắt, người dùng có thể không đọc được: ${cut.map((s) => `"${s}"`).join(', ')}` });
-      }
-    }
+    writePages({ ctx, tasks, all: found.names, dir, findings, outcome, removed });
+    notes.push(...screenNotes(tasks, outcome?.data?.items ?? []));
 
     const time = (t) => (outcome?.data?.items ?? []).filter((i) => i.task === t.name).reduce((n, i) => n + i.ms, 0);
     const page = `trang: ${dir}/${RESULT_DIR}/${only ?? 'index'}.html`;

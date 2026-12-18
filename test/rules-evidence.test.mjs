@@ -223,15 +223,104 @@ test('không đổi ví dụ: mục "Cần anh xem" không hiện; việc mới 
   assert.match(r.notes[0].message, /cả việc bị xóa cùng 2 ví dụ/);
 });
 
-test('đổi tên thư mục việc: vẫn so được với bản trước', async () => {
+test('bước hỏng mà kịch bản nuốt lỗi: KHÔNG ĐẠT dù màn hình cuối đủ chữ', async () => {
+  const steps = [{ say: 'mở trang' }, { say: 'bấm Gia hạn', ok: false, error: 'locator.click: Timeout 500ms exceeded.' }];
+  const root = evidenceRepo({ plan: { items: results(only('V1', 'dien-thoai', { steps })) } });
+  const r = await check(root);
+  assert.match(r.red, /V1, dien-thoai: bước 2 hỏng mà kịch bản vẫn đi tiếp \(Lan: bấm Gia hạn\): locator\.click: Timeout 500ms/);
+  assert.equal(r.findings.length, 1, r.red);
+  assert.match(page(root), /<title>KHÔNG ĐẠT/);
+});
+
+test('điều cấm nằm ngoài chữ của trang: trong khung nhúng là đỏ; ở cửa sổ khác hay hộp thoại thì nhắc người xem', async () => {
+  const final = (outside) => ({ final: { who: 'Minh', text: 'Chưa mượn gì.', problem: null, image: 'anh/x.png', outside } });
+  const root = evidenceRepo({ before: { [MD]: VI_DU, [SCRIPT]: SPEC }, after: {} });
+  const run = (outside) => { replan(root, { items: results(only('K1', 'may-tinh', final(outside))), extraImage: 'anh/x.png' }); return check(root); };
+  assert.match((await run([{ where: 'khung nhúng', text: 'MÁY chiếu' }])).red, /K1, may-tinh: "Không được thấy" mà lại có trong khung nhúng: "Máy chiếu"/);
+  for (const where of ['cửa sổ khác', 'hộp thoại']) {
+    const r = await run([{ where, text: 'Máy chiếu của Lan' }]);
+    assert.equal(r.status, 'ok', r.red);
+    assert.match(r.notes.map((n) => n.message).join('\n'), new RegExp(`K1, may-tinh: điều không được thấy có ở ${where}: "Máy chiếu"`));
+    assert.match(page(root), new RegExp(`Cần anh xem[\\s\\S]*K1, Máy tính: điều không được thấy có ở ${where}`));
+  }
+  assert.deepEqual((await run([{ where: 'hộp thoại', text: 'Trả thiết bị?' }])).notes, [], 'hộp thoại không có chữ cấm thì không nhắc');
+});
+
+test('chữ bị cắt ở một chỗ mà còn hiện đủ ở chỗ khác: không nhắc', async () => {
+  const text = 'Máy chiếu, đang mượn\nTôi đang mượn\nMáy chiếu, đang mượn';
+  const root = evidenceRepo({ before: { [MD]: VI_DU, [SCRIPT]: SPEC }, after: {} });
+  replan(root, { items: results(only('V1', 'may-tinh', { final: { who: 'Lan', text, problem: null, image: 'anh/x.png', clipped: ['Máy chiếu, đang mượn'] } })), extraImage: 'anh/x.png' });
+  assert.deepEqual((await check(root)).notes, []);
+});
+
+test('cỡ thật của màn hình hiện cạnh ảnh, để người thấy "điện thoại" mà rộng như máy tính', async () => {
+  const root = evidenceRepo();
+  replan(root, { items: results(only('V1', 'dien-thoai', { final: { who: 'Lan', text: 'Máy chiếu, đang mượn', problem: null, image: 'anh/x.png', size: { width: 1280, height: 800 } } })), extraImage: 'anh/x.png' });
+  await check(root);
+  assert.match(page(root), /<h2>Điện thoại<\/h2>[\s\S]*màn hình 1280×800/);
+});
+
+test('lời mở đầu bị đổi: lên "Cần anh xem" kèm lời cũ và mới', async () => {
+  const old = VI_DU.replace('# Mượn thiết bị\n', '# Mượn thiết bị\nAi cũng chỉ thấy lượt của mình.\n');
+  const root = evidenceRepo({ before: { [MD]: old, [SCRIPT]: SPEC }, after: { [MD]: old.replace('Ai cũng', 'Trừ thủ kho, ai cũng') } });
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.red);
+  assert.match(r.notes.map((n) => n.message).join('\n'), /Lời mở đầu: tên việc hoặc lời mở đầu bị đổi/);
+  assert.match(page(root), /Cần anh xem[\s\S]*Ai cũng chỉ thấy[\s\S]*Trừ thủ kho[\s\S]*<h2>Ví dụ/);
+});
+
+test('vi-du.md bị dời ra ngoài thư mục bằng chứng: coi như việc bị xóa, check và trang mục lục đều nói', async () => {
+  const other = { 'bang-chung/tra/vi-du.md': VI_DU.replace('# Mượn', '# Trả'), 'bang-chung/tra/a.spec.ts': SPEC };
+  const root = evidenceRepo({ before: { [MD]: VI_DU, [SCRIPT]: SPEC, ...other }, after: {} });
+  assert.equal((await check(root, { mode: 'evidence', task: 'muon' })).status, 'ok');
+  fs.mkdirSync(path.join(root, 'ghi-chu'));
+  fs.renameSync(path.join(root, MD), path.join(root, 'ghi-chu/vi-du.txt'));
+  fs.unlinkSync(path.join(root, SCRIPT));
+  gitIn(root, 'add', '-A');
+  replan(root, { items: results((i) => i, { task: 'tra' }) });
+  const r = await check(root);
+  assert.equal(r.status, 'ok', r.red);
+  assert.match(r.notes.map((n) => `${n.file} ${n.message}`).join('\n'), /bang-chung\/muon\/vi-du\.md cả việc bị xóa cùng 2 ví dụ/);
+  assert.match(page(root, 'index'), /Cần anh xem[\s\S]*muon[\s\S]*cả việc bị xóa cùng 2 ví dụ/);
+  assert.ok(!fs.existsSync(path.join(root, 'bang-chung/ket-qua/muon.html')), 'trang cũ của việc đã mất không được nằm lại với chữ ĐẠT');
+});
+
+test('không chạy được lần nào vì cấu hình hỏng hay không còn việc: trang cũ không được nằm lại', async () => {
+  const breaks = [
+    (root) => write(root, { 'harness.json': '{ hỏng' }),
+    (root) => write(root, { 'harness.json': JSON.stringify({ version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'] }) }),
+    (root) => { for (const f of [MD, SCRIPT]) fs.unlinkSync(path.join(root, f)); },
+  ];
+  for (const breakIt of breaks) {
+    const root = evidenceRepo();
+    assert.equal((await check(root)).status, 'ok');
+    breakIt(root);
+    await runCheck({ root, mode: 'fast' });
+    assert.ok(fs.existsSync(path.join(root, 'bang-chung/ket-qua/muon.html')), '--fast không đụng tới trang');
+    await runCheck({ root, mode: 'evidence' });
+    assert.deepEqual(fs.readdirSync(path.join(root, 'bang-chung/ket-qua')).filter((f) => f.endsWith('.html')), []);
+  }
+});
+
+test('tên tệp ví dụ sai hoa thường: báo sai tên ở đúng việc đó, không báo nhầm .gitignore cho mọi việc', async () => {
+  const root = evidenceRepo({ after: { [MD]: VI_DU, [SCRIPT]: SPEC, 'bang-chung/tra/Vi-Du.md': VI_DU } });
+  const r = await check(root, { mode: 'fast' });
+  assert.match(r.red, /bang-chung\/tra\/Vi-Du\.md tệp ví dụ phải là/);
+  assert.doesNotMatch(r.red, /gitignore/);
+  assert.equal((await check(root, { mode: 'evidence', task: 'muon' })).status, 'ok');
+});
+
+// Trước đây đổi tên việc không được nhắc gì. Phép đo lát 2 cho thấy người duyệt không biết trang nào thay trang nào.
+test('đổi tên thư mục việc: vẫn so được với bản trước, và nói rõ tên cũ', async () => {
   const root = evidenceRepo({ before: { [MD]: VI_DU, [SCRIPT]: SPEC }, after: {} });
   fs.renameSync(path.join(root, 'bang-chung/muon'), path.join(root, 'bang-chung/muon-moi'));
   commitAll(root);
   replan(root, { items: results((i) => i, { task: 'muon-moi' }) });
   const r = await check(root);
   assert.equal(r.status, 'ok', r.red);
-  assert.deepEqual(r.notes, []);
-  assert.doesNotMatch(page(root, 'muon-moi'), /Cần anh xem/);
+  assert.deepEqual(r.notes.map((n) => n.message), ['việc này trước đây tên là muon']);
+  assert.match(page(root, 'muon-moi'), /Cần anh xem[\s\S]*trước đây tên là muon/);
+  assert.doesNotMatch(page(root, 'muon-moi'), /Ví dụ bị sửa|chưa có bản trước/);
 });
 
 test('trang: ví dụ không có kết quả vẫn hiện; có bước làm hộ, tệp sửa dở, người soát thì ghi rõ', async () => {

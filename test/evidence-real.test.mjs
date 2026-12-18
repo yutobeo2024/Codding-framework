@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { addHarness, EXAMPLE, exampleRepo } from './feature-repo.mjs';
 import { runInit } from '../init/init.mjs';
-import { commitAll, gitIn, makeRepo } from './helpers.mjs';
+import { commitAll, gitIn, makeRepo, write } from './helpers.mjs';
 import { target } from './init-helpers.mjs';
 
 const CHANNEL = process.platform === 'win32' ? 'msedge' : 'chrome';
@@ -27,6 +27,10 @@ const PAGES = {
   '/mo-mai': page(set + "new EventSource('/dong-su-kien'); a.textContent = 'Xong';"),
   '/dai': page(set + "a.textContent = 'Đầu trang'; document.body.insertAdjacentHTML('beforeend', '<div style=\\"height:5000px\\"></div><p>Cuối trang</p>');"),
   '/cat': page(set + "a.textContent = 'Máy chiếu, hạn 15/03/2026, đang mượn'; a.style.cssText = 'width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'; document.body.insertAdjacentHTML('beforeend', '<span style=\\"position:absolute;width:1px;height:1px;overflow:hidden\\">Chỉ cho trình đọc màn hình</span>');"),
+  '/an': page(set + "a.textContent = 'Xong'; document.body.insertAdjacentHTML('beforeend', '<p style=\\"opacity:0\\">Chữ trong suốt</p><p style=\\"font-size:0\\">Chữ cỡ không</p><p style=\\"position:absolute;left:-9999px\\">Chữ ngoài màn hình</p><p style=\\"color:transparent;background:linear-gradient(red,blue);background-clip:text\\">Chữ chuyển sắc</p>');"),
+  '/hoi-khi-roi': page(set + "a.textContent = 'Đang nhập dở'; addEventListener('beforeunload', (e) => e.preventDefault());"),
+  '/nhung': page(set + "a.textContent = 'Xong'; document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc=\\"<p>Máy chiếu trong khung</p>\\"></iframe>'); alert('Máy chiếu trong hộp thoại'); window.open('/cua-so');"),
+  '/cua-so': page(set + "a.textContent = 'Máy chiếu ở cửa sổ khác';"),
 };
 http.createServer((req, res) => {
   if (req.url === '/__thu/lam-lai') return res.end(JSON.stringify({ ok: true, run: process.env.GIA_MA ?? process.env.HARNESS_EVIDENCE_RUN }));
@@ -104,19 +108,40 @@ test('trang thật: chờ đủ dữ liệu rồi mới so; trang không yên l�
     ['mo-mai', '/mo-mai', ['- Phải thấy: "Xong"']],
     ['dai', '/dai', ['- Phải thấy: "Cuối trang"']],
     ['cat', '/cat', ['- Phải thấy: "đang mượn"', '- Phải thấy: "Chỉ cho trình đọc màn hình"']],
+    ['an', '/an', ['- Phải thấy: "Chữ trong suốt"', '- Phải thấy: "Chữ cỡ không"', '- Phải thấy: "Chữ ngoài màn hình"', '- Phải thấy: "Chữ chuyển sắc"']],
+    ['nhung', '/nhung', ['- Phải thấy: "Xong"', '- Không được thấy: "Máy chiếu"']],
   ]);
+  // Máy chủ của người khác, và lỗi do chính kịch bản ném ra cho giống "thiếu trình duyệt".
+  const spec = (name) => path.join(root, `bang-chung/${name}/vi-du.spec.ts`);
+  for (const [name, body] of [
+    ['noi-khac', "const khac = require('node:http').createServer((_, res) => res.end('<p>Xong</p>'));\n  await new Promise((xong) => khac.listen(0, '127.0.0.1', xong));\n  await step(page, 'Lan', 'mở trang', async () => { await page.goto('http://127.0.0.1:' + khac.address().port + '/'); });\n  khac.close();"],
+    // Trình duyệt chỉ hỏi "rời trang?" khi người dùng đã bấm vào trang.
+    ['roi-trang', "await step(page, 'Lan', 'nhập dở', async () => { await page.goto('/hoi-khi-roi'); await page.click('#a'); });\n  await step(page, 'Lan', 'sang trang khác', async () => { await page.goto('/mo-mai', { timeout: 5000 }); });"],
+    ['gia-thieu', "throw new Error(\"browserType.launch: Chromium distribution 'chrome-canary' is not found at C:/chrome.exe\");"],
+  ]) {
+    write(root, taskFiles(name, '/dai', ['- Phải thấy: "Xong"']));
+    fs.writeFileSync(spec(name), fs.readFileSync(spec(name), 'utf8').replace(/await step\(page[\s\S]*?\}\);\n\}\);/, () => `${body}\n});`));
+  }
   const { code, out } = await check(root);
   assert.equal(code, 1, out);
   const items = new Map(resultOf(root).items.map((i) => [i.task, i]));
   const problem = (task) => items.get(task).final.problem;
-  for (const task of ['cham', 'ro-cham', 'mo-mai', 'dai']) assert.equal(problem(task), null, task);
+  assert.deepEqual(items.get('roi-trang').final.outside, [], 'câu hỏi rời trang là của trình duyệt, không phải của app');
+  for (const task of ['cham', 'ro-cham', 'mo-mai', 'dai', 'roi-trang'])assert.equal(problem(task), null, task);
   assert.match(problem('khong-yen'), /quá 10 giây trang chưa yên \(chữ trên trang còn đổi\)/);
   assert.match(problem('cho-mai'), /quá 10 giây trang chưa yên \(còn chờ GET \/khong-tra-loi\)/);
   const red = [...out.matchAll(/LỖI \[evidence\] bang-chung\/([\w-]+)\//g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(red)].sort(), ['cho-mai', 'khong-yen', 'ro-cham'], out);
+  assert.deepEqual([...new Set(red)].sort(), ['cho-mai', 'gia-thieu', 'khong-yen', 'nhung', 'noi-khac', 'ro-cham'], out);
+  assert.match(problem('noi-khac'), /trang cuối ở http:\/\/127\.0\.0\.1:\d+, không phải bản chạy thử/);
+  assert.deepEqual(items.get('an').final.clipped.sort(), ['Chữ cỡ không', 'Chữ ngoài màn hình', 'Chữ trong suốt'].sort());
+  assert.deepEqual(items.get('nhung').final.outside.map((o) => o.where).sort(), ['cửa sổ khác', 'hộp thoại', 'khung nhúng']);
+  assert.match(out, /K1, may-tinh: "Không được thấy" mà lại có trong khung nhúng: "Máy chiếu"/);
+  assert.deepEqual(items.get('dai').final.size, { width: 1000, height: 700 });
   assert.deepEqual(items.get('cat').final.clipped, ['Máy chiếu, hạn 15/03/2026, đang mượn']);
   assert.deepEqual(items.get('dai').final.clipped, []);
-  assert.match(out, /K1, may-tinh: chữ bị cắt, người dùng có thể không đọc được: "đang mượn"/);
+  assert.match(out, /K1, may-tinh: chữ bị cắt hoặc bị ẩn, người dùng có thể không đọc được: "đang mượn"/);
+  assert.match(out, /an\/vi-du\.md:3: K1, may-tinh: chữ bị cắt hoặc bị ẩn[^\n]*"Chữ trong suốt", "Chữ cỡ không", "Chữ ngoài màn hình"/);
+  for (const where of ['cửa sổ khác', 'hộp thoại']) assert.ok(out.includes(`điều không được thấy có ở ${where}: "Máy chiếu"`), where);
   assert.ok(pngHeight(path.join(root, 'bang-chung/ket-qua', items.get('dai').final.image)) > 5000, 'ảnh phải là cả trang');
   assert.ok(!alive(Number(fs.readFileSync(path.join(root, 'pid.txt'), 'utf8'))), 'máy chủ chạy thử phải tắt');
 });
@@ -171,7 +196,7 @@ test('app mẫu cài lỗi lộ lượt mượn của người khác, máy chủ
   const file = 'src/features/loans/data/loans.ts';
   edit(root, file, 'eq(loans.borrowerId, viewer.id)', 'sql`true`');
   edit(root, file, "from 'drizzle-orm';", "from 'drizzle-orm';\nimport { sql } from 'drizzle-orm';");
-  edit(root, 'harness.json', 'playwright test"', 'playwright test -g ^K1"'); // chỉ cần K1; các ví dụ khác báo thiếu
+  edit(root, 'harness.json', 'playwright test"', 'playwright test -g K1"'); // chỉ cần K1; các ví dụ khác báo thiếu. Không dùng ^: shell của Windows nuốt mất nó
   for (let n = 1; n <= 5; n++) {
     const { out } = await check(root, [], { TRY_DELAY_MS: '400' });
     for (const screen of ['may-tinh', 'dien-thoai']) {

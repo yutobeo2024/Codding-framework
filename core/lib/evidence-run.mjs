@@ -60,6 +60,16 @@ function clearOld(out, tasks) {
 }
 
 /**
+ * Bỏ trang của những việc không có trong names, và mục lục. Việc đã đổi tên, đã xóa, hay cấu hình hỏng nên không
+ * chạy được: trang cũ còn nằm đó thì người mở ra vẫn đọc thấy chữ ĐẠT.
+ */
+export function dropPages(root, dir, names = []) {
+  const out = path.join(root, dir, RESULT_DIR);
+  if (!fs.existsSync(out)) return;
+  for (const f of fs.readdirSync(out)) if (f.endsWith('.html') && !names.includes(f.slice(0, -5))) fs.unlinkSync(path.join(out, f));
+}
+
+/**
  * Chạy evidence.command cho các việc tasks. only: chỉ chạy đúng một việc.
  * Trả { run, command, result, data, problem }: data là ket-qua.json đã đọc, problem là lý do không dùng được nó.
  */

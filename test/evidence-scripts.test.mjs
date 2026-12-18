@@ -49,6 +49,8 @@ test('giả lập mạng hoặc tự dựng trang: đỏ, kể cả ở tệp ph
     "await page.route('**/api/**', (r) => r.fulfill({}));", "await page.context().routeFromHAR('a.har');", "await page.setContent('<p>x</p>');",
     'await page.addInitScript(() => {});', "await page['route']('x', f);", "await page.routeWebSocket('x', f);", "await page.goto('data:text/html,<p>x</p>');",
     'const gia = page.setContent; await gia.call(page, x);',
+    "const { route: chan } = page; await chan.call(page, 'x', f);", 'const { goto, route } = page;', "await page./* a */route/* b */('x', f);", "await page./* a\u00A0*/ route('x', f);",
+    "await page.addScriptTag({ content: 'x' });", "await page.addStyleTag({ content: 'li { display: none }' });", "await page.exposeFunction('fetch', f);",
   ];
   for (const code of fakes) assert.match(read({ 'a.spec.ts': both(code) }).red, /a\.spec\.ts:2 .*(giả lập|tự dựng)/, code);
   assert.match(read({ 'a.spec.ts': both(), 'phu.ts': "export const gia = (page) => page.route('x', f);" }).red, /phu\.ts:1 .*giả lập/);
@@ -58,6 +60,30 @@ test('giả lập mạng hoặc tự dựng trang: đỏ, kể cả ở tệp ph
   assert.match(read(outside).red, /src\/thu\.ts:2 /, 'tệp phụ nằm ngoài thư mục bằng chứng');
   assert.equal(read({ 'a.spec.ts': both("// page.route( không dùng\n await step('gọi page.setContent(');") }).red, '');
   assert.equal(read({ 'a.spec.ts': HEAD + "import { app } from '../../src/app.ts';\n" + both(), 'src/app.ts': "app.route('/api', x);" }).red, '', 'route của máy chủ không phải giả lập');
+});
+
+test('hàm của chính kịch bản trùng tên route: không phải giả lập; page.route ở cùng tệp thì vẫn đỏ', () => {
+  const own = `${HEAD}const duong = { route: (ten) => '/' + ten };\nconst khac = { route(ten) { return ten; } };\n`;
+  const body = "await page.goto(duong.route('a')); await page.goto(khac.route('b'));";
+  assert.equal(read({ 'a.spec.ts': own + both(body) }).red, '');
+  assert.match(read({ 'a.spec.ts': `${own}${both(`${body} await page.route('x', f);`)}` }).red, /giả lập/);
+  assert.match(read({ 'a.spec.ts': `${own}${both("await nguoi.duong.route('x', f);")}` }).red, /giả lập/, 'duong ở đây là thuộc tính của thứ khác');
+});
+
+test('bước làm hộ viết vòng: khóa force trong ngoặc, tùy chọn để ở biến, waitForFunction', () => {
+  const kinds = (code) => read({ 'a.spec.ts': both(code) }).notes.V1?.map((n) => n.kind);
+  for (const code of ["const o = { ['force']: true }; await nut.click(o);", "await nut.click({ 'force': true });", 'const force = true; await nut.click({ force });']) assert.deepEqual(kinds(code), ['force'], code);
+  assert.deepEqual(kinds('await page.waitForFunction(() => { document.body.innerHTML = x; return true; });'), ['evaluate']);
+});
+
+test('tệp phụ có bước làm hộ: chỉ ghi cho ví dụ gọi tới nó, kể cả gọi qua hàm khác hay đổi tên khi import', () => {
+  const files = {
+    'a.spec.ts': `${HEAD}import { moTrang, muonNhanh as nhanh } from './phu.ts';\nconst chuanBi = (p) => nhanh(p);\ntest('V1 Mượn', async ({ page }) => { await chuanBi(page); });\ntest('K1 Không', async ({ page }) => { await moTrang(page); });`,
+    'phu.ts': "export const moTrang = (p) => p.goto('/');\nasync function goi(p) { await p.evaluate(() => 1); }\nexport async function muonNhanh(p) { await goi(p); }\n",
+  };
+  assert.deepEqual(Object.keys(read(files).notes), ['V1']);
+  const outside = { ...files, 'phu.ts': `${files['phu.ts']}page.evaluate(() => 1);\n` };
+  assert.deepEqual(Object.keys(read(outside).notes).sort(), ['K1', 'V1'], 'nằm ngoài mọi hàm thì ghi cho mọi ví dụ');
 });
 
 test('bước làm hộ: ghi chú đúng ở ví dụ dùng nó', () => {

@@ -53,7 +53,10 @@ export default class EvidenceReporter {
       steps, final: final && { ...final, image: image('harness:final:image', 'cuoi') },
     });
     this.noBrowser ??= [];
-    this.noBrowser.push(errors.map((e) => NO_BROWSER.exec(e)).find(Boolean) ?? null);
+    // Lỗi mở trình duyệt đến từ chính Playwright. Vết gọi đi qua tệp của repo là kịch bản tự ném lỗi trông giống vậy.
+    const evidenceDir = real(path.dirname(this.out)).replaceAll('\\', '/').toLowerCase();
+    const fromScript = (e) => `${e.stack ?? ''}\n${e.location?.file ?? ''}`.replaceAll('\\', '/').toLowerCase().includes(`${evidenceDir}/`);
+    this.noBrowser.push(result.errors.filter((e) => !fromScript(e)).map((e) => NO_BROWSER.exec(plain(e.message))).find(Boolean) ?? null);
   }
 
   onEnd() {
