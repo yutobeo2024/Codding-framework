@@ -16,11 +16,11 @@ const ROUTE = new RegExp(`^(${METHODS.join('|')}) (/\\S*)$`);
 const FIX = 'Sửa bảng theo mẫu: | Việc | Đường | Chưa đăng nhập | Chủ của dữ liệu | Người dùng khác |.';
 
 const tidy = (s) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
-const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(tidy);
-const isRule = (line) => /^\s*\|?[\s:|-]+$/.test(line) && line.includes('-');
+export const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(tidy);
+export const isRule = (line) => /^\s*\|?[\s:|-]+$/.test(line) && line.includes('-');
 
 /** Các khối dòng liền nhau bắt đầu bằng "|", bỏ qua khối code. */
-function tableBlocks(text) {
+export function tableBlocks(text) {
   const blocks = [];
   let current = null;
   let fence = null;

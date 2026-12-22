@@ -14,5 +14,6 @@ export const EXPECTED_RULES = [
   'migration-rollback', // nâng cấp thử trên dữ liệu cũ, rồi chạy bản code đang phát hành trên cấu trúc mới
   'permissions', // bảng "ai thấy gì", thử từng ô trên app thật
   'mutation', // làm sai từng chỗ trên dòng Nặng vừa đổi, xem test có bắt được không
+  'review', // việc Nặng có báo cáo soát của đúng bản này; đọc kết quả của mutation nên phải đứng sau nó
   'evidence', // ví dụ nghiệm thu chạy trên app thật, dựng trang cho chủ dự án xem
 ];

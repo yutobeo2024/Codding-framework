@@ -43,6 +43,7 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
 | `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
+| `results` | Kết quả các luật đã chạy trước luật này, theo thứ tự của `expected.mjs`. Chỉ `check.mjs` gán |
 | `level` | `{ heavy, reasons: [{ kind, file }], files }`, xem mục "Mức Nặng". Repo không khai `heavy` thì `heavy` là `false` |
 
 Trước các luật, lõi kiểm đường dẫn trong `harness.json` (`core/lib/config-paths.mjs`, mục `config` của báo cáo; `--validate` cũng chạy khi đứng trong kho git): `mainBranches[0]` phải là nhánh có thật (tại máy hoặc `origin/…`) khi repo đã có commit; `migrations[].files`, `migrations[].journal` phải khớp tệp; `exampleFeature` phải có tệp; `protectedTests` khai khác mặc định mà không khớp tệp nào trong khi repo có tệp test là đỏ, `concurrentTests` như vậy thì ghi chú. Thay đổi đang xét vừa dọn hết tệp khớp mẫu thì chỉ ghi chú; mục mà `harness.json` của thay đổi đó đã sửa hay gỡ thì không xét theo bản cũ.
@@ -147,6 +148,11 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 **Trang cũ:** `--full` và `--evidence` bỏ trang của việc không còn. Dừng sớm vì `harness.json` hỏng, không khai `evidence` hay không tính được mốc thì bỏ mọi trang trong `bang-chung/ket-qua/` (hoặc `dir` đã khai, nếu đọc được), để không trang nào còn ghi ĐẠT cho lần chạy không có thật.
 
+### Trang của một việc
+- Ngay dưới kết luận: ĐẠT thì có câu "Chỉ tính các ví dụ đã viết"; rồi một dòng nói đã có người soát hay chưa, dẫn xuống nguyên văn báo cáo ở cuối trang.
+- Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Việc thường hiện `<dir>/<việc>/soat.md`.
+- Ảnh từng bước ở màn rộng xếp một cột để đọc được chữ; màn hẹp (rộng tối đa 600, hoặc tên `dien-thoai` khi không biết cỡ) xếp lưới. Trang không có script, không gọi mạng.
+
 ### Cài đặt
 Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
 
@@ -159,8 +165,9 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 | Mã chỗ | `core/lib/site-id.mjs` | có |
 | Bảng quyền | `core/rules/permissions.mjs`, `core/permissions/run.mjs` | có |
 | Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
-| Độ mạnh của test | `core/rules/mutation.mjs` | có; chỗ chờ người soát mới chỉ được in ra, chưa chặn |
-| Báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có |
+| Độ mạnh của test | `core/rules/mutation.mjs` | có |
+| Người soát bắt buộc | `core/rules/review.mjs`, `core/lib/review-report.mjs` | có |
+| Trang ra mắt, bảng dữ liệu cá nhân | `core/launch.mjs`, `core/lib/launch-*.mjs`, `core/lib/personal-data.mjs`, xem mục "Trước khi ra mắt" | có |
 
 ### `harness.json`
 ```
@@ -268,6 +275,26 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
 - Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
 
+### Báo cáo soát (`review`)
+Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `vi-du.md`: NFC, bỏ BOM, nhận CRLF, bỏ qua khối code. Máy đọc đúng ba thứ, phần còn lại là lời cho người:
+
+| Phần | Dạng đúng |
+|---|---|
+| Mã nội dung | Một dòng `Mã nội dung: <16 chữ số hệ 16>` |
+| `## Tệp Nặng chưa xem` | Bắt buộc có. Ghi `Không có`, hoặc mỗi dòng `- đường/dẫn: vì sao` |
+| `## Phân xử` | Bảng `\| Mã \| Kết luận \| Dòng quyết định \| Lý do \|`. Kết luận là `vô hại`, `có hại`, `chưa rõ`. Không có gì phải phân xử thì bỏ được mục này |
+
+Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột Lý do được giữ nguyên.
+
+- **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
+- `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
+- Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
+- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
+- **`review` đọc kết quả của `mutation`** qua `ctx.results` (kết quả các luật đã chạy trước, do `check.mjs` gán), mỗi ghi chú còn `site` thành một lỗi. Khai `heavy.mutation` mà không thấy kết quả đó là đỏ.
+- **Đã gộp** thì `review` trả `ok`: CI đang ở nhánh `mainBranches[0]`, hoặc máy đang ở nhánh đó không còn commit chưa đẩy (`base.kind` là `parent`) và phần Nặng không có tệp nào đang sửa dở. Repo không có `origin` thì máy không biết commit ở nhánh chính đã qua PR hay chưa, nên coi là đã gộp. Khi đó `mutation` nhận lời phân xử của mọi báo cáo trong thay đổi, vì một lần đẩy có thể gồm nhiều PR.
+- Không nhận ngoại lệ: một dòng sẽ miễn cả việc soát. Khai ngoại lệ cho `review` là `harness.json` sai.
+- Máy chỉ biết có báo cáo và báo cáo còn mới. Người soát có độc lập thật hay không thì máy không biết, và kết quả nói đúng như vậy.
+
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
@@ -289,6 +316,53 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
+
+## Trước khi ra mắt (`--launch`)
+`check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.
+
+| Phần | Ở đâu |
+|---|---|
+| Chế độ `--launch` | `core/launch.mjs`. `check.mjs` đưa `runCheck` vào; tệp này không được import `check.mjs` |
+| Chấm từng mục | `core/lib/launch-items.mjs` |
+| Đọc `ra-mat.md` | `core/lib/launch-words.mjs` |
+| Dựng trang | `core/lib/launch-page.mjs` |
+| Đọc JUnit | `core/lib/junit.mjs` |
+| Cấu trúc bảng từ migration, bảng dữ liệu cá nhân | `core/lib/personal-data.mjs` |
+
+Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng chặn) hay `skipped` (chủ dự án bỏ qua, không chặn). Mục đã đạt mà có lời bỏ qua thì vẫn ghi là đạt.
+
+| Mã mục | Đạt khi |
+|---|---|
+| `kiem-du` | `--full` thoát 0 |
+| `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
+| `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
+| `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |
+| `ghim` | Mọi `package.json` có thư viện nằm trong một lockfile có trong git (kể cả lockfile của workspace ở thư mục cha); không có `*`, tên thẻ như `latest`, địa chỉ git không kèm mã commit |
+| `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh |
+| `du-lieu-ca-nhan` | Mọi bảng, mọi cột đã khai, và chủ dự án đã duyệt đúng bản đó. Thuộc phần máy, vì máy tự so được; riêng lời duyệt đọc từ `ra-mat.md` |
+| `tran-chi-tieu`, `hai-lop`, `khoa-rieng`, `sao-luu`, `nut-dung` | Chủ dự án ghi ngày. Đây là phần chủ dự án |
+
+### `harness.json`
+`"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
+- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không nhận `DATABASE_URL`.
+- Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
+
+### `ra-mat.md`
+Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp canh gác. Mẫu: `skills/an-toan/templates/ra-mat.md`. Máy nhận ra bốn bảng bằng đúng dòng tiêu đề:
+
+| Tiêu đề | Nghĩa |
+|---|---|
+| `Mã`, `Việc`, `Ngày` | Việc tự làm. Ngày trống là chưa làm |
+| `Mã chỗ lộ`, `Ngày` | Khóa đã đổi. Mã tính từ commit, tệp, dòng, loại, do `--launch` in ra |
+| `Mã nội dung`, `Ngày` | Bảng dữ liệu cá nhân đã duyệt. Mã tính từ nội dung cả tệp đó, nên sửa là phải duyệt lại |
+| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua |
+
+Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
+
+### Bảng dữ liệu cá nhân (`heavy.personalData`)
+`| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
+- Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
+- Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

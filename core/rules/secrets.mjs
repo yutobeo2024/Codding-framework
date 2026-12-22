@@ -7,7 +7,8 @@ const LEAKS_FOUND = 10; // mã riêng, vì mặc định gitleaks dùng chung m�
 const INSTALL = 'cài: Windows "winget install Gitleaks.Gitleaks", macOS "brew install gitleaks", Linux tải ở github.com/gitleaks/gitleaks/releases';
 const OWN_CONFIG = ['.gitleaks.toml', '.gitleaksignore'];
 
-function scan(root, args) {
+/** Chạy gitleaks, trả [{ file, line, endLine, type, commit }]. Không bao giờ trả giá trị. */
+export function scan(root, args) {
   // --ignore-gitleaks-allow: ghi chú "gitleaks:allow" trong code không tự miễn được, phải qua exceptions.
   const r = runFile('gitleaks', [...args, '--redact', '--ignore-gitleaks-allow', '--no-banner', '--no-color',
     '--log-level', 'error', '--exit-code', String(LEAKS_FOUND), '--report-format', 'json', '--report-path', '-'], { cwd: root });

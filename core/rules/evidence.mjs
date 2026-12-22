@@ -9,8 +9,9 @@ import { indexPage, taskPage } from '../lib/evidence-page.mjs';
 import { RESULT_DIR, dropPages, runScripts } from '../lib/evidence-run.mjs';
 import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
-import { git } from '../lib/git.mjs';
+import { codeVersion, git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { isMerged, readReports } from '../lib/review-report.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
 
 const EXAMPLES = 'vi-du.md';
@@ -128,10 +129,15 @@ function runFindings({ data, problem, result, command }) {
   return [];
 }
 
-function codeVersion(root) {
-  const head = git(root, ['rev-parse', '--short', 'HEAD']);
-  const dirty = git(root, ['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter(Boolean).length;
-  return { commit: head.code === 0 ? head.stdout.trim() : null, dirty };
+/** Báo cáo soát để hiện trên trang. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
+function reviewsOf(ctx, own) {
+  if (ctx.level.heavy && ctx.base.sha) {
+    const { id, reports, active } = readReports(ctx);
+    // Đã gộp thì luật review không đòi báo cáo nữa, trang cũng không được đòi.
+    return { heavyId: isMerged(ctx) ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
+  }
+  const text = ctx.read(own);
+  return { heavyId: null, reviews: text ? [{ file: own, text, old: false }] : [] };
 }
 
 function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
@@ -145,7 +151,7 @@ function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
     const { html, verdict, passed } = taskPage({
       ...t, out, screens: ctx.config.evidence.screens, items: own,
       problems: findings.filter((f) => !f.task || f.task === t.name),
-      review: ctx.read(`${dir}/${t.name}/soat.md`),
+      ...reviewsOf(ctx, `${dir}/${t.name}/soat.md`),
       run: { at, ...version, command: outcome && maskSecrets(outcome.command), ms: own.length ? own.reduce((n, i) => n + i.ms, 0) : null, tool: outcome?.data?.tool ?? null },
     });
     fs.writeFileSync(path.join(out, `${t.name}.html`), html);

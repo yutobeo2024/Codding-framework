@@ -9,9 +9,9 @@ export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA 
 const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
 const screenName = (s) => SCREEN_NAME[s] ?? s;
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc =(s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const seconds = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
-const when = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+export const when =(iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
 const STYLE = `
 :root{color-scheme:light}
@@ -25,13 +25,14 @@ p{margin:8px 0}.meta{color:#555;font-size:15px}.text{white-space:pre-wrap;margin
 .look{border:2px solid #c77700;border-radius:10px;padding:6px 18px 14px;margin:20px 0}.look h2{border:0;margin:10px 0 4px}
 .note{background:#fdf1d8;padding:8px 12px;border-radius:6px;margin:8px 0}.error{background:#fde7e9;padding:8px 12px;border-radius:6px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;margin:12px 0}
+.steps.wide{grid-template-columns:1fr;gap:28px}
 figure{margin:0}figcaption{font-size:15px;margin-bottom:6px}img{max-width:100%;border:1px solid #bbb;border-radius:4px;display:block}
 .final img{max-height:none}.checks{list-style:none;padding:0;margin:8px 0}.checks li{padding:3px 0}
 .phones{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .two>div,.quote{background:#f5f5f5;border-radius:6px;padding:8px 12px;white-space:pre-wrap}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #ddd}
 @media(max-width:640px){.two{grid-template-columns:1fr}}`;
 
-const shell = (title, body) => `<!doctype html>
+export const shell =(title, body) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head>
 <body>
 ${body}
@@ -39,7 +40,7 @@ ${body}
 `;
 
 const section = (title, items) => (items.length ? `<h2>${esc(title)}</h2>\n${items.join('\n')}` : '');
-const tag = (kind, text = VERDICT[kind]) => `<span class="tag ${kind}">${esc(text)}</span>`;
+export const tag =(kind, text = VERDICT[kind]) => `<span class="tag ${kind}">${esc(text)}</span>`;
 
 function picture(out, image, alt) {
   const file = imagePath(out, image);
@@ -75,6 +76,9 @@ const exampleKind = (model, e) => {
   return kind === 'pass' && model.problems.some((p) => !p.example) ? 'missing' : kind;
 };
 
+/** Màn hẹp thì xếp ảnh thành lưới; màn rộng mà xếp lưới thì chữ trong ảnh nhỏ tới mức không đọc được. */
+const isPhone = (screen, item) => (item?.final?.size?.width ? item.final.size.width <= 600 : screen === 'dien-thoai');
+
 function example(model, e) {
   const [main] = model.screens;
   const item = itemOf(model, e, main);
@@ -87,7 +91,7 @@ ${change ? `<p class="note">Lời ví dụ khác với bản trước:</p><div c
 ${(model.notes[e.id] ?? []).map((n) => `<p class="note">Lưu ý: ${esc(n.message)}.</p>`).join('\n')}
 ${errors.join('\n')}
 ${checks(e, item?.final)}
-${steps.length ? `<div class="steps">${steps.join('\n')}</div>` : ''}
+${steps.length ? `<div class="steps${isPhone(main, item) ? '' : ' wide'}">${steps.join('\n')}</div>` : ''}
 ${finalPicture(model.out, e, item)}
 </div>`;
 }
@@ -127,8 +131,22 @@ function attention(model) {
   return items.length ? `<div class="look"><h2>Cần anh xem</h2>${items.join('\n')}</div>` : '';
 }
 
+const REVIEW = 'nguoi-soat';
+
+/** Một dòng ngay dưới kết luận: đã có ai soát bản này chưa. */
+function reviewLine({ heavyId, reviews }) {
+  const link = (r) => `<a href="#${REVIEW}">${esc(r.file)}</a>`;
+  const valid = reviews.filter((r) => !r.old);
+  if (valid.length) return `<p>Có báo cáo của người soát: ${valid.map(link).join(', ')}. Máy không biết người soát có độc lập hay không.</p>`;
+  const old = reviews.map((r) => `${link(r)}: là soát bản cũ`).join('; ');
+  return `<p class="note"><strong>Chưa có người soát${old ? ' bản này' : ''}.</strong>${old ? ` ${old}.` : ''}${heavyId ? ` Việc này ở mức Nặng nên phải có báo cáo soát, mã của bản này là ${esc(heavyId)}.` : ''}</p>`;
+}
+
+const reviewSection = ({ reviews }) => (reviews.length ? `<div id="${REVIEW}">${section('Báo cáo của người soát', reviews.map((r) => `<h3><code>${esc(r.file)}</code>${r.old ? ` ${tag('missing', 'soát bản cũ')}` : ''}</h3><div class="text">${esc(r.text)}</div>`))}</div>` : '');
+
 /**
- * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, review, out, run: { at, commit, dirty, command, ms, tool } }.
+ * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, heavyId, reviews, out, run: { at, commit, dirty, command, ms, tool } }.
+ * heavyId: mã nội dung khi thay đổi này phải có báo cáo soát, không thì null. reviews: [{ file, text, old }], old là báo cáo của bản khác.
  * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
  */
 export function taskPage(model) {
@@ -140,13 +158,15 @@ export function taskPage(model) {
   const body = [
     `<h1>${esc(model.title)}</h1>`,
     `<div class="verdict ${verdict}">${VERDICT[verdict]}: ${passed} trên ${model.examples.length} ví dụ đạt</div>`,
+    verdict === 'pass' ? '<p>Chỉ tính các ví dụ đã viết. Điều chưa có ví dụ thì máy chưa kiểm.</p>' : '',
+    reviewLine(model),
     `<p class="meta">Chạy lúc ${esc(when(at))}, ${esc(version)}. ${dirty ? `<strong>Có ${dirty} tệp sửa dở chưa lưu vào bản code này.</strong>` : 'Không có tệp sửa dở.'}</p>`,
     ...general,
     attention(model),
     section('Ví dụ', model.examples.filter((e) => e.id[0] === 'V').map((e) => example(model, e))),
     section('Điều không được xảy ra', model.examples.filter((e) => e.id[0] === 'K').map((e) => example(model, e))),
     ...model.screens.slice(1).map((s) => otherScreen(model, s)),
-    section('Người soát độc lập', [model.review ? `<div class="text">${esc(model.review)}</div>` : '<p>Chưa có người soát.</p>']),
+    reviewSection(model),
     section('Cho kỹ sư', [`<p class="meta">Lệnh: <code>${esc(command ?? 'chưa chạy')}</code><br>Thời gian: ${ms === null ? 'không đo được' : seconds(ms)}<br>Công cụ: ${esc(tool ?? 'không rõ')}<br>Việc: <code>${esc(model.name)}</code></p>`]),
   ];
   return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed };

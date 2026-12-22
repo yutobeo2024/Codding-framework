@@ -14,6 +14,7 @@ export const DEFAULTS = {
   exampleFeature: null,
   evidence: null,
   heavy: null,
+  launch: null,
   exceptions: [],
 };
 
@@ -46,6 +47,7 @@ const TOP = {
   maxLines: [isObj, '{ limit, exclude }'],
   evidence: [(v) => v === null || isObj(v), '{ dir, command, screens } hoặc null'],
   heavy: [(v) => v === null || isObj(v), '{ paths, permissions, mutation, migrate, personalData } hoặc null'],
+  launch: [(v) => v === null || isObj(v), '{ command, tests } hoặc null'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
 };
 
@@ -70,6 +72,11 @@ const EVIDENCE = {
   dir: [isInside, 'thư mục trong repo, dùng "/", không có "/" ở cuối, ví dụ "bang-chung"'],
   command: [isStr, 'lệnh chạy mọi kịch bản, ví dụ "pnpm exec playwright test"', true],
   screens: [(v) => isStrList(v) && v.length > 0 && new Set(v).size === v.length && v.every((s) => /^[a-z0-9-]+$/.test(s)), 'danh sách tên cỡ màn hình không trùng, chữ thường không dấu, ví dụ ["may-tinh", "dien-thoai"]', true],
+};
+const LAUNCH_TESTS = ['loi-kin', 'dau-vao-lon', 'goi-don-dap', 'phien-het-han', 'tieu-de-bao-mat'];
+const LAUNCH = {
+  command: [(v) => isStr(v) && v.includes('{out}'), 'lệnh chạy test và ghi báo cáo JUnit vào {out}, ví dụ "pnpm exec vitest run --reporter=junit --outputFile={out}"', true],
+  tests: [(v) => isObj(v) && Object.entries(v).every(([k, name]) => LAUNCH_TESTS.includes(k) && isStr(name)), `{ mã mục: tên đầy đủ của test }, mã là một trong: ${LAUNCH_TESTS.join(', ')}`],
 };
 const orNull = (ok) => (v) => v === null || ok(v);
 const HEAVY = {
@@ -112,7 +119,7 @@ function fillHeavy(heavy) {
 
 // Ngoại lệ miễn theo tệp, quá rộng cho các phép kiểm này: một dòng sẽ miễn luôn mọi ví dụ, mọi ô của bảng quyền,
 // hay mọi chỗ test không giữ được trong tệp.
-const NO_EXCEPTIONS = ['evidence', 'permissions', 'mutation'];
+const NO_EXCEPTIONS = ['evidence', 'permissions', 'mutation', 'review'];
 const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => !NO_EXCEPTIONS.includes(id));
 const EXCEPTION = {
   rule: [(v) => WITH_EXCEPTIONS.includes(v), `một trong: ${WITH_EXCEPTIONS.join(', ')}`, true],
@@ -159,6 +166,7 @@ export function parseConfig(text) {
   if (Array.isArray(raw.exceptions)) raw.exceptions.forEach((e, i) => checkException(e, `${CONFIG_FILE}.exceptions[${i}]`, errors));
   if (isObj(raw.maxLines)) checkShape(raw.maxLines, MAX_LINES, `${CONFIG_FILE}.maxLines`, errors);
   if (isObj(raw.evidence)) checkShape(raw.evidence, EVIDENCE, `${CONFIG_FILE}.evidence`, errors);
+  if (isObj(raw.launch)) checkShape(raw.launch, LAUNCH, `${CONFIG_FILE}.launch`, errors);
   if (isObj(raw.heavy)) checkHeavy(raw, errors);
   if (raw.profile === 'typescript' && Array.isArray(raw.packages)) {
     if (!raw.packages.length) errors.push(`${CONFIG_FILE}.packages: profile typescript cần ít nhất một package`);
@@ -168,5 +176,6 @@ export function parseConfig(text) {
   }
   if (errors.length) return { config: null, errors };
   const evidence = raw.evidence ? { dir: EVIDENCE_DIR, ...raw.evidence } : null;
-  return { config: { ...DEFAULTS, ...raw, evidence, heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
+  const launch = raw.launch ? { tests: {}, ...raw.launch } : null;
+  return { config: { ...DEFAULTS, ...raw, evidence, launch, heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
 }

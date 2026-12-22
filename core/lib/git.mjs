@@ -23,7 +23,8 @@ function isShallow(root) {
   return git(root, ['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
 }
 
-function currentBranch(root) {
+/** Tên nhánh đang đứng; null khi đứng ở một commit rời, như bản gộp thử của PR trên CI. */
+export function currentBranch(root) {
   const r = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   return r.code === 0 ? r.stdout.trim() : null;
 }
@@ -145,6 +146,13 @@ export function listFiles(root, staged = false) {
 /** Mọi tệp ở mốc. Mốc rỗng thì không có tệp nào. */
 export function listFilesAt(root, sha) {
   return sha ? splitZ(mustRun(root, ['ls-tree', '-r', '--name-only', '-z', sha])) : [];
+}
+
+/** Bản code đang xét, để in lên trang: { commit, dirty }. dirty là số tệp sửa dở, không kể các tệp trong except. */
+export function codeVersion(root, except = []) {
+  const head = git(root, ['rev-parse', '--short', 'HEAD']);
+  const changed = git(root, ['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter((l) => l && !except.includes(l.slice(3)));
+  return { commit: head.code === 0 ? head.stdout.trim() : null, dirty: changed.length };
 }
 
 /** Nội dung tệp ở một commit, hoặc trong index khi ref = ''. Không có thì trả null. */

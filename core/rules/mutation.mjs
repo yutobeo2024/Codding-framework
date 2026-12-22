@@ -8,6 +8,7 @@ import { changedLines, toLines, toRanges } from '../lib/changed-lines.mjs';
 import { runTree } from '../lib/evidence-run.mjs';
 import { judgeFile, reportProblem, sameSource } from '../lib/mutation-judge.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { verdictBook } from '../lib/review-report.mjs';
 import { lineSite } from '../lib/site-id.mjs';
 import { isJs } from '../lib/source.mjs';
 
@@ -64,7 +65,14 @@ export default {
 
     const findings = [];
     const notes = [];
-    const ask = (file, line, site, why) => { notes.push({ file, line, site, message: `${why}. Người soát phân xử [mã ${site}]` }); };
+    const verdictOf = verdictBook(ctx);
+    let settled = 0;
+    // Ghi chú còn mang site là chỗ còn chờ: luật review đọc chúng rồi chặn.
+    const ask = (file, line, site, why) => {
+      const verdict = verdictOf(site);
+      if (verdict?.ok) { settled++; notes.push({ file, line, message: `${why}. ${verdict.text} [mã ${site}]` }); return; }
+      notes.push({ file, line, site, message: `${why}. Người soát phân xử [mã ${site}]${verdict ? `. ${verdict.text}` : ''}` });
+    };
     const askLine = (t, n, kind, why) => ask(t.file, n, lineSite(t.file, ctx.read(t.file), n, kind), `${why}: ${quote(toLines(ctx.read(t.file))[n - 1])}`);
     for (const t of targets) {
       for (const n of t.removed) ask(t.oldFile, n, lineSite(t.oldFile, ctx.readBase(t.oldFile), n, 'deleted'), `dòng bị xóa (số dòng ở bản trước): ${quote(toLines(ctx.readBase(t.oldFile))[n - 1])}`);
@@ -77,7 +85,9 @@ export default {
     const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: 'Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.' }] });
     if (problem) return broken(code[0].file, `không thử được độ mạnh của test: ${problem}`);
     if (timedOut) {
-      for (const t of targets) for (const n of t.after) askLine(t, n, 'untested', 'chưa thử vì hết giờ');
+      // Cùng loại mã với dòng không có cách làm sai, để lời phân xử ở máy còn dùng được khi CI chạy đủ giờ.
+      for (const t of targets) for (const n of t.after) askLine(t, n, 'no-mutant', 'chưa thử vì hết giờ');
+      if (!notes.some((n) => n.site)) return { status: 'ok', reason: `chạy quá ${minutes} phút, nhưng người soát đã ghi vô hại cho cả ${settled} dòng`, notes };
       return { status: 'unchecked', reason: `chạy quá ${minutes} phút; chia nhỏ thay đổi, hoặc người soát phân xử từng dòng`, notes };
     }
 
@@ -92,12 +102,16 @@ export default {
       caught += r.caught;
       for (const m of r.weak) {
         const what = m.status === 'NoCoverage' ? 'không test nào chạy qua chỗ này' : `đổi ${quote(m.from)} thành ${quote(m.to)} mà test vẫn xanh`;
-        findings.push({ file: t.file, line: m.line, site: m.site, message: `${what} [mã ${m.site}]`, fix: 'Thêm một test đỏ khi chỗ này sai. Không sửa code chỉ để né phép kiểm.' });
+        // Không test nào chạy qua thì chưa có gì để phân xử: phải có test.
+        const verdict = m.status === 'Survived' ? verdictOf(m.site) : null;
+        if (verdict?.ok) { settled++; notes.push({ file: t.file, line: m.line, message: `${what}. ${verdict.text} [mã ${m.site}]` }); continue; }
+        findings.push({ file: t.file, line: m.line, site: m.site, message: `${what} [mã ${m.site}]${verdict ? `. ${verdict.text}` : ''}`, fix: 'Thêm một test đỏ khi chỗ này sai. Không sửa code chỉ để né phép kiểm.' });
       }
       for (const m of r.untried) ask(t.file, m.line, m.site, `công cụ bỏ qua chỗ này (${m.status}): ${quote(m.from)}`);
       for (const n of r.silent) askLine(t, n, 'no-mutant', 'máy không có cách làm sai dòng này');
     }
-    const waiting = notes.length ? `, ${notes.length} chỗ chờ người soát` : '';
-    return { status: findings.length ? 'fail' : 'ok', reason: `test bắt được ${caught} chỗ làm sai${waiting}`, findings, notes };
+    const waiting = notes.filter((n) => n.site).length;
+    const parts = [`test bắt được ${caught} chỗ làm sai`, settled && `${settled} chỗ người soát ghi vô hại`, waiting && `${waiting} chỗ chờ người soát`];
+    return { status: findings.length ? 'fail' : 'ok', reason: parts.filter(Boolean).join(', '), findings, notes };
   },
 };
