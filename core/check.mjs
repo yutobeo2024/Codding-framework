@@ -176,6 +176,7 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
   const ctx = buildContext({ root, mode, task, staged, ci, config, base });
   results.push(configPathsResult(ctx));
+  ctx.results = results; // kết quả các luật đã chạy trước, để luật review biết còn chỗ nào chờ phân xử
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
   for (const rule of rules) {
     const r = await runRule(rule, ctx, shared);

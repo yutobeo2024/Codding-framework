@@ -23,7 +23,8 @@ function isShallow(root) {
   return git(root, ['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
 }
 
-function currentBranch(root) {
+/** Tên nhánh đang đứng; null khi đứng ở một commit rời, như bản gộp thử của PR trên CI. */
+export function currentBranch(root) {
   const r = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   return r.code === 0 ? r.stdout.trim() : null;
 }

@@ -17,6 +17,11 @@ Soát theo thứ tự. Phần nào repo không có thì ghi là không có, đ�
 4. **Đọc diff** cùng đoạn code quanh nó, **dòng bị xóa trước**: dòng cũ bảo đảm điều gì, điều đó còn đúng trên mọi đường tới chỗ này không. Đường, tham số, bảng mới thì so với cái cùng loại đã có: thiếu lớp kiểm nào mà cái kia có. Trạng thái có lúc kết thúc (phiên, quyền, lượt mượn, bản ghi đã xóa) thì tìm luồng khác còn nhận nó. Tìm lỗi logic: biên, rỗng, làm cùng lúc, nơi khác đang gọi hàm vừa đổi. Tìm lỗi bảo mật: dữ liệu vào chưa kiểm, thiếu kiểm quyền, đọc được dữ liệu của người khác, lộ bí mật hay dữ liệu cá nhân trong log. Repo có `an-toan/` thì gắn mã luật.
 5. **Xem thứ máy chỉ in ra cho người:** test bị đổi hay bớt, ví dụ bị sửa so với bản trước, tệp canh gác bị đổi, tệp dài bị cắt kiểu "phần 1, phần 2", tệp `index` xuất nhiều hơn mức cần.
 
+6. **Việc Nặng** (`check` in "MỨC NẶNG" ở đầu kết quả), làm thêm:
+   - Thử **bảng mới và tham số mới trên đường cũ**: máy biết đường, không biết tham số. Gọi đường cũ kèm tham số vừa thêm (kiểu `?borrowerId=`) bằng tài khoản người khác; tìm đường đọc nào trả ra bảng vừa thêm mà không lọc theo người.
+   - Đọc **mọi** tệp Nặng vừa đổi. Tệp nào chưa xem thì ghi tên, đừng ghi "Không có".
+   - Phân xử từng chỗ `check --full` nêu kèm `[mã …]`: đọc dòng đó rồi tự hỏi làm sai ở đây thì người dùng gặp gì, có gì chặn không. `vô hại` chỉ khi chỉ ra được dòng code hiện có quyết định điều đó. Không chắc thì `chưa rõ`. "Không test nào chạy qua" thì không phân xử được, phải có test.
+
 **Mỗi phát hiện phải tái hiện được:** một lệnh, các bước bấm, hoặc một test đỏ, kèm điều bạn đã thấy. Không tái hiện được thì để ở mục "Nghi ngờ". Không tìm ra gì thì nói vậy; đừng bịa cho đủ số.
 
 Muốn viết thử một test hay sửa thử một dòng thì làm trong một bản sao ở thư mục tạm. Chỉ tắt tiến trình do bạn mở. Không đọc `.env`. Không xóa gì; muốn dọn thì liệt kê đường dẫn. Theo `REVIEW.md` nếu repo có.
@@ -26,3 +31,19 @@ Báo cáo:
 2. **Nghi ngờ**, chưa tái hiện được.
 3. **Đã thử gì mà không hỏng**, và phần nào chưa thử được.
 4. Một câu: "Con người nên xem kỹ nhất: …".
+
+Việc Nặng thì thêm ba phần dưới đây, đúng từng chữ và từ đầu dòng, không đặt trong khối code: máy đọc chúng. Mã nội dung chép từ dòng thứ hai của kết quả `check --full`. Không có chỗ nào phải phân xử thì bỏ mục "Phân xử".
+
+```
+Mã nội dung: 0123456789abcdef
+
+## Tệp Nặng chưa xem
+Không có
+
+## Phân xử
+| Mã | Kết luận | Dòng quyết định | Lý do |
+|---|---|---|---|
+| 0a1b2c3d4e | vô hại | src/money/fee.ts:12 | dòng 12 đã chặn số âm trước khi tới đây |
+```
+
+Còn tệp chưa xem thì thay "Không có" bằng mỗi dòng `- đường/dẫn: vì sao`. Kết luận là `vô hại`, `có hại` hoặc `chưa rõ`; dòng quyết định là `tệp:dòng` có thật trong bản đang xét.

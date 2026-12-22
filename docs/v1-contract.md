@@ -43,6 +43,7 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
 | `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
+| `results` | Kết quả các luật đã chạy trước luật này, theo thứ tự của `expected.mjs`. Chỉ `check.mjs` gán |
 | `level` | `{ heavy, reasons: [{ kind, file }], files }`, xem mục "Mức Nặng". Repo không khai `heavy` thì `heavy` là `false` |
 
 Trước các luật, lõi kiểm đường dẫn trong `harness.json` (`core/lib/config-paths.mjs`, mục `config` của báo cáo; `--validate` cũng chạy khi đứng trong kho git): `mainBranches[0]` phải là nhánh có thật (tại máy hoặc `origin/…`) khi repo đã có commit; `migrations[].files`, `migrations[].journal` phải khớp tệp; `exampleFeature` phải có tệp; `protectedTests` khai khác mặc định mà không khớp tệp nào trong khi repo có tệp test là đỏ, `concurrentTests` như vậy thì ghi chú. Thay đổi đang xét vừa dọn hết tệp khớp mẫu thì chỉ ghi chú; mục mà `harness.json` của thay đổi đó đã sửa hay gỡ thì không xét theo bản cũ.
@@ -159,8 +160,9 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 | Mã chỗ | `core/lib/site-id.mjs` | có |
 | Bảng quyền | `core/rules/permissions.mjs`, `core/permissions/run.mjs` | có |
 | Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
-| Độ mạnh của test | `core/rules/mutation.mjs` | có; chỗ chờ người soát mới chỉ được in ra, chưa chặn |
-| Báo cáo soát, trang ra mắt | mỗi phần một luật trong `core/rules/` | chưa có |
+| Độ mạnh của test | `core/rules/mutation.mjs` | có |
+| Người soát bắt buộc | `core/rules/review.mjs`, `core/lib/review-report.mjs` | có |
+| Trang ra mắt | `core/launch.mjs` | chưa có |
 
 ### `harness.json`
 ```
@@ -267,6 +269,26 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Lệnh không nhận `DATABASE_URL` lẫn `DATABASE_URL_TEST`: nhiều lượt test chạy song song sẽ giẫm lên nhau.
 - Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
 - Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
+
+### Báo cáo soát (`review`)
+Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `vi-du.md`: NFC, bỏ BOM, nhận CRLF, bỏ qua khối code. Máy đọc đúng ba thứ, phần còn lại là lời cho người:
+
+| Phần | Dạng đúng |
+|---|---|
+| Mã nội dung | Một dòng `Mã nội dung: <16 chữ số hệ 16>` |
+| `## Tệp Nặng chưa xem` | Bắt buộc có. Ghi `Không có`, hoặc mỗi dòng `- đường/dẫn: vì sao` |
+| `## Phân xử` | Bảng `\| Mã \| Kết luận \| Dòng quyết định \| Lý do \|`. Kết luận là `vô hại`, `có hại`, `chưa rõ`. Không có gì phải phân xử thì bỏ được mục này |
+
+Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột Lý do được giữ nguyên.
+
+- **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
+- `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
+- Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
+- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
+- **`review` đọc kết quả của `mutation`** qua `ctx.results` (kết quả các luật đã chạy trước, do `check.mjs` gán), mỗi ghi chú còn `site` thành một lỗi. Khai `heavy.mutation` mà không thấy kết quả đó là đỏ.
+- **Đã gộp** thì `review` trả `ok`: CI đang ở nhánh `mainBranches[0]`, hoặc máy đang ở nhánh đó và không còn commit chưa đẩy (`base.kind` là `parent`). Khi đó `mutation` nhận lời phân xử của mọi báo cáo trong thay đổi, vì một lần đẩy có thể gồm nhiều PR.
+- Ngoại lệ không miễn được luật này: lỗi của nó không có trường `file`, tên tệp nằm trong lời.
+- Máy chỉ biết có báo cáo và báo cáo còn mới. Người soát có độc lập thật hay không thì máy không biết, và kết quả nói đúng như vậy.
 
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.

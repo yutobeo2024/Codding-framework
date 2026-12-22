@@ -14,7 +14,11 @@ const KINDS = {
 };
 const MAX_NAMES = 5;
 
+/** Báo cáo soát. Không bao giờ tính vào mức Nặng: nếu tính thì viết báo cáo làm đổi chính mã phải ghi trong đó. */
+export const isReport = (file) => /^soat\/[^/]+\.md$/.test(file);
+
 function kindOf(file, { heavy, migrations, protectedTests }) {
+  if (isReport(file)) return null;
   if (declaredFiles(heavy).includes(file)) return 'declared';
   if (matchAny(file, migrations.flatMap((m) => [m.files, m.journal].filter(Boolean)))) return 'migration';
   // Test không tính: thêm test sau khi soát thì không phải soát lại. Bớt test đã có luật tests-kept giữ.
@@ -34,7 +38,7 @@ export function heavyLevel({ changes, config }) {
     const found = names.map((file) => ({ kind: kindOf(file, config), file })).filter((r) => r.kind);
     if (!found.length) continue;
     reasons.push(found.at(-1));
-    for (const n of names) files.add(n);
+    for (const n of names) if (!isReport(n)) files.add(n);
   }
   const byName = (a, b) => (a < b ? -1 : 1);
   return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files].sort(byName) };
