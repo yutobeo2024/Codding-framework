@@ -11,6 +11,7 @@ import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mj
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
 import { git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { readReports } from '../lib/review-report.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
 
 const EXAMPLES = 'vi-du.md';
@@ -134,6 +135,16 @@ function codeVersion(root) {
   return { commit: head.code === 0 ? head.stdout.trim() : null, dirty };
 }
 
+/** Báo cáo soát để hiện trên trang. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
+function reviewsOf(ctx, own) {
+  if (ctx.level.heavy) {
+    const { id, reports, active } = readReports(ctx);
+    return { heavyId: id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
+  }
+  const text = ctx.read(own);
+  return { heavyId: null, reviews: text ? [{ file: own, text, old: false }] : [] };
+}
+
 function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
   const out = path.join(ctx.root, dir, RESULT_DIR);
   fs.mkdirSync(out, { recursive: true });
@@ -145,7 +156,7 @@ function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
     const { html, verdict, passed } = taskPage({
       ...t, out, screens: ctx.config.evidence.screens, items: own,
       problems: findings.filter((f) => !f.task || f.task === t.name),
-      review: ctx.read(`${dir}/${t.name}/soat.md`),
+      ...reviewsOf(ctx, `${dir}/${t.name}/soat.md`),
       run: { at, ...version, command: outcome && maskSecrets(outcome.command), ms: own.length ? own.reduce((n, i) => n + i.ms, 0) : null, tool: outcome?.data?.tool ?? null },
     });
     fs.writeFileSync(path.join(out, `${t.name}.html`), html);

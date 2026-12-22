@@ -148,6 +148,11 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 **Trang cũ:** `--full` và `--evidence` bỏ trang của việc không còn. Dừng sớm vì `harness.json` hỏng, không khai `evidence` hay không tính được mốc thì bỏ mọi trang trong `bang-chung/ket-qua/` (hoặc `dir` đã khai, nếu đọc được), để không trang nào còn ghi ĐẠT cho lần chạy không có thật.
 
+### Trang của một việc
+- Ngay dưới kết luận: ĐẠT thì có câu "Chỉ tính các ví dụ đã viết"; rồi một dòng nói đã có người soát hay chưa, dẫn xuống nguyên văn báo cáo ở cuối trang.
+- Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Việc thường hiện `<dir>/<việc>/soat.md`.
+- Ảnh từng bước ở màn rộng xếp một cột để đọc được chữ; màn hẹp (rộng tối đa 600, hoặc tên `dien-thoai` khi không biết cỡ) xếp lưới. Trang không có script, không gọi mạng.
+
 ### Cài đặt
 Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
 
