@@ -155,6 +155,24 @@ test('chỉ sửa test, chưa khai, bản nhanh', async () => {
   assert.equal((await runRule(rule, plain)).status, 'not-applicable');
 });
 
+test('mốc chưa khai heavy.mutation (vừa cài hoặc vừa bật): chưa áp dụng; khai rồi, hay mốc hỏng, thì vẫn đo', async () => {
+  const weak = [mutant(STRICTER, 3, 'days < 0', 'false', 'Survived')];
+  const report = { 'bao-cao.json': { schemaVersion: '1.0', files: { 'src/a.ts': { language: 'typescript', source: STRICTER, mutants: weak } } } };
+  const from = async (oldConfig) => {
+    const root = branchRepo({ '.gitignore': IGNORED, 'cong-cu.mjs': TOOL, 'src/a.ts': OLD, 'harness.json': oldConfig }, CONFIG);
+    write(root, { 'src/a.ts': STRICTER, 'harness.json': { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], ...CONFIG } });
+    commitAll(root);
+    write(root, report);
+    return runRule(rule, root);
+  };
+  for (const old of [{ version: '1.0.0' }, { version: '1.0.0', heavy: { paths: ['src/**'] } }]) {
+    const r = await from(old);
+    assert.equal(r.status, 'not-applicable', messages(r.findings));
+    assert.match(r.reason, /bản trước chưa khai heavy\.mutation/);
+  }
+  for (const old of [{ version: '1.0.0', ...CONFIG }, '{ hỏng']) assert.equal((await from(old)).status, 'fail');
+});
+
 test('gộp dòng liền nhau thành dải', () => {
   assert.deepEqual(toRanges([3, 4, 5, 9]), [[3, 5], [9, 9]]);
   assert.deepEqual(toRanges([]), []);

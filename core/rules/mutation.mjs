@@ -20,6 +20,12 @@ const quote = (text) => {
   return `"${one.length > WIDTH ? `${one.slice(0, WIDTH)}…` : one}"`;
 };
 
+/** Bản trước đã khai heavy.mutation chưa. Đọc không được thì coi như đã khai, để vẫn đo. */
+function declaredBefore(text) {
+  if (text === null) return false;
+  try { return Boolean(JSON.parse(text)?.heavy?.mutation); } catch { return true; }
+}
+
 /** Các tệp code Nặng vừa đổi: [{ file, oldFile, after, removed }]. Migration và bảng khai báo có phép kiểm riêng. */
 function heavyCode(ctx) {
   const names = new Set(ctx.level.reasons.filter((r) => r.kind === 'paths').map((r) => r.file));
@@ -58,6 +64,8 @@ export default {
     const mutation = ctx.config.heavy?.mutation;
     if (!mutation) return { status: 'not-applicable', reason: 'harness.json không khai heavy.mutation' };
     if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có dòng nào là vừa đổi' };
+    // Vừa cài hay vừa bật thì code đang có là vạch xuất phát. CI của PR cũng chấm theo harness.json của nhánh chính.
+    if (!declaredBefore(ctx.readBase('harness.json'))) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy.mutation; đo từ thay đổi kế tiếp' };
     const targets = heavyCode(ctx);
     if (!targets.length) return { status: 'ok', reason: 'không có dòng code Nặng nào đổi' };
     const count = targets.reduce((n, t) => n + t.after.length + t.removed.length, 0);

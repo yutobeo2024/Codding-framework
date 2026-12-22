@@ -268,6 +268,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 `errorClasses`: bỏ qua đúng những chuỗi là tham số trực tiếp của `new <Lớp>(…)`. Chuỗi khác vẫn tính, kể cả chuỗi nằm sâu hơn trong tham số. Dòng chỉ còn chuỗi bị bỏ qua thì coi như chưa thử, vì mã lỗi trên dòng đó không ai làm sai.
 
 - Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
+- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo.
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
