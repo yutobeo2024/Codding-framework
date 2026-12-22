@@ -249,6 +249,20 @@ test('đã gộp: nhánh chính nhận hai PR trong một lần đẩy, không �
   assert.equal((await run(root, { ci: true, base: before })).status, 'fail', 'CI của PR không đứng ở nhánh chính');
 });
 
+test('đứng ở nhánh chính mà code Nặng còn sửa dở: chưa phải đã gộp, vẫn đòi báo cáo; tệp thường sửa dở thì không', async () => {
+  const root = repo();
+  gitIn(root, 'switch', '-q', 'main');
+  gitIn(root, 'merge', '-q', '--ff-only', 'feat/x');
+  write(root, { 'ghi-chu.md': 'chữ thường\n' });
+  assert.match((await run(root)).reason, /đã gộp/);
+  write(root, { 'src/moi.ts': 'export const FEE = 9;\n' });
+  assert.match((await run(root)).red, /chưa có báo cáo soát/, 'tệp Nặng mới, chưa git add');
+  commitAll(root);
+  assert.match((await run(root)).reason, /đã gộp/);
+  write(root, { 'src/a.ts': 'export const MAX = 99;\n' });
+  assert.match((await run(root)).red, /chưa có báo cáo soát/, 'tệp Nặng có sẵn, đang sửa');
+});
+
 test('trang bằng chứng không đòi báo cáo soát khi luật này không đòi: đã gộp, hay repo chưa có mốc', async () => {
   const settings = { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } };
   const root = evidenceRepo();

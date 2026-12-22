@@ -1,7 +1,7 @@
 // Đọc báo cáo soát soat/<tên>.md: mã nội dung, tệp chưa xem, lời phân xử. Ngữ pháp: docs/v1-contract.md của kho bộ khung.
 // Dòng trông giống mà sai dạng là lỗi: lặng lẽ bỏ qua thì người soát tưởng đã ghi mà máy không nhận.
 import { FENCE, fold, normalizeText } from './examples.mjs';
-import { currentBranch } from './git.mjs';
+import { currentBranch, git } from './git.mjs';
 import { contentId, isReport } from './heavy.mjs';
 
 export const HARMLESS = 'vô hại';
@@ -113,8 +113,12 @@ export function parseReport(raw) {
 }
 
 /** Thay đổi đã nằm ở nhánh chính: đã qua phép kiểm ở PR, và một lần đẩy có thể gồm nhiều PR nên không còn một mã chung. */
-export function isMerged({ ci, base, root, config }) {
-  return ci ? currentBranch(root) === config.mainBranches[0] : base.kind === 'parent';
+export function isMerged({ ci, base, root, config, level }) {
+  if (ci) return currentBranch(root) === config.mainBranches[0];
+  if (base.kind !== 'parent') return false;
+  // Đứng ở nhánh chính mà phần Nặng còn sửa dở thì chưa qua PR nào.
+  const pending = level.files.length ? git(root, ['--literal-pathspecs', 'status', '--porcelain', '--untracked-files=all', '--', ...level.files]) : { code: 0, stdout: '' };
+  return pending.code === 0 && !pending.stdout.trim();
 }
 
 /**

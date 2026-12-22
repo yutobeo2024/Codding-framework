@@ -78,7 +78,7 @@ const LAUNCH = {
   command: [(v) => isStr(v) && v.includes('{out}'), 'lệnh chạy test và ghi báo cáo JUnit vào {out}, ví dụ "pnpm exec vitest run --reporter=junit --outputFile={out}"', true],
   tests: [(v) => isObj(v) && Object.entries(v).every(([k, name]) => LAUNCH_TESTS.includes(k) && isStr(name)), `{ mã mục: tên đầy đủ của test }, mã là một trong: ${LAUNCH_TESTS.join(', ')}`],
 };
-const orNull =(ok) => (v) => v === null || ok(v);
+const orNull = (ok) => (v) => v === null || ok(v);
 const HEAVY = {
   paths: [(v) => isStrList(v) && v.length > 0, 'danh sách mẫu đường dẫn của code về tiền, quyền, dữ liệu khách, ít nhất một, ví dụ ["src/features/*/data/**"]', true],
   permissions: [orNull(isObj), '{ table, setup, command } hoặc null'],
@@ -119,7 +119,7 @@ function fillHeavy(heavy) {
 
 // Ngoại lệ miễn theo tệp, quá rộng cho các phép kiểm này: một dòng sẽ miễn luôn mọi ví dụ, mọi ô của bảng quyền,
 // hay mọi chỗ test không giữ được trong tệp.
-const NO_EXCEPTIONS = ['evidence', 'permissions', 'mutation'];
+const NO_EXCEPTIONS = ['evidence', 'permissions', 'mutation', 'review'];
 const WITH_EXCEPTIONS = EXPECTED_RULES.filter((id) => !NO_EXCEPTIONS.includes(id));
 const EXCEPTION = {
   rule: [(v) => WITH_EXCEPTIONS.includes(v), `một trong: ${WITH_EXCEPTIONS.join(', ')}`, true],
@@ -177,5 +177,5 @@ export function parseConfig(text) {
   if (errors.length) return { config: null, errors };
   const evidence = raw.evidence ? { dir: EVIDENCE_DIR, ...raw.evidence } : null;
   const launch = raw.launch ? { tests: {}, ...raw.launch } : null;
-  return { config: { ...DEFAULTS, ...raw, evidence, launch,heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
+  return { config: { ...DEFAULTS, ...raw, evidence, launch, heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
 }
