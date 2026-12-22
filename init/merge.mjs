@@ -113,19 +113,27 @@ export function dropReleaseAge(text) {
   return text?.includes(lines) ? text.replace(lines, '') : null;
 }
 
-const IGNORE_MARK = '# sdlc-harness: ảnh và trang bằng chứng, mỗi lần kiểm dựng lại';
+// Mỗi thư mục một dấu mốc riêng. own: dòng dưới dấu mốc có đúng là của bộ khung không, để gỡ không lấy nhầm dòng người dùng.
+const IGNORES = [
+  { mark: '# sdlc-harness: ảnh và trang bằng chứng, mỗi lần kiểm dựng lại', own: (dir) => dir.endsWith('/ket-qua') },
+  { mark: '# sdlc-harness: bản cũ chép ra để thử migration có lùi được không', own: (dir) => dir === '.harness-moc' },
+  { mark: '# sdlc-harness: nơi cố tình làm sai code để thử test', own: (dir) => dir === '.stryker-tmp' },
+];
+const bareDir = (line) => (line ?? '').trim().replace(/^\/|\/$/g, '');
 
-/** Thêm một thư mục vào .gitignore; trả null khi đã có dòng đó. */
-export function putIgnore(text, dir) {
-  const bare = (line) => line.trim().replace(/^\/|\/$/g, '');
-  if ((text ?? '').split('\n').some((l) => bare(l) === bare(dir))) return null;
+/** Thêm các thư mục còn thiếu vào .gitignore, mỗi cái dưới dấu mốc của nó; trả null khi đã có đủ. */
+export function putIgnore(text, dirs) {
+  const has = (text ?? '').split('\n').map(bareDir);
+  const lines = dirs.filter((dir) => !has.includes(bareDir(dir))).map((dir) => `${IGNORES.find((i) => i.own(bareDir(dir))).mark}\n${dir}\n`);
+  if (!lines.length) return null;
   const gap = !text || text.endsWith('\n') ? '' : '\n';
-  return (text ?? '') + withEol(`${gap}${IGNORE_MARK}\n${dir}\n`, text);
+  return (text ?? '') + withEol(gap + lines.join(''), text);
 }
 
-/** Bỏ dòng dấu mốc và dòng thư mục ngay dưới nó; null khi không có. */
+/** Bỏ các dòng dấu mốc và dòng thư mục ngay dưới; null khi không có. */
 export function dropIgnore(text) {
   const rows = text?.split('\n') ?? [];
-  const at = rows.findIndex((l) => l.trim() === IGNORE_MARK);
-  return at < 0 ? null : [...rows.slice(0, at), ...rows.slice(at + 2)].join('\n');
+  const markAt = (i) => IGNORES.find(({ mark }) => rows[i]?.trim() === mark);
+  const rest = rows.filter((row, i) => !markAt(i) && !markAt(i - 1)?.own(bareDir(row)));
+  return rest.length === rows.length ? null : rest.join('\n');
 }

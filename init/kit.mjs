@@ -37,13 +37,13 @@ export async function loadKit(sourceDir) {
     for (const id of (await load(sourceDir, 'core/rules/expected.mjs')).EXPECTED_RULES) need(`core/rules/${id}.mjs`);
   }
   const manifest = manifestText && JSON.parse(manifestText);
-  for (const p of [...(manifest?.files ?? []), ...(manifest?.evidence.files ?? [])]) need(`${EXAMPLE}/${p}`);
+  for (const p of [...(manifest?.files ?? []), ...(manifest?.evidence.files ?? []), ...(manifest?.heavy.files ?? [])]) need(`${EXAMPLE}/${p}`);
   if (missing.length) throw new InitError(`Kho bộ khung thiếu: ${missing.join(', ')}. Tải lại kho đầy đủ rồi chạy lại; init chưa ghi gì.`);
 
   const { gitHookOperations, gitHookRemoval } = await load(sourceDir, 'init/git-hook.mjs');
   const { collectViolations } = await load(sourceDir, 'core/rules/boundaries.mjs');
   if (!collectViolations) throw new InitError('core/rules/boundaries.mjs của kho bộ khung không xuất collectViolations.');
-  /** Phần chung của tính năng mẫu và bằng chứng mẫu: gói phải có sẵn, gói phải cài, tệp phải chép. */
+  /** Điểm chung của tính năng mẫu, bằng chứng mẫu và mức Nặng mẫu:gói phải có sẵn, gói phải cài, tệp phải chép. */
   const part = (m) => ({
     requires: names(m.requires).map(([n]) => n),
     devDependencies: names(m.devDependencies).map(([name, range]) => ({ name, spec: range ? `${name}@${range}` : name })),
@@ -58,6 +58,7 @@ export async function loadKit(sourceDir) {
     gitHookRemoval,
     example: { feature: manifest.feature, ...part(manifest) },
     evidence: { example, command, screens, ...part(manifest.evidence) },
+    heavy: { config: manifest.heavy.config, ...part(manifest.heavy) },
     collectViolations,
   };
 }
