@@ -4,6 +4,7 @@ import path from 'node:path';
 import { detectRepo, readJson, readText } from './detect.mjs';
 import { RECORD, SETTINGS, fileOp } from './install.mjs';
 import { KNOWN } from './known.mjs';
+import { removalNotes } from './heavy.mjs';
 import { EVIDENCE_DIR } from '../core/lib/config.mjs';
 import { dropBlock, dropIgnore, dropReleaseAge, printJson, subtractJson } from './merge.mjs';
 
@@ -30,6 +31,7 @@ export function planRemove(root, kit) {
     if (config?.exampleFeature && has(config.exampleFeature)) plan.notes.push(`Giữ lại ${config.exampleFeature} và các tệp đi kèm: đó là code của ứng dụng, không cần nữa thì tự xóa.`);
     const shown = config?.evidence?.dir ?? EVIDENCE_DIR;
     if (files.some((f) => f.startsWith(`${shown}/`))) plan.notes.push(`Giữ lại ${shown}/: ví dụ và kịch bản là của ứng dụng. Kịch bản dùng phần trợ giúp trong harness/ nên từ giờ không chạy được nữa; không cần thì tự xóa.`);
+    plan.notes.push(...removalNotes({ heavy: config?.heavy, files, has }));
 
     const before = readText(root, SETTINGS);
     if (!record) plan.notes.push(`Không có ${RECORD} nên gỡ khỏi ${SETTINGS} mọi mục trùng với mẫu, kể cả mục bạn tự thêm trước đó.`);

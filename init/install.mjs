@@ -1,14 +1,15 @@
 // Dựng kế hoạch cài: danh sách thao tác, chỗ phải dừng, lưu ý, việc phải làm tay. Không ghi gì ở đây.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_MAX_LINES, parseConfig } from '../core/lib/config.mjs';
+import { DEFAULT_MAX_LINES, EVIDENCE_DIR, parseConfig } from '../core/lib/config.mjs';
 import { git } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
 import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
-import { chooseEvidence, evidenceNotes, resultDir, sampleTask, tsconfigAdvice } from './evidence.mjs';
+import { chooseEvidence, evidenceNotes, resultDir, sampleTask, specs, tsconfigAdvice } from './evidence.mjs';
+import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, setupDir } from './heavy.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 
 export const RECORD = 'harness/installed.json';
@@ -95,7 +96,9 @@ function pnpmOps(root, facts, plan) {
 function lintAdvice(root, facts, config, plan) {
   if (!config.packages.some((p) => p.path === '.')) return;
   const eslint = facts.files.find((f) => /^eslint\.config\.[cm]?[jt]s$/.test(f));
-  if (eslint && !readText(root, eslint)?.includes('harness')) plan.manual.push(`${eslint}: thêm { ignores: ['harness/**'] } để ESLint không soi code của bộ khung`);
+  const text = eslint && (readText(root, eslint) ?? '');
+  const lacking = eslint ? [...(/(?<!\.)harness/.test(text) ? [] : ['harness']), ...(config.heavy ? HEAVY_DIRS.filter((d) => !text.includes(d)) : [])] : [];
+  if (lacking.length) plan.manual.push(`${eslint}: thêm { ignores: [${lacking.map((d) => `'${d}/**'`).join(', ')}] } để ESLint không soi code của bộ khung và bản chép tạm`);
   if (config.packages.some((p) => p.format) && !readText(root, '.prettierignore')?.includes('harness')) plan.manual.push('nếu lệnh format là Prettier: thêm dòng harness/ vào .prettierignore');
 }
 
@@ -113,21 +116,24 @@ export async function planInstall(root, kit) {
 
   let measured;
   let evidence = { files: [], config: null, reason: null };
+  let heavy = evidence;
   if (currentText === null) {
     const example = chooseExample(root, facts, kit);
     if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
     else {
       evidence = chooseEvidence(root, facts, kit);
-      facts = withExtraFiles(facts, root, [...example.files, ...evidence.files]);
+      heavy = chooseHeavy(root, facts, kit);
+      facts = withExtraFiles(facts, root, [...example.files, ...evidence.files, ...heavy.files]);
       plan.ops.push(...example.files.map((f) => fileOp(root, f.path, f.content, 'tính năng mẫu')));
       plan.ops.push(...evidence.files.map((f) => fileOp(root, f.path, f.content, 'bằng chứng mẫu')));
-      const tools = [...kit.example.devDependencies, ...(evidence.config ? kit.evidence.devDependencies : [])];
+      plan.ops.push(...heavy.files.map((f) => fileOp(root, f.path, f.content, 'mẫu của mức Nặng')));
+      const tools = [...kit.example.devDependencies, ...(evidence.config ? kit.evidence.devDependencies : []), ...(heavy.config ? kit.heavy.devDependencies : [])];
       const lacking = tools.filter((d) => !facts.packages[0].deps[d.name]);
-      if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${lacking.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ')}`);
-      const advice = evidence.config && tsconfigAdvice(root, facts);
+      if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${specs(lacking)}`);
+      const advice = tsconfigAdvice(root, facts, [...(evidence.config ? [EVIDENCE_DIR] : []), ...(heavy.config ? [setupDir(heavy.config)] : [])]);
       if (advice) plan.manual.push(advice);
     }
-    const built = buildConfig(facts, example.reason ? {} : { exampleFeature: kit.example.feature, evidence: evidence.config });
+    const built = buildConfig(facts, example.reason ? {} : { exampleFeature: kit.example.feature, evidence: evidence.config, heavy: heavy.config });
     plan.config = built.config;
     plan.notes.push(...built.notes, ...facts.rootNotes);
     if (!facts.mainBranch.sure) plan.notes.push(`Chưa chắc nhánh chính, tạm ghi "${facts.mainBranch.name}" vào mainBranches; kiểm lại.`);
@@ -162,9 +168,12 @@ export async function planInstall(root, kit) {
   plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings, measured }, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
   plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
   plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature, sampleTask(plan.config, facts.files, kit))), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
-  const ignore = plan.config.evidence && putIgnore(readText(root, '.gitignore'), resultDir(plan.config));
-  if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit ảnh và trang bằng chứng'));
-  plan.notes.push(...evidenceNotes({ config: plan.config, evidence: kit.evidence, reason: evidence.reason, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] }));
+  const rebuilt = [...(plan.config.evidence ? [resultDir(plan.config)] : []), ...rebuiltPaths(plan.config)];
+  const ignore = putIgnore(readText(root, '.gitignore'), rebuilt);
+  if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit thứ máy dựng lại mỗi lần kiểm'));
+  const common = { config: plan.config, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] };
+  plan.notes.push(...evidenceNotes({ ...common, evidence: kit.evidence, reason: evidence.reason }));
+  plan.notes.push(...heavyNotes({ ...common, root, facts, heavy: kit.heavy, reason: heavy.reason }));
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);
@@ -174,6 +183,7 @@ export async function planInstall(root, kit) {
   }
 
   lintAdvice(root, facts, plan.config, plan);
+  plan.manual.push(...reportAdvice(root, plan.config));
   const maxLines = { ...DEFAULT_MAX_LINES, ...plan.config.maxLines };
   plan.tooLong = { limit: maxLines.limit, files: filesOverLimit(root, facts.files, maxLines) };
   if (runFile('gitleaks', ['version']).missing) plan.manual.push('cài gitleaks để dò bí mật ngay tại máy (Windows: winget install Gitleaks.Gitleaks). Chưa cài thì mục này là "CHƯA KIỂM", chờ CI');

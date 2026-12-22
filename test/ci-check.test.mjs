@@ -185,6 +185,13 @@ test('workflow: quyền chỉ đọc, action ghim theo mã commit, không chèn 
   assert.match(CHECK, /if: \$\{\{ !cancelled\(\) \}\}\n {8}uses: actions\/upload-artifact@/);
 });
 
+test('trần thời gian của job chừa đủ chỗ cho phép đo độ mạnh của test chạy hết giờ', () => {
+  const longest = Number(/const MINUTES = \{[^}]*\bci: (\d+)/.exec(readKit('core/rules/mutation.mjs'))?.[1]);
+  const limit = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(CHECK)?.[1]);
+  // GitHub cắt ngang thì check chưa kịp in gì, nên phần còn lại phải giữ được 30 phút như trước khi có mức Nặng.
+  assert.ok(longest > 0 && limit >= longest + 30, `job ${limit} phút, riêng mutation tới ${longest} phút`);
+});
+
 test('tep-canh-gac: chạy từ nhánh mặc định, không nhắc tới code của PR', () => {
   assert.match(GUARD, /^ {2}pull_request_target:$/m);
   const expressions = [...GUARD.matchAll(/\$\{\{\s*(.+?)\s*\}\}/g)].map((m) => m[1]);

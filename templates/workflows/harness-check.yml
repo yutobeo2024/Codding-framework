@@ -16,7 +16,9 @@ jobs:
   kiem:
     name: kiem
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 15 phút là trần của phép đo độ mạnh của test (mức Nặng), 30 phút cho cài gói và các phép kiểm khác.
+    # GitHub cắt ngang thì không có kết quả nào được in ra, nên trần này phải dài hơn trần của từng phép kiểm.
+    timeout-minutes: 45
     services:
       postgres:
         # Cơ sở dữ liệu trống, sống đúng một lần chạy, chỉ máy chạy này thấy, nên không đặt mật khẩu.
@@ -38,7 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # thiếu lịch sử thì không tính được mốc so sánh
+          # Lấy cả lịch sử lẫn mọi thẻ. Thiếu lịch sử thì không tính được mốc so sánh; thiếu thẻ phát hành thì
+          # phép thử đường lùi chỉ so được với nhánh chính, không phải bản đang chạy thật.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

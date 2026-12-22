@@ -7,6 +7,7 @@ const MAX_LONG_FILES = 10;
 const LIMITS = [
   'Kho riêng tư trên GitHub cần gói Pro trở lên mới khóa được nhánh chính. Không khóa thì CI đỏ chỉ là báo hiệu, vẫn gộp được.',
   'Phép kiểm "tep-canh-gac" chỉ có tác dụng từ sau PR cài đặt này, và chỉ khi nhánh chính trùng nhánh mặc định trên GitHub.',
+  'Kho công khai trên GitHub: từ 02/12/2026 GitHub mặc định chặn sự kiện pull_request_target, nên "tep-canh-gac" không chạy và cũng không báo gì. Muốn có dấu này: vào Settings, mục Actions, Policies, tạo một chính sách cho phép pull_request_target chỉ riêng tệp .github/workflows/harness-guard.yml.',
   '"tep-canh-gac" đỏ không phải là lỗi: nó nghĩa là người phải tự xem rồi tự bấm gộp. Khi khóa nhánh chỉ bắt buộc "kiem".',
   'Git hook không đi theo khi clone. Máy khác clone về thì chạy lại init; CI mới là chỗ giữ.',
 ];
