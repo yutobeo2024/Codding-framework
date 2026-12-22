@@ -11,7 +11,7 @@ import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mj
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
 import { codeVersion, git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
-import { readReports } from '../lib/review-report.mjs';
+import { isMerged, readReports } from '../lib/review-report.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
 
 const EXAMPLES = 'vi-du.md';
@@ -131,9 +131,10 @@ function runFindings({ data, problem, result, command }) {
 
 /** Báo cáo soát để hiện trên trang. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
 function reviewsOf(ctx, own) {
-  if (ctx.level.heavy) {
+  if (ctx.level.heavy && ctx.base.sha) {
     const { id, reports, active } = readReports(ctx);
-    return { heavyId: id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
+    // Đã gộp thì luật review không đòi báo cáo nữa, trang cũng không được đòi.
+    return { heavyId: isMerged(ctx) ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
   }
   const text = ctx.read(own);
   return { heavyId: null, reviews: text ? [{ file: own, text, old: false }] : [] };

@@ -146,7 +146,7 @@ const reviewSection = ({ reviews }) => (reviews.length ? `<div id="${REVIEW}">${
 
 /**
  * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, heavyId, reviews, out, run: { at, commit, dirty, command, ms, tool } }.
- * heavyId: mã nội dung khi thay đổi là Nặng, không thì null. reviews: [{ file, text, old }], old là báo cáo của bản khác.
+ * heavyId: mã nội dung khi thay đổi này phải có báo cáo soát, không thì null. reviews: [{ file, text, old }], old là báo cáo của bản khác.
  * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
  */
 export function taskPage(model) {

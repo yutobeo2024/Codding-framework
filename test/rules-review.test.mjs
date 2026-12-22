@@ -12,6 +12,7 @@ import { parseReport } from '../core/lib/review-report.mjs';
 import { EXPECTED_RULES } from '../core/rules/expected.mjs';
 import mutation from '../core/rules/mutation.mjs';
 import review from '../core/rules/review.mjs';
+import { EVIDENCE, check as checkEvidence, evidenceRepo, page } from './evidence-helpers.mjs';
 import { commitAll, gitIn, tmpDir, write } from './helpers.mjs';
 import { branchRepo, messages } from './run-rule.mjs';
 
@@ -246,6 +247,25 @@ test('đã gộp: nhánh chính nhận hai PR trong một lần đẩy, không �
   assert.match((await run(root)).reason, /đã gộp/, 'ở máy, không còn commit chưa đẩy');
   gitIn(root, 'switch', '-q', '--detach');
   assert.equal((await run(root, { ci: true, base: before })).status, 'fail', 'CI của PR không đứng ở nhánh chính');
+});
+
+test('trang bằng chứng không đòi báo cáo soát khi luật này không đòi: đã gộp, hay repo chưa có mốc', async () => {
+  const settings = { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } };
+  const root = evidenceRepo();
+  write(root, { 'harness.json': settings, 'src/tien.ts': 'export const FEE = 5;\n' });
+  commitAll(root);
+  await checkEvidence(root);
+  assert.match(page(root), /phải có báo cáo soát/);
+  gitIn(root, 'switch', '-q', 'main');
+  gitIn(root, 'merge', '-q', '--ff-only', 'feat/x');
+  await checkEvidence(root);
+  assert.doesNotMatch(page(root), /phải có báo cáo soát/);
+  gitIn(root, 'switch', '-q', '--orphan', 'moi');
+  gitIn(root, 'checkout', '-q', 'feat/x', '--', '.');
+  commitAll(root);
+  gitIn(root, 'branch', '-q', '-M', 'moi', 'main');
+  await checkEvidence(root);
+  assert.doesNotMatch(page(root), /phải có báo cáo soát/);
 });
 
 test('check chạy review sau mutation và đưa kết quả cho nó; khai mutation mà không có kết quả thì đỏ', async () => {
