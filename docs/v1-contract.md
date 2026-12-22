@@ -366,7 +366,7 @@ Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở m�
 
 - Việc Nặng mà code không Nặng đổi sau khi Codex đọc: mã không đổi nên vẫn `ok`, kèm ghi chú.
 - Máy chỉ biết có tệp, không chứng minh được Codex đã viết nó. Kết quả nói đúng như vậy.
-- Lỗi của luật này không mang tên tệp, nên ngoại lệ khai cho nó trong `harness.json` không có tác dụng.
+- Không nhận ngoại lệ, như luật `review`.
 
 ## Trước khi ra mắt (`--launch`)
 `check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.
