@@ -15,6 +15,7 @@ export const DEFAULTS = {
   evidence: null,
   heavy: null,
   launch: null,
+  secondReview: null,
   exceptions: [],
 };
 
@@ -48,8 +49,10 @@ const TOP = {
   evidence: [(v) => v === null || isObj(v), '{ dir, command, screens } hoặc null'],
   heavy: [(v) => v === null || isObj(v), '{ paths, permissions, mutation, migrate, personalData } hoặc null'],
   launch: [(v) => v === null || isObj(v), '{ command, tests } hoặc null'],
+  secondReview: [(v) => v === null || isObj(v), '{ tool } hoặc null; khai là cho phép check --second-review gửi code sang OpenAI'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
 };
+const SECOND_REVIEW = { tool: [(v) => v === 'codex', '"codex"', true] };
 
 const PACKAGE = {
   path: [isStr, 'đường dẫn từ gốc repo, "." là gốc', true],
@@ -167,6 +170,7 @@ export function parseConfig(text) {
   if (isObj(raw.maxLines)) checkShape(raw.maxLines, MAX_LINES, `${CONFIG_FILE}.maxLines`, errors);
   if (isObj(raw.evidence)) checkShape(raw.evidence, EVIDENCE, `${CONFIG_FILE}.evidence`, errors);
   if (isObj(raw.launch)) checkShape(raw.launch, LAUNCH, `${CONFIG_FILE}.launch`, errors);
+  if (isObj(raw.secondReview)) checkShape(raw.secondReview, SECOND_REVIEW, `${CONFIG_FILE}.secondReview`, errors);
   if (isObj(raw.heavy)) checkHeavy(raw, errors);
   if (raw.profile === 'typescript' && Array.isArray(raw.packages)) {
     if (!raw.packages.length) errors.push(`${CONFIG_FILE}.packages: profile typescript cần ít nhất một package`);

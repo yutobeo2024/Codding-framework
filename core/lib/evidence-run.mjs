@@ -20,7 +20,7 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 /** Dừng tiến trình do chính mình bật cùng mọi tiến trình con của nó. */
-function killTree(child) {
+export function killTree(child) {
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
   else try { process.kill(-child.pid, 'SIGKILL'); } catch { /* đã tự thoát */ }
 }

@@ -5,6 +5,7 @@
 //   node harness/check.mjs --full      mọi thứ
 //   node harness/check.mjs --evidence [việc]   chỉ chạy ví dụ nghiệm thu trên app thật và dựng trang bằng chứng
 //   node harness/check.mjs --launch    chạy --full rồi chấm từng mục trước khi ra mắt, dựng ra-mat.html
+//   node harness/check.mjs --second-review   gửi code vừa đổi cho Codex đọc, ghi soat/codex-<mã>.md; chỉ chạy khi có khai secondReview
 //   node harness/check.mjs --doctor   tự thử các lớp chặn
 //   node harness/check.mjs --validate  chỉ kiểm harness.json
 // Cho CI: --ci, --root <repo cần kiểm>, --config <harness.json của nhánh gốc>, --base <commit mốc>
@@ -23,7 +24,7 @@ import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.m
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MODES = ['--fast', '--full', '--evidence', '--launch', '--doctor', '--validate'];
+const MODES = ['--fast', '--full', '--evidence', '--launch', '--second-review', '--doctor', '--validate'];
 
 export function parseArgs(argv) {
   const opts = { mode: null, task: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
@@ -200,6 +201,7 @@ async function main() {
     const runners = {
       doctor: async () => (await import('./doctor.mjs')).runDoctor(opts),
       launch: async () => (await import('./launch.mjs')).runLaunch({ ...opts, runCheck }),
+      'second-review': async () => (await import('./second-review.mjs')).runSecondReview({ ...opts, buildContext }),
       validate: async () => runValidate(opts),
     };
     const { text, exitCode } = await (runners[opts.mode] ?? (() => runCheck(opts)))();

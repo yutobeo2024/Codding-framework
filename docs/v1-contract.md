@@ -276,15 +276,16 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
 
 ### Báo cáo soát (`review`)
-Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `vi-du.md`: NFC, bỏ BOM, nhận CRLF, bỏ qua khối code. Máy đọc đúng ba thứ, phần còn lại là lời cho người:
+Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `vi-du.md`: NFC, bỏ BOM, nhận CRLF, bỏ qua khối code. Máy đọc đúng bốn thứ, phần còn lại là lời cho người:
 
 | Phần | Dạng đúng |
 |---|---|
 | Mã nội dung | Một dòng `Mã nội dung: <16 chữ số hệ 16>` |
 | `## Tệp Nặng chưa xem` | Bắt buộc có. Ghi `Không có`, hoặc mỗi dòng `- đường/dẫn: vì sao` |
 | `## Phân xử` | Bảng `\| Mã \| Kết luận \| Dòng quyết định \| Lý do \|`. Kết luận là `vô hại`, `có hại`, `chưa rõ`. Không có gì phải phân xử thì bỏ được mục này |
+| `## Nghi ngờ của người soát thứ hai` | Bảng `\| Mã \| Kết quả \| Đã thử gì \|`. Kết quả là `tái hiện được`, `không tái hiện được`, `chưa thử`; ô cuối không để trống. Chỉ cần khi luật `second-review` đòi. Hai báo cáo trả lời khác nhau thì `tái hiện được` thắng, rồi tới `chưa thử` |
 
-Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột Lý do được giữ nguyên.
+Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột cuối được giữ nguyên. `soat/codex-<16 chữ số hệ 16>.md` là tệp của người soát thứ hai, không bao giờ được tính là báo cáo soát.
 
 - **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
 - `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
@@ -316,6 +317,56 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
+
+## Người soát thứ hai (`secondReview`)
+Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI.
+
+| Phần | Ở đâu |
+|---|---|
+| Lệnh `check --second-review`, **chỗ duy nhất gửi code ra ngoài** | `core/second-review.mjs`. `check.mjs` đưa `buildContext` vào; tệp này không được import `check.mjs` |
+| Tệp nào phải soát, tệp nào không được gửi, mã | `core/lib/second-scope.mjs` |
+| Dựng gói chữ | `core/lib/second-packet.mjs` |
+| Tìm, gọi Codex, đọc sự kiện | `core/lib/codex.mjs` |
+| Ghi và đọc tệp kết quả | `core/lib/second-report.mjs` |
+| Phương pháp, lớp tấn công, lược đồ trả lời, giấy phép | `core/second-review/`, nguồn ghi ở `NGUON.md` |
+
+### Lệnh `--second-review`
+Chỉ chạy tại máy; có `--ci`, `CI` hay `GITHUB_ACTIONS` thì từ chối. `--fast`, `--full`, `--launch`, hook và test không bao giờ gọi Codex.
+
+1. Lấy thay đổi so với mốc như `--full`. Chỉ đổi tài liệu, ảnh, test, lockfile, hay đã gộp: bỏ qua, nói rõ, không ghi tệp. Tệp Nặng thì luôn phải soát, kể cả bảng viết bằng `.md`.
+2. Dựng gói tối đa 160.000 byte: phương pháp, lớp tấn công, rồi từng tệp gồm dòng bị xóa, phần đổi, cả nội dung kèm số dòng. Tệp Nặng vào trước. Khung của gói mang một mã ngẫu nhiên để chữ trong code không giả được.
+3. **Không gửi**, và nêu tên kèm lý do: `.env*`, khóa, tệp dữ liệu, `.sql` không khai trong `migrations`, `.json` không phải cấu hình quen thuộc, tệp git bỏ qua, lối tắt, tệp không phải chữ, loại tệp không nhận ra, tệp không vừa gói. Nằm trong `heavy.paths` không phải là được miễn.
+4. Quét chính gói đó bằng gitleaks, ngoài repo nên cấu hình nới của repo không có tác dụng. Có chỗ nghi là bí mật, hoặc thiếu gitleaks: không gửi gì.
+5. Gọi `codex exec` bằng danh sách tham số, không qua shell, trong một thư mục trống, mọi công cụ bị tắt, không đưa biến môi trường trông như mật khẩu. Chỉ lấy Codex trong `PATH`, bỏ mục tương đối và mục nằm trong repo. Quá 5 phút thì dừng cả cây tiến trình.
+6. Đọc lại sự kiện. Có chạy lệnh, sửa được tệp, gọi máy chủ MCP khác `codex`, loại việc lạ, hay có tệp trong thư mục trống: hàng rào đã hở, bỏ kết quả. Trả lời không đúng hẳn lược đồ: bỏ cả, không nhặt phần dùng được.
+7. Ghi `soat/codex-<mã>.md`, che bí mật trước khi ghi. Đã có kết quả cho đúng bản này thì không gọi lại; `chưa soát được` thì gọi lại được.
+
+| Trạng thái | Khi nào | Mã thoát |
+|---|---|---|
+| `không thấy gì` | Codex đọc hết mọi tệp phải soát và không nêu gì | 0 |
+| `có nghi ngờ` | Có ít nhất một nghi ngờ, mỗi cái một mã 10 chữ số hệ 16 | 0 |
+| `chưa soát được` | Mọi trường hợp hỏng, thiếu công cụ, chưa đăng nhập, hết hạn mức; hoặc không nêu gì trong khi còn tệp chưa đưa hay chưa đọc hết | 3 |
+
+**Lời của Codex là dữ liệu chưa tin.** Mỗi lời bị ép về một dòng, bỏ ký tự điều khiển, ký tự ẩn và ký tự đảo chiều, cắt ở 600 ký tự, và chỉ nằm trong khung chữ thô, nên không thành liên kết, thẻ HTML hay dòng máy đọc. Chỗ nó chỉ ra mà không có trong phần đã đưa thì ghi là không có thật. Lời lỗi gốc chỉ in ra màn hình, không vào tệp.
+
+**Mã:** việc Nặng dùng `contentId(ctx)`. Code thường dùng mã tính cùng cách trên mọi tệp code đã đổi. Tệp kết quả ghi cả hai.
+
+### Luật `second-review`
+Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở mốc không tính.
+
+| Tình huống | Kết quả |
+|---|---|
+| Không khai, hay repo chưa có mốc | `not-applicable` |
+| Chỉ đổi tài liệu, test, lockfile; đã gộp (như luật `review`, xét trên mọi tệp code đã đổi) | `ok` |
+| `--fast` | `deferred` |
+| Chưa có tệp cho đúng mã, tệp hỏng, mã trong tệp khác tên tệp | đỏ, chỉ lệnh cần chạy |
+| `chưa soát được`, tệp chưa đưa | `ok`, kèm ghi chú |
+| Có nghi ngờ, code thường | `ok`, mỗi nghi ngờ một ghi chú |
+| Có nghi ngờ, việc Nặng | Báo cáo soát có hiệu lực phải trả lời từng mã, thiếu mã nào đỏ mã đó. Đã trả lời thì thành ghi chú, kể cả `tái hiện được`: bản thân nghi ngờ không chặn |
+
+- Việc Nặng mà code không Nặng đổi sau khi Codex đọc: mã không đổi nên vẫn `ok`, kèm ghi chú.
+- Máy chỉ biết có tệp, không chứng minh được Codex đã viết nó. Kết quả nói đúng như vậy.
+- Lỗi của luật này không mang tên tệp, nên ngoại lệ khai cho nó trong `harness.json` không có tác dụng.
 
 ## Trước khi ra mắt (`--launch`)
 `check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.

@@ -16,6 +16,9 @@ const MAX_NAMES = 5;
 
 /** Báo cáo soát. Không bao giờ tính vào mức Nặng: nếu tính thì viết báo cáo làm đổi chính mã phải ghi trong đó. */
 export const isReport = (file) => /^soat\/[^/]+\.md$/.test(file);
+/** Tệp do check --second-review ghi. Không phải báo cáo của người soát chính, dù nằm cùng thư mục. */
+export const secondFile = (id) => `soat/codex-${id}.md`;
+export const isSecondFile = (file) => /^soat\/codex-[0-9a-f]{16}\.md$/.test(file);
 
 function kindOf(file, { heavy, migrations, protectedTests }) {
   if (isReport(file)) return null;
@@ -46,18 +49,20 @@ export function heavyLevel({ changes, config }) {
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
-/**
- * Mã của nội dung phần Nặng trong thay đổi này, hoặc null khi không Nặng. Báo cáo soát ghi mã này: không dùng mã commit,
- * vì commit gộp thử trên CI và gộp kiểu squash đổi mã commit dù code y nguyên.
- */
-export function contentId({ level, read }) {
-  if (!level.heavy) return null;
-  const parts = level.files.map((file) => {
+/** Mã tính từ tên và nội dung hiện tại của các tệp, theo thứ tự được giao. Tệp đã xóa tính là null. */
+export function filesId(files, read) {
+  const parts = files.map((file) => {
     const text = read(file);
     return [file, text === null ? null : sha(text.replaceAll('\r\n', '\n'))];
   });
   return sha(JSON.stringify(parts)).slice(0, 16);
 }
+
+/**
+ * Mã của nội dung phần Nặng trong thay đổi này, hoặc null khi không Nặng. Báo cáo soát ghi mã này: không dùng mã commit,
+ * vì commit gộp thử trên CI và gộp kiểu squash đổi mã commit dù code y nguyên.
+ */
+export const contentId = ({ level, read }) => (level.heavy ? filesId(level.files, read) : null);
 
 /** Các dòng in ở đầu kết quả. id là null thì không in mã nội dung. */
 export function levelLines(level, id) {

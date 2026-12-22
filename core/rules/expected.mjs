@@ -15,5 +15,6 @@ export const EXPECTED_RULES = [
   'permissions', // bảng "ai thấy gì", thử từng ô trên app thật
   'mutation', // làm sai từng chỗ trên dòng Nặng vừa đổi, xem test có bắt được không
   'review', // việc Nặng có báo cáo soát của đúng bản này; đọc kết quả của mutation nên phải đứng sau nó
+  'second-review', // đã gọi người soát thứ hai cho đúng bản này chưa; luật chỉ đọc tệp kết quả, không tự gọi
   'evidence', // ví dụ nghiệm thu chạy trên app thật, dựng trang cho chủ dự án xem
 ];
