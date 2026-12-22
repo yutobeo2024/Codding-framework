@@ -9,9 +9,9 @@ export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA 
 const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
 const screenName = (s) => SCREEN_NAME[s] ?? s;
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc =(s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const seconds = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
-const when = (iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+export const when =(iso) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 
 const STYLE = `
 :root{color-scheme:light}
@@ -32,7 +32,7 @@ figure{margin:0}figcaption{font-size:15px;margin-bottom:6px}img{max-width:100%;b
 .two>div,.quote{background:#f5f5f5;border-radius:6px;padding:8px 12px;white-space:pre-wrap}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #ddd}
 @media(max-width:640px){.two{grid-template-columns:1fr}}`;
 
-const shell = (title, body) => `<!doctype html>
+export const shell =(title, body) => `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head>
 <body>
 ${body}
@@ -40,7 +40,7 @@ ${body}
 `;
 
 const section = (title, items) => (items.length ? `<h2>${esc(title)}</h2>\n${items.join('\n')}` : '');
-const tag = (kind, text = VERDICT[kind]) => `<span class="tag ${kind}">${esc(text)}</span>`;
+export const tag =(kind, text = VERDICT[kind]) => `<span class="tag ${kind}">${esc(text)}</span>`;
 
 function picture(out, image, alt) {
   const file = imagePath(out, image);

@@ -167,7 +167,7 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 | Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
 | Độ mạnh của test | `core/rules/mutation.mjs` | có |
 | Người soát bắt buộc | `core/rules/review.mjs`, `core/lib/review-report.mjs` | có |
-| Trang ra mắt | `core/launch.mjs` | chưa có |
+| Trang ra mắt, bảng dữ liệu cá nhân | `core/launch.mjs`, `core/lib/launch-*.mjs`, `core/lib/personal-data.mjs`, xem mục "Trước khi ra mắt" | có |
 
 ### `harness.json`
 ```
@@ -316,6 +316,53 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
+
+## Trước khi ra mắt (`--launch`)
+`check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.
+
+| Phần | Ở đâu |
+|---|---|
+| Chế độ `--launch` | `core/launch.mjs`. `check.mjs` đưa `runCheck` vào; tệp này không được import `check.mjs` |
+| Chấm từng mục | `core/lib/launch-items.mjs` |
+| Đọc `ra-mat.md` | `core/lib/launch-words.mjs` |
+| Dựng trang | `core/lib/launch-page.mjs` |
+| Đọc JUnit | `core/lib/junit.mjs` |
+| Cấu trúc bảng từ migration, bảng dữ liệu cá nhân | `core/lib/personal-data.mjs` |
+
+Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng chặn) hay `skipped` (chủ dự án bỏ qua, không chặn). Mục đã đạt mà có lời bỏ qua thì vẫn ghi là đạt.
+
+| Mã mục | Đạt khi |
+|---|---|
+| `kiem-du` | `--full` thoát 0 |
+| `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
+| `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
+| `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |
+| `ghim` | Mọi `package.json` có thư viện nằm trong một lockfile có trong git (kể cả lockfile của workspace ở thư mục cha); không có `*`, tên thẻ như `latest`, địa chỉ git không kèm mã commit |
+| `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh |
+| `du-lieu-ca-nhan` | Mọi bảng, mọi cột đã khai, và chủ dự án đã duyệt đúng bản đó. Thuộc phần máy, vì máy tự so được; riêng lời duyệt đọc từ `ra-mat.md` |
+| `tran-chi-tieu`, `hai-lop`, `khoa-rieng`, `sao-luu`, `nut-dung` | Chủ dự án ghi ngày. Đây là phần chủ dự án |
+
+### `harness.json`
+`"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
+- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không nhận `DATABASE_URL`.
+- Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
+
+### `ra-mat.md`
+Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp canh gác. Mẫu: `skills/an-toan/templates/ra-mat.md`. Máy nhận ra bốn bảng bằng đúng dòng tiêu đề:
+
+| Tiêu đề | Nghĩa |
+|---|---|
+| `Mã`, `Việc`, `Ngày` | Việc tự làm. Ngày trống là chưa làm |
+| `Mã chỗ lộ`, `Ngày` | Khóa đã đổi. Mã tính từ commit, tệp, dòng, loại, do `--launch` in ra |
+| `Mã nội dung`, `Ngày` | Bảng dữ liệu cá nhân đã duyệt. Mã tính từ nội dung cả tệp đó, nên sửa là phải duyệt lại |
+| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua |
+
+Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
+
+### Bảng dữ liệu cá nhân (`heavy.personalData`)
+`| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
+- Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
+- Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

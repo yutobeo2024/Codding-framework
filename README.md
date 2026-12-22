@@ -92,7 +92,7 @@ Với tính năng nhạy cảm (đăng nhập, thanh toán, dữ liệu cá nhâ
 ```
 /sdlc:audit      # phiên mới rà từng luật, chấm ĐẠT/CHƯA ĐẠT kèm bằng chứng
 /sdlc:attack     # agent đóng vai kẻ xấu thử phá bản thử nghiệm
-/sdlc:launch     # đi từng mục checklist; agent chỉ bằng chứng, BẠN tick
+/sdlc:launch     # máy chấm từng mục, dựng trang ra-mat.html; phần của bạn chỉ BẠN khai
 ```
 Chưa qua `/sdlc:launch` → chưa có người dùng thật, chưa có dữ liệu thật. Deploy do **bạn tự bấm**, agent không làm (K3).
 
@@ -122,7 +122,7 @@ thì phải có bằng chứng trong `SECURITY-REPORT.md`; sửa chữ, đổi g
 |------|---------|
 | `/sdlc:audit` | phiên mới rà từng luật, chấm ĐẠT/CHƯA ĐẠT kèm bằng chứng, kết luận được ra mắt chưa |
 | `/sdlc:attack` | agent đóng vai kẻ xấu thử phá bản thử nghiệm, test lưu ở `tests/security/` |
-| `/sdlc:launch` | cổng ra mắt: agent chỉ bằng chứng, bạn tick `CHECKLIST-RA-MAT.md` |
+| `/sdlc:launch` | cổng ra mắt: máy chấm từng mục và dựng `ra-mat.html`, lời của bạn nằm ở `ra-mat.md`; phần máy chưa kiểm được thì tick `CHECKLIST-RA-MAT.md` |
 | `/sdlc:incident` | nghi bị tấn công: dừng, xoay khóa, giữ log, điều tra chỉ đọc |
 
 Đọc `an-toan/HUONG-DAN-CHU-DU-AN.md` (5 phút) sau khi init. Ba chỗ hai bộ từng cấn nhau đã được ghi thành ngoại lệ
@@ -181,7 +181,7 @@ Cú pháp lệnh plugin có thể đổi theo phiên bản: https://code.claude.
 | `/sdlc:fix-done` | sau khi sửa lỗi | gỡ cờ fix-mode (chỉ người dùng gõ được) |
 | `/sdlc:audit [phạm vi]` | an toàn | subagent `security-auditor` chấm theo luật K/N/L/A, cập nhật `SECURITY-REPORT.md` |
 | `/sdlc:attack [nhóm]` | an toàn | test tấn công mô phỏng ở `tests/security/`, bằng chứng hai chiều |
-| `/sdlc:launch` | an toàn | đi từng mục `CHECKLIST-RA-MAT.md`, người dùng tick |
+| `/sdlc:launch` | an toàn | chạy `check --launch`, đi từng mục còn thiếu; người dùng khai `ra-mat.md` và tick `CHECKLIST-RA-MAT.md` |
 | `/sdlc:incident <dấu hiệu>` | an toàn | 4 việc làm ngay + điều tra chỉ đọc |
 
 Thành phần khác:

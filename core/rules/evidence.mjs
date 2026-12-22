@@ -9,7 +9,7 @@ import { indexPage, taskPage } from '../lib/evidence-page.mjs';
 import { RESULT_DIR, dropPages, runScripts } from '../lib/evidence-run.mjs';
 import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
-import { git } from '../lib/git.mjs';
+import { codeVersion, git } from '../lib/git.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { readReports } from '../lib/review-report.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
@@ -127,12 +127,6 @@ function runFindings({ data, problem, result, command }) {
   }
   if (data.errors.length) return finding(`app không bật được hoặc kịch bản không nạp được: ${data.errors.map((e) => maskSecrets(e)).join('; ')}\n${tail}`, 'Sửa lỗi ở trên. Chạy riêng lệnh mở bản chạy thử để xem đủ log.');
   return [];
-}
-
-function codeVersion(root) {
-  const head = git(root, ['rev-parse', '--short', 'HEAD']);
-  const dirty = git(root, ['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter(Boolean).length;
-  return { commit: head.code === 0 ? head.stdout.trim() : null, dirty };
 }
 
 /** Báo cáo soát để hiện trên trang. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */

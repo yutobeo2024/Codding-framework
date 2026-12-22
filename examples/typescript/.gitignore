@@ -4,5 +4,6 @@ dist/
 .harness-moc/
 .stryker-tmp/
 bang-chung/ket-qua/
+ra-mat.html
 .env
 .env.local

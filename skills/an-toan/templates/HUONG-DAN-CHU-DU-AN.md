@@ -8,7 +8,7 @@ Triết lý: AI rồi sẽ bị lừa hoặc làm sai → xây sao cho khi đó 
 |---|---|
 | `/sdlc:audit` | trước khi cho người thật dùng, hoặc mỗi tháng: một phiên MỚI rà theo từng luật, chấm ĐẠT / CHƯA ĐẠT kèm bằng chứng |
 | `/sdlc:attack` | agent đóng vai kẻ xấu thử phá bản **thử nghiệm** của bạn (không bao giờ bản thật) |
-| `/sdlc:launch` | đi từng mục checklist ra mắt; agent chỉ bằng chứng, **bạn** tick |
+| `/sdlc:launch` | máy chấm từng mục và dựng trang `ra-mat.html`; việc chỉ **bạn** làm được thì bạn khai trong `ra-mat.md` |
 | `/sdlc:incident` | khi nghi bị tấn công: dừng, xoay khóa, giữ log, điều tra chỉ đọc |
 
 Phép thử 30 giây xem agent đã nạp luật chưa — mở phiên mới và hỏi:

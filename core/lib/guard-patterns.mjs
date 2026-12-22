@@ -8,4 +8,5 @@ export const GUARD_PATTERNS = [
   'vitest.config.*', 'vitest.workspace.*', 'jest.config.*', 'playwright.config.*', 'stryker.config.*', 'stryker.conf.*', '.stryker.*',
   'vite.config.*', 'webpack.config.*', 'rollup.config.*', 'tsup.config.*', 'next.config.*', 'babel.config.*', '.babelrc*', 'turbo.json', 'nx.json',
   '.gitleaks.toml', '.gitleaksignore', '.dependency-cruiser.*',
+  'ra-mat.md', // lời của chủ dự án trước khi ra mắt
 ];

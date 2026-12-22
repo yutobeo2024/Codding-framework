@@ -1,17 +1,18 @@
 ---
-description: "Cổng ra mắt cho chủ dự án không chuyên: đi từng mục CHECKLIST-RA-MAT.md, agent chỉ bằng chứng, người dùng tự tick. Chưa tick hết phần bắt buộc thì chưa có người dùng thật"
+description: "Cổng ra mắt cho chủ dự án không chuyên: máy chấm từng mục và dựng trang ra-mat.html, agent đi từng mục còn trống, chủ dự án tự quyết phần của mình. Chưa đủ thì chưa có người dùng thật"
 disable-model-invocation: true
 ---
-Đọc `CHECKLIST-RA-MAT.md` (cài bởi `/sdlc:init`; chưa có thì chạy `/sdlc:init` trước), `SECURITY-REPORT.md`, `an-toan/LUAT-CHUNG.md`.
+Nguyên tắc: **máy chấm phần máy, chủ dự án khai phần của họ, bạn không làm thay bên nào.** `ra-mat.md` là lời của chủ dự án. Bạn chỉ chép vào đó điều họ vừa nói rõ trong phiên này, đúng ngày họ nói, và cho họ xem dòng vừa ghi. Không tự điền, không đoán ngày, không gợi ý bỏ qua cho nhanh.
 
-Nguyên tắc: **bạn chỉ đưa bằng chứng, người dùng tick.** Không tự tick, không đánh dấu ĐẠT thay họ. Câu nào bạn chỉ "khẳng định" mà không chứng minh được → coi như CHƯA.
-
-1. Xác định cấp dự án (đầu `SECURITY-REPORT.md`) để biết áp dụng phần A, B, và C/D hay không.
-2. Nếu `/sdlc:audit` chưa chạy trong 7 ngày hoặc kết luận còn CHƯA ĐƯỢC RA MẮT → dừng, đề nghị chạy `/sdlc:audit` (và `/sdlc:attack`) trước.
-3. Đi **từng mục một**, mỗi lượt một mục:
-   - Phần A (việc chỉ chủ dự án làm được: trần chi tiêu, khóa riêng, 2FA, sao lưu đã thử khôi phục, nút dừng): bạn không kiểm tra được → hỏi họ đã làm chưa, giải thích vì sao quan trọng bằng một câu đời thường. Họ trả lời rõ "đã làm" thì mới ghi.
-   - Phần B/C/D: bạn đưa bằng chứng (mở file, chạy lệnh, chụp màn hình, thử thật qua giao diện theo `docs/runbook.md`: đăng nhập A xem dữ liệu B, spam request, gây lỗi cố ý…). Rồi hỏi họ tick hay không.
-4. Ghi kết quả vào `CHECKLIST-RA-MAT.md` trong repo: `[x]` chỉ khi người dùng nói tick, kèm ngày và bằng chứng một dòng; `[ ]` giữ nguyên với lý do.
-5. Kết luận bằng lời thường: bao nhiêu mục bắt buộc còn trống, ba việc cần làm trước, và câu rõ ràng: **"Chưa qua cổng → chưa có người dùng thật, chưa có dữ liệu thật."** Cập nhật kết luận ở đầu `SECURITY-REPORT.md`.
-6. Nhắc lịch "sau khi ra mắt" cuối checklist (mỗi tuần xem hóa đơn và log hành động Đỏ; mỗi tháng cập nhật thư viện và chạy lại `/sdlc:audit`, `/sdlc:attack`).
-7. Commit `launch: checklist <ngày>` (chế độ vibe) hoặc đề xuất thông điệp commit.
+1. Repo không có `harness/` thì nói vậy và đề nghị `/sdlc:init`. Chưa có `ra-mat.md` ở gốc repo thì chép từ `${CLAUDE_PLUGIN_ROOT}/skills/an-toan/templates/ra-mat.md`, để trống mọi ngày. Thiếu dòng `ra-mat.html` trong `.gitignore` thì thêm.
+2. Chạy `node harness/check.mjs --launch`. Mời chủ dự án mở `ra-mat.html`, đọc cho họ hai kết luận: phần máy và phần của họ.
+3. Đi **từng mục còn THIẾU hoặc CHƯA KIỂM**, mỗi lượt một mục, `quyen` và `bi-mat` trước vì hai mục này không bỏ qua được:
+   - **Máy kiểm:** sửa đúng nguyên nhân máy nêu, theo quy trình thường (`/sdlc:quick`, `/sdlc:build`), rồi chạy lại. Thiếu công cụ hay mạng thì nói cần gì.
+   - **`bi-mat`:** chủ dự án phải tự đổi khóa mới và hủy khóa cũ ở nơi cấp. Chỉ đưa tệp, dòng, loại và mã chỗ lộ; không mở, không in giá trị.
+   - **Năm mục test:** viết test thật cho hành vi đó, khai tên đầy đủ trong `launch.tests` của `harness.json`.
+   - **`du-lieu-ca-nhan`:** soạn bảng, để trống điều bạn không biết (giữ bao lâu, ai xem) và hỏi. Họ đọc và đồng ý thì mới ghi mã nội dung kèm ngày.
+   - **Phần chủ dự án tự làm:** giải thích vì sao quan trọng bằng một câu đời thường, rồi hỏi đã làm chưa. "Để lát nữa" là chưa.
+   - Họ muốn bỏ qua một mục: nói rõ hậu quả bằng lời thường, ghi đúng lý do của họ.
+4. Đọc `CHECKLIST-RA-MAT.md`: phần "Mọi dự án", và phần chatbot, agent nếu cấp dự án (đầu `SECURITY-REPORT.md`) có. Bạn đưa bằng chứng, họ tick. `/sdlc:audit` quá 7 ngày hoặc còn CHƯA ĐƯỢC RA MẮT thì đề nghị chạy lại trước.
+5. Chạy lại `--launch` rồi kết luận bằng lời thường: còn bao nhiêu mục, ba việc nên làm trước, và câu: **"Chưa qua cổng thì chưa có người dùng thật, chưa có dữ liệu thật."** Trang không thay tư vấn pháp lý.
+6. Nhắc mục "Sau khi ra mắt" ở cuối checklist. Commit `ra-mat.md` và checklist, không commit `ra-mat.html`. Bạn không triển khai; chủ dự án tự bấm.

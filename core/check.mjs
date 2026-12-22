@@ -4,7 +4,8 @@
 //   node harness/check.mjs --fast --staged   như trên nhưng chỉ bản đã git add, dành cho git hook
 //   node harness/check.mjs --full      mọi thứ
 //   node harness/check.mjs --evidence [việc]   chỉ chạy ví dụ nghiệm thu trên app thật và dựng trang bằng chứng
-//   node harness/check.mjs --doctor    tự thử các lớp chặn
+//   node harness/check.mjs --launch    chạy --full rồi chấm từng mục trước khi ra mắt, dựng ra-mat.html
+//   node harness/check.mjs --doctor   tự thử các lớp chặn
 //   node harness/check.mjs --validate  chỉ kiểm harness.json
 // Cho CI: --ci, --root <repo cần kiểm>, --config <harness.json của nhánh gốc>, --base <commit mốc>
 // Mã thoát: 0 xanh, 1 đỏ, 3 chưa kiểm đủ (trên CI là 1).
@@ -22,7 +23,7 @@ import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.m
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MODES = ['--fast', '--full', '--evidence', '--doctor', '--validate'];
+const MODES = ['--fast', '--full', '--evidence', '--launch', '--doctor', '--validate'];
 
 export function parseArgs(argv) {
   const opts = { mode: null, task: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
@@ -198,6 +199,7 @@ async function main() {
   try {
     const runners = {
       doctor: async () => (await import('./doctor.mjs')).runDoctor(opts),
+      launch: async () => (await import('./launch.mjs')).runLaunch({ ...opts, runCheck }),
       validate: async () => runValidate(opts),
     };
     const { text, exitCode } = await (runners[opts.mode] ?? (() => runCheck(opts)))();
