@@ -317,6 +317,15 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
 
+### Cài đặt
+Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài, tệp mẫu và phần khai `config`; `config` phải giống `heavy` trong `harness.json` của app mẫu, riêng `mutation.command` bỏ phần gọi package manager. `init` chỉ chép khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng. Còn lại thì `heavy` là `null`, và `init` in đề xuất `paths` theo tên thư mục, tên tệp, tên bảng kèm cách bật theo hai PR; nó không tự khai.
+
+- `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`. Repo chưa khai hai phần đó thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
+- `init` nhắc, không tự sửa: cấu hình ESLint chưa bỏ qua hai thư mục tạm; `.gitignore` đang bỏ qua `soat/`, vì khi đó CI không thấy báo cáo soát.
+- `init` không tạo, không ghi, không xóa `ra-mat.md`. Mẫu của nó do `/sdlc:init` hay `/sdlc:launch` chép khi chưa có.
+- Gỡ bộ khung thì bỏ đúng các dòng đó trong `.gitignore`; tệp mẫu ở lại, thứ máy dựng còn sót thì nêu tên.
+- `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy.
+
 ## Trước khi ra mắt (`--launch`)
 `check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.
 
