@@ -1,5 +1,6 @@
 // Mức Nặng khi cài: repo mới đủ gói thì chép mẫu và khai luôn; còn lại để trống, in đề xuất và cách bật.
 import path from 'node:path';
+import { git } from '../core/lib/git.mjs';
 import { declaredFiles } from '../core/lib/heavy.mjs';
 import { COPY_DIR } from '../core/lib/old-version.mjs';
 import { EXEC } from './config.mjs';
@@ -10,6 +11,21 @@ import { suggestHeavy } from './heavy-suggest.mjs';
 const RULE_FILE = 'harness/rules/mutation.mjs';
 /** Thư mục tạm của phép thử đường lùi và của công cụ làm sai code. */
 export const HEAVY_DIRS = [COPY_DIR, '.stryker-tmp'];
+/** Trang do check --launch dựng. Lời của chủ dự án nằm ở ra-mat.md, init không bao giờ đụng tới tệp đó. */
+const LAUNCH_PAGE = 'ra-mat.html';
+const REPORT_SAMPLE = 'soat/bao-cao.md';
+
+/** Thứ máy dựng lại mỗi lần, không được vào kho. Trang ra mắt chỉ thêm khi đã khai thứ chỉ --launch dùng. */
+export const rebuiltPaths = ({ heavy, launch }) => [
+  ...(heavy ? HEAVY_DIRS.map((d) => `${d}/`) : []),
+  ...(heavy?.personalData || launch ? [LAUNCH_PAGE] : []),
+];
+
+/** Báo cáo soát không vào kho thì CI không thấy và luật review đỏ mãi. Hỏi thẳng git, vì mẫu bỏ qua viết được nhiều kiểu. */
+export function reportAdvice(root, config) {
+  if (!config.heavy || git(root, ['check-ignore', '-q', REPORT_SAMPLE]).code !== 0) return [];
+  return ['.gitignore: đang bỏ qua soat/, nơi lưu báo cáo soát của việc Nặng. Bỏ dòng đó, không thì CI không thấy báo cáo và đỏ mãi'];
+}
 
 /** Chỉ chép khi đã chép tính năng mẫu. Trả { files, config, reason }. */
 export function chooseHeavy(root, facts, { heavy }) {
@@ -52,5 +68,6 @@ export function removalNotes({ heavy, files, has }) {
   return [
     ...(kept.length ? [`Giữ lại ${kept.join(', ')}: là của ứng dụng, nhưng không còn máy nào thử theo các tệp này; không cần thì tự xóa.`] : []),
     ...(left.length ? [`Còn thư mục tạm ${left.map((d) => `${d}/`).join(', ')}: .gitignore không còn bỏ qua nữa, nên tự xóa trước khi commit.`] : []),
+    ...(has(LAUNCH_PAGE) ? [`Còn trang ${LAUNCH_PAGE} do --launch dựng: không cần nữa thì tự xóa, đừng commit.`] : []),
   ];
 }

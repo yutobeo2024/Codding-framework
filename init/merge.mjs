@@ -118,6 +118,7 @@ const IGNORES = [
   { mark: '# sdlc-harness: ảnh và trang bằng chứng, mỗi lần kiểm dựng lại', own: (dir) => dir.endsWith('/ket-qua') },
   { mark: '# sdlc-harness: bản cũ chép ra để thử migration có lùi được không', own: (dir) => dir === '.harness-moc' },
   { mark: '# sdlc-harness: nơi cố tình làm sai code để thử test', own: (dir) => dir === '.stryker-tmp' },
+  { mark: '# sdlc-harness: trang trước khi ra mắt, mỗi lần chạy --launch dựng lại', own: (dir) => dir === 'ra-mat.html' },
 ];
 const bareDir = (line) => (line ?? '').trim().replace(/^\/|\/$/g, '');
 

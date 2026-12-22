@@ -9,7 +9,7 @@ import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from '
 import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
 import { chooseEvidence, evidenceNotes, resultDir, sampleTask, specs, tsconfigAdvice } from './evidence.mjs';
-import { HEAVY_DIRS, chooseHeavy, heavyNotes, setupDir } from './heavy.mjs';
+import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, setupDir } from './heavy.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 
 export const RECORD = 'harness/installed.json';
@@ -168,7 +168,7 @@ export async function planInstall(root, kit) {
   plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings, measured }, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
   plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
   plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature, sampleTask(plan.config, facts.files, kit))), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
-  const rebuilt = [...(plan.config.evidence ? [resultDir(plan.config)] : []), ...(plan.config.heavy ? HEAVY_DIRS.map((d) => `${d}/`) : [])];
+  const rebuilt = [...(plan.config.evidence ? [resultDir(plan.config)] : []), ...rebuiltPaths(plan.config)];
   const ignore = putIgnore(readText(root, '.gitignore'), rebuilt);
   if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit thứ máy dựng lại mỗi lần kiểm'));
   const common = { config: plan.config, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] };
@@ -183,6 +183,7 @@ export async function planInstall(root, kit) {
   }
 
   lintAdvice(root, facts, plan.config, plan);
+  plan.manual.push(...reportAdvice(root, plan.config));
   const maxLines = { ...DEFAULT_MAX_LINES, ...plan.config.maxLines };
   plan.tooLong = { limit: maxLines.limit, files: filesOverLimit(root, facts.files, maxLines) };
   if (runFile('gitleaks', ['version']).missing) plan.manual.push('cài gitleaks để dò bí mật ngay tại máy (Windows: winget install Gitleaks.Gitleaks). Chưa cài thì mục này là "CHƯA KIỂM", chờ CI');

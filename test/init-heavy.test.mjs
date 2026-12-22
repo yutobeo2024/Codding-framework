@@ -158,6 +158,49 @@ test('kho bộ khung thật: mức Nặng mẫu khai giống app mẫu, tệp kh
   assert.deepEqual((await install(root, kit)).ops, []);
 });
 
+const PAGE_LINES = /^# sdlc-harness: .*\nra-mat\.html\n/m;
+
+test('đã khai thứ chỉ --launch dùng: bỏ qua ra-mat.html dưới dấu mốc riêng; gỡ thì bỏ đúng dòng đó, không đụng ra-mat.md', async () => {
+  const words = 'lời của tôi\n';
+  const root = target({ ...RUNNING, 'ra-mat.md': words, '.gitignore': 'node_modules/\n' });
+  const kit = fakeKit();
+  await install(root, kit);
+  assert.doesNotMatch(read(root, '.gitignore'), /ra-mat/, 'chưa khai thì chưa thêm');
+  const bare = config(root);
+  for (const [label, extra] of Object.entries({
+    personalData: { heavy: { paths: ['src/thanh-toan/**'], personalData: 'quyen/du-lieu-ca-nhan.md' } },
+    launch: { launch: { command: 'npx --no-install vitest run --outputFile={out}', tests: {} } },
+  })) {
+    write(root, { 'harness.json': { ...bare, ...extra } });
+    assert.equal((await install(root, kit)).exitCode, 0, label);
+    assert.match(read(root, '.gitignore'), PAGE_LINES, label);
+    assert.deepEqual((await install(root, kit)).ops, [], `${label}: chạy lần hai không đổi gì`);
+    write(root, { 'ra-mat.html': 'trang cũ\n', '.gitignore': `${read(root, '.gitignore')}cua-toi/\n` });
+    const { text } = await install(root, kit, { remove: true });
+    assert.equal(read(root, '.gitignore'), 'node_modules/\ncua-toi/\n', label);
+    assert.match(text, /ra-mat\.html.*tự xóa/, label);
+    assert.ok(has(root, 'ra-mat.html'), 'không tự xóa trang');
+    assert.equal(read(root, 'ra-mat.md'), words, label);
+    write(root, { '.gitignore': 'node_modules/\n' });
+  }
+  write(root, { 'harness.json': { ...bare, launch: { command: 'x {out}', tests: {} } }, '.gitignore': 'ra-mat.html\n' });
+  await install(root, kit);
+  assert.equal(read(root, '.gitignore'), 'ra-mat.html\n', 'dòng người dùng đã có thì không thêm lần nữa');
+});
+
+test('.gitignore đang bỏ qua soat/ mà heavy đã khai thì nhắc, vì CI sẽ không thấy báo cáo soát; không tự sửa', async () => {
+  const run = async (ignore, files = READY) => {
+    const root = target({ ...files, '.gitignore': ignore });
+    const { text } = await install(root, fakeKit());
+    assert.ok(read(root, '.gitignore').startsWith(ignore));
+    return manual(text);
+  };
+  assert.match(await run('soat/\n'), /\.gitignore: .*soat\/.*báo cáo soát/);
+  assert.match(await run('*.md\n!quyen/*.md\n'), /báo cáo soát/);
+  assert.doesNotMatch(await run('node_modules/\n'), /soat/);
+  assert.doesNotMatch(await run('soat/\n', RUNNING), /soat/, 'chưa khai heavy thì chưa cần');
+});
+
 test('kho bộ khung thiếu tệp mẫu của mức Nặng thì báo đúng tệp', async () => {
   const { text, exitCode } = await install(target(READY), fakeKit({ omit: ['examples/typescript/quyen/dung.ts'] }));
   assert.equal(exitCode, 1);
