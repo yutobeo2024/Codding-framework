@@ -272,6 +272,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
 - `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nên lần ra mắt đầu có thể đỏ nhiều chỗ ở code có sẵn.
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
+- Tệp mà git coi là nhị phân (có ký tự NUL, hoặc `.gitattributes` ghi `-diff`) vẫn so theo dòng. Hai bản khác nhau mà không đọc được đoạn nào thì coi như đổi cả tệp.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
 - `DATABASE_URL_TEST` của lệnh là chuỗi rỗng, để test chờ Postgres tự bỏ qua: nhiều lượt test chạy song song sẽ giẫm lên nhau.
