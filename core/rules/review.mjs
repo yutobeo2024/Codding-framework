@@ -1,5 +1,6 @@
 // Việc Nặng phải có báo cáo soát của đúng bản này, và mọi chỗ máy không tự kết luận được đã có người phân xử.
 // Máy chỉ biết có báo cáo và báo cáo còn mới; người soát có độc lập thật hay không thì máy không biết, và nói đúng như vậy.
+import { git } from '../lib/git.mjs';
 import { declaredBefore, wholeHeavy } from '../lib/heavy.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 
@@ -15,8 +16,15 @@ function exemption(ctx) {
   if (!declaredBefore(ctx)) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy; cần báo cáo soát từ thay đổi kế tiếp' };
   if (!ctx.level.heavy) return { status: 'ok', reason: 'thay đổi không Nặng' };
   if (ctx.mode === 'fast') return { status: 'deferred', reason: 'việc Nặng cần báo cáo soát đúng bản này' };
-  if (isMerged(ctx)) return { status: 'ok', reason: 'đã gộp, báo cáo soát đã được kiểm trước khi gộp' };
+  if (isMerged(ctx)) return { status: 'ok', reason: mergedReason(ctx) };
   return null;
+}
+
+/** Máy không thấy lần kiểm ở PR, nên không nói là đã kiểm. Không có bản trên máy chủ thì cả việc đã qua PR cũng không biết. */
+function mergedReason({ ci, root, config }) {
+  const remote = `origin/${config.mainBranches[0]}`;
+  if (ci || git(root, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return 'đã gộp vào nhánh chính; báo cáo soát được đòi ở PR, máy không kiểm lại ở đây';
+  return `coi như đã gộp vì đang ở nhánh chính, nhưng repo không có ${remote} nên không biết đã qua PR chưa; có thể chưa ai soát`;
 }
 
 const MAX_NAMES = 40;

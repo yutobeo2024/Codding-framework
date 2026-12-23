@@ -263,6 +263,19 @@ test('đã gộp: nhánh chính nhận hai PR trong một lần đẩy, không �
   assert.equal((await run(root, { ci: true, base: before })).status, 'fail', 'CI của PR không đứng ở nhánh chính');
 });
 
+test('ở nhánh chính: không có bản trên máy chủ thì nói không biết đã qua PR chưa; có thì chỉ nói không kiểm lại', async () => {
+  const root = repo();
+  gitIn(root, 'switch', '-q', 'main');
+  gitIn(root, 'merge', '-q', '--ff-only', 'feat/x');
+  const alone = await run(root);
+  assert.equal(alone.status, 'ok');
+  assert.match(alone.reason, /đã gộp.*không có origin\/main.*không biết đã qua PR chưa.*chưa ai soát/);
+  gitIn(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const pushed = await run(root);
+  assert.match(pushed.reason, /đã gộp.*không kiểm lại/);
+  for (const r of [alone, pushed]) assert.doesNotMatch(r.reason, /đã được kiểm/);
+});
+
 test('đứng ở nhánh chính mà code Nặng còn sửa dở: chưa phải đã gộp, vẫn đòi báo cáo; tệp thường sửa dở thì không', async () => {
   const root = repo();
   gitIn(root, 'switch', '-q', 'main');
