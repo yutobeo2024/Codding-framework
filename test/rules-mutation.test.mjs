@@ -218,7 +218,7 @@ test('repo có test tranh nhau: chỗ không test nhanh nào chạy qua thì ng�
   const r = await check(STRICTER, none, { more });
   assert.equal(r.status, 'ok', r.text);
   assert.equal(r.notes.length, 1);
-  assert.match(r.noteText, /src\/a\.ts:3 không test nhanh nào chạy qua chỗ này: "days < 0"\. Người soát phân xử \[mã/);
+  assert.match(r.noteText, /src\/a\.ts:3 không test nhanh nào chạy qua chỗ này: đổi "days < 0" thành "false" thì chưa biết test nào bắt được\. Người soát phân xử \[mã/);
   assert.match(r.notes[0].site, /^[0-9a-f]{10}$/, 'còn site thì luật review còn chặn');
   assert.match(r.reason, /1 chỗ chờ người soát/);
 

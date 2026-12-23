@@ -115,7 +115,7 @@ export default {
       caught += r.caught;
       for (const m of r.weak) {
         // Test Postgres không chạy trong lượt đo này, nên "không test nào chạy qua" có thể là oan: để người soát phân xử.
-        if (m.status === 'NoCoverage' && slowTests) { ask(t.file, m.line, m.site, `không test nhanh nào chạy qua chỗ này: ${quote(m.from)}`); continue; }
+        if (m.status === 'NoCoverage' && slowTests) { ask(t.file, m.line, m.site, `không test nhanh nào chạy qua chỗ này: đổi ${quote(m.from)} thành ${quote(m.to)} thì chưa biết test nào bắt được`); continue; }
         const what = m.status === 'NoCoverage' ? 'không test nào chạy qua chỗ này' : `đổi ${quote(m.from)} thành ${quote(m.to)} mà test vẫn xanh`;
         // Không test nào chạy qua thì chưa có gì để phân xử: phải có test.
         const verdict = m.status === 'Survived' ? verdictOf(m.site) : null;

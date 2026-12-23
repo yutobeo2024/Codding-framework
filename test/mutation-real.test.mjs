@@ -35,7 +35,10 @@ test('thư mục kiểu [id], (nhom), {ma}, @(x): vẫn đo được, không là
   assert.equal(r.status, 'fail', r.reason);
   assert.deepEqual([...new Set(r.findings.map((f) => f.file))], [`${dirs[1]}/phi.ts`], messages(r.findings));
   assert.match(messages(r.findings), /mà test vẫn xanh/);
-  assert.ok(!r.notes.some((n) => n.line === 2), messages(r.notes));
+  // Nhánh "tien + 1" ở thư mục đó không còn test nào chạy qua; app mẫu có test Postgres nên chỗ này chờ người soát.
+  const waiting = r.notes.filter((n) => n.line === 2);
+  assert.deepEqual([...new Set(waiting.map((n) => n.file))], [`${dirs[1]}/phi.ts`], messages(r.notes));
+  assert.ok(waiting.every((n) => /không test nhanh nào chạy qua/.test(n.message)), messages(waiting));
   assert.match(r.reason, /bắt được (?:[2-9]\d|1[5-9])/);
 });
 
