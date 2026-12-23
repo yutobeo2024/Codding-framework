@@ -16,7 +16,7 @@ import { isMerged } from './lib/review-report.mjs';
 import { buildPacket, TEXTS } from './lib/second-packet.mjs';
 import { formatResult, KEEP, NOTE, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
 import { leakLines, ScanError } from './lib/second-scan.mjs';
-import { consentProblem, secondScope } from './lib/second-scope.mjs';
+import { consentProblem, mergedReason, secondScope } from './lib/second-scope.mjs';
 
 const MAX_FINDINGS = 50;
 const HIDDEN = '(đã che: nghi là bí mật)';
@@ -149,7 +149,7 @@ export async function runSecondReview({ root, ci = false, config: configPath = n
   if (denied) return red(`${denied.text}. ${HOW_TO_ALLOW} Chưa gửi gì.`);
   const scope = secondScope(ctx);
   if (!scope.names.length) return quiet('chỉ đổi tài liệu, test hay lockfile');
-  if (isMerged({ ...ctx, level: { files: scope.names } })) return quiet('thay đổi đã gộp vào nhánh chính');
+  if (isMerged({ ...ctx, level: { files: scope.names } })) return quiet(mergedReason(ctx));
 
   const target = secondFile(scope.id);
   const abs = path.join(root, target);

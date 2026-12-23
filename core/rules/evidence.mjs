@@ -143,7 +143,7 @@ function findReviews(ctx, own) {
   if (ctx.level.heavy && ctx.base.sha) {
     const { id, reports, active } = readReports(ctx);
     // Đã gộp, hay vừa bật mức Nặng, thì luật review không đòi báo cáo, trang cũng không được đòi.
-    const exempt = isMerged(ctx) || (!ctx.launch && !declaredBefore(ctx));
+    const exempt = !ctx.launch && (isMerged(ctx) || !declaredBefore(ctx));
     return { heavyId: exempt ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
   }
   const text = ctx.read(own);

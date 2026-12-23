@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { buildContext } from '../core/check.mjs';
+import { parseConfig } from '../core/lib/config.mjs';
+import { resolveBase } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import rule from '../core/rules/second-review.mjs';
 import { CONFIG, commitAll, gitIn, tmpDir, write } from './helpers.mjs';
@@ -12,6 +15,25 @@ import { runRule } from './run-rule.mjs';
 import { answer, events, fakeCodex, repo, resultFile, runSecond, SECOND } from './second-helpers.mjs';
 
 const clean = { lines: events(answer()) };
+
+test('ở nhánh chính: máy không thấy lần kiểm ở PR nên không nói là đã kiểm; không có origin thì nói không biết đã qua PR chưa', async () => {
+  const root = repo();
+  gitIn(root, 'switch', '-q', 'main');
+  gitIn(root, 'merge', '-q', '--ff-only', 'feat/x');
+  const says = async () => {
+    const { config } = parseConfig(fs.readFileSync(path.join(root, 'harness.json'), 'utf8'));
+    const ctx = buildContext({ root, mode: 'full', ci: false, config, base: resolveBase(root, { mode: 'full', mainBranches: ['main'] }) });
+    const { status, reason } = await rule.run(ctx);
+    assert.equal(status, 'ok');
+    const { text } = await runSecond(root, fakeCodex(clean));
+    assert.match(text, /BỎ QUA, không gửi gì/);
+    for (const said of [reason, text]) assert.doesNotMatch(said, /đã được kiểm/);
+    return [reason, text];
+  };
+  for (const said of await says()) assert.match(said, /không có origin\/main nên không biết đã qua PR chưa; có thể Codex chưa đọc/);
+  gitIn(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  for (const said of await says()) assert.match(said, /đã gộp vào nhánh chính; .*được đòi ở PR, máy không kiểm lại ở đây/);
+});
 const ON = { ...CONFIG, ...SECOND };
 /** Chạy và chắc rằng không gửi, không ghi tệp. */
 async function refused(root, pattern, more) {

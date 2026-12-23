@@ -47,6 +47,13 @@ export function consentProblem({ readBase, config }) {
   return null;
 }
 
+/** Lời khi thay đổi đã nằm ở nhánh chính, cùng cách nói với luật review: máy không thấy lần kiểm ở PR nên không nói là đã kiểm. */
+export function mergedReason({ ci, root, config }) {
+  const remote = `origin/${config.mainBranches[0]}`;
+  if (ci || git(root, ['rev-parse', '--verify', '--quiet', remote]).code === 0) return 'đã gộp vào nhánh chính; kết quả của người soát thứ hai được đòi ở PR, máy không kiểm lại ở đây';
+  return `coi như đã gộp vì đang ở nhánh chính, nhưng repo không có ${remote} nên không biết đã qua PR chưa; có thể Codex chưa đọc`;
+}
+
 /** Tệp không cần người soát thứ hai: báo cáo, test, lockfile, tài liệu, ảnh. Tệp Nặng thì luôn cần, kể cả bảng viết bằng .md. */
 function isQuiet(file, { level, config }) {
   if (isReport(file)) return true;

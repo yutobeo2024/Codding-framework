@@ -8,6 +8,7 @@ import { buildContext } from '../core/check.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { resolveBase } from '../core/lib/git.mjs';
 import { contentId } from '../core/lib/heavy.mjs';
+import rule from '../core/rules/evidence.mjs';
 import { check, EVIDENCE, evidenceRepo, page } from './evidence-helpers.mjs';
 import { commitAll, gitIn, write } from './helpers.mjs';
 
@@ -83,8 +84,11 @@ test('việc Nặng: có hại, chưa rõ, tái hiện được, tệp chưa xem
   const root = evidenceRepo({ before: { 'harness.json': settings } });
   write(root, { [CODE]: 'export const FEE = 5;\n' });
   commitAll(root);
-  const { config } = parseConfig(fs.readFileSync(path.join(root, 'harness.json'), 'utf8'));
-  const id = contentId(buildContext({ root, mode: 'full', ci: false, config, base: resolveBase(root, { mode: 'full', mainBranches: ['main'] }) }));
+  const contextOf = (dir) => {
+    const { config } = parseConfig(fs.readFileSync(path.join(dir, 'harness.json'), 'utf8'));
+    return buildContext({ root: dir, mode: 'full', ci: false, config, base: resolveBase(dir, { mode: 'full', mainBranches: ['main'] }) });
+  };
+  const id = contentId(contextOf(root));
   const report = (code) => `Mã nội dung: ${code}
 
 ## Tệp Nặng chưa xem
@@ -106,4 +110,10 @@ test('việc Nặng: có hại, chưa rõ, tái hiện được, tệp chưa xem
   assert.match(await top(root), /class="verdict missing">[\s\S]*1 chỗ có hại[\s\S]*1 nghi ngờ tái hiện được[\s\S]*1 chỗ chưa rõ[\s\S]*1 tệp Nặng chưa xem[\s\S]*<\/div>/);
   write(root, { 'soat/viec.md': report('0'.repeat(16)) });
   assert.match(await top(root), /class="verdict pass">[^<]*<\/div>/);
+  // Ra mắt thì đã gộp cũng không được miễn: trang phải nói khớp với luật review.
+  fs.unlinkSync(path.join(root, 'soat/viec.md'));
+  gitIn(root, 'switch', '-q', 'main');
+  gitIn(root, 'merge', '-q', '--ff-only', 'feat/x');
+  await rule.run({ ...contextOf(root), launch: true });
+  assert.match(page(root), /phải có báo cáo soát/);
 });

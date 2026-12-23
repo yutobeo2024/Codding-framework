@@ -3,7 +3,7 @@
 import { isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { answerBook, isMerged } from '../lib/review-report.mjs';
 import { KEEP, parseResult, STATE } from '../lib/second-report.mjs';
-import { consentProblem, secondScope } from '../lib/second-scope.mjs';
+import { consentProblem, mergedReason, secondScope } from '../lib/second-scope.mjs';
 
 const RUN = `Chạy node harness/check.mjs --second-review tại máy, lệnh này gửi code vừa đổi sang OpenAI. ${KEEP}`;
 const SHORT = 200;
@@ -25,7 +25,7 @@ export default {
     const scope = secondScope(ctx);
     if (!scope.names.length) return { status: 'ok', reason: 'chỉ đổi tài liệu, test hay lockfile' };
     if (ctx.mode === 'fast') return { status: 'deferred', reason: 'cần kết quả của người soát thứ hai cho đúng bản này' };
-    if (isMerged({ ...ctx, level: { files: scope.names } })) return { status: 'ok', reason: 'đã gộp, đã được kiểm trước khi gộp' };
+    if (isMerged({ ...ctx, level: { files: scope.names } })) return { status: 'ok', reason: mergedReason(ctx) };
 
     const file = secondFile(scope.id);
     const present = ctx.changes.filter((c) => c.status !== 'D' && isSecondFile(c.path)).map((c) => c.path);
