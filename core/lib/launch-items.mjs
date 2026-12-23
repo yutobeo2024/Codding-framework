@@ -190,7 +190,9 @@ async function provenByTests({ root, config: { launch } }) {
     if (!declared.includes(id)) return [id, missing(`chưa khai test chứng minh: thêm launch.tests["${id}"] trong harness.json`)];
     if (outcome.problem) return [id, missing(outcome.problem)];
     const problem = testProblem(outcome.tests, launch.tests[id]);
-    return [id, problem ? missing(problem) : ok(`test "${launch.tests[id]}" xanh`)];
+    const twins = declared.filter((other) => other !== id && launch.tests[other] === launch.tests[id]).map((other) => TEST_ITEMS[other]);
+    const shared = twins.length ? [`Test này cũng là bằng chứng của: ${twins.join('; ')}. Một test khó chứng minh được nhiều việc, nên mở ra xem nó có thật sự thử mục này không`] : [];
+    return [id, problem ? missing(problem) : ok(`test "${launch.tests[id]}" xanh`, ...shared)];
   }));
 }
 

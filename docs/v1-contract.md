@@ -408,12 +408,12 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 
 | Mã mục | Đạt khi |
 |---|---|
-| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng. Luật `review` ở đây đòi báo cáo soát cho toàn bộ phần Nặng |
+| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng. Luật `review` ở đây đòi báo cáo soát cho toàn bộ phần Nặng. Phép kiểm nào `not-applicable` thì mục này kể tên kèm lý do, dù đạt hay không |
 | `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
 | `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
 | `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |
 | `ghim` | Mọi `package.json` có thư viện nằm trong một lockfile có trong git (kể cả lockfile của workspace ở thư mục cha); không có `*`, tên thẻ như `latest`, địa chỉ git không kèm mã commit |
-| `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh |
+| `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh. Một test khai cho nhiều mục thì vẫn đạt, nhưng từng mục nêu ra |
 | `du-lieu-ca-nhan` | Mọi bảng, mọi cột đã khai, và chủ dự án đã duyệt đúng bản đó. Thuộc phần máy, vì máy tự so được; riêng lời duyệt đọc từ `ra-mat.md` |
 | `tran-chi-tieu`, `hai-lop`, `khoa-rieng`, `sao-luu`, `nut-dung` | Chủ dự án ghi ngày. Đây là phần chủ dự án |
 

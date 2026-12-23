@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { commitAll, write } from './helpers.mjs';
-import { launch, repo, rules, SETTINGS, words } from './launch-helpers.mjs';
+import { launch, repo, rules, SETTINGS, TESTS, words } from './launch-helpers.mjs';
 
 /** Bộ luật giả, riêng các luật trong names là luật thật. */
 export function withReal(names, overrides) {
@@ -72,6 +72,24 @@ test('có mục bỏ qua: trang và chữ in ra ghi "ĐỦ, trong đó bỏ qua 
   assert.match(r.text, /Phần máy kiểm: ĐỦ, trong đó bỏ qua 6 mục\nPhần anh tự làm: ĐỦ\nKẾT LUẬN: đủ điều kiện ra mắt, trong đó bỏ qua 6 mục/);
   assert.match(r.html, /<div class="verdict missing">ĐỦ ĐIỀU KIỆN RA MẮT, trong đó bỏ qua 6 mục</);
   assert.match(r.html, /<div class="verdict missing">Phần máy kiểm: ĐỦ, trong đó bỏ qua 6 mục<[\s\S]*<div class="verdict pass">Phần anh tự làm: ĐỦ</);
+});
+
+test('phép kiểm chưa áp dụng được kể tên và lý do ngay trong kiem-du, trên trang lẫn chữ in ra', async () => {
+  const off = (reason) => `{ status: 'not-applicable', reason: '${reason}' }`;
+  const r = await launch(repo(), { rulesDir: rules({ mutation: off('không khai heavy.mutation'), 'migration-rollback': off('có package nằm ngoài gốc') }) });
+  assert.equal(r.of['kiem-du'].state, 'ok');
+  const said = /Chưa áp dụng nên CHƯA AI KIỂM: migration-rollback \(có package nằm ngoài gốc\)[\s\S]*Chưa áp dụng nên CHƯA AI KIỂM: mutation \(không khai heavy\.mutation\)/;
+  for (const text of [r.text, r.html]) assert.match(text, said);
+  assert.doesNotMatch((await launch(repo())).text, /CHƯA AI KIỂM/);
+});
+
+test('một test làm bằng chứng cho nhiều mục an toàn: vẫn đạt, nhưng từng mục nêu ra', async () => {
+  const tests = { ...TESTS, 'dau-vao-lon': TESTS['loi-kin'] };
+  const r = await launch(repo({}, { launch: { ...SETTINGS.launch, tests } }));
+  assert.equal(r.of['loi-kin'].state, 'ok');
+  assert.match(reasonsOf(r, 'loi-kin'), /cũng là bằng chứng của: Đầu vào quá lớn bị từ chối/);
+  assert.match(reasonsOf(r, 'dau-vao-lon'), /cũng là bằng chứng của: Lỗi không lộ/);
+  assert.doesNotMatch(reasonsOf(r, 'goi-don-dap'), /cũng là bằng chứng/);
 });
 
 test('có đo độ mạnh của test: trang và chữ in ra nói thẳng là chỉ đo phần vừa đổi', async () => {

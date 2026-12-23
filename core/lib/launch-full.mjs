@@ -10,7 +10,10 @@ const OPEN = ['fail', 'unchecked'];
 const titles = (results) => results.map((r) => `${r.title} [${r.id}]`).join(', ');
 
 /** Điều phải nói dù mục này đạt hay không, vì "--full xanh" dễ bị hiểu là mọi thứ đã được kiểm. */
-const limits = ({ config }) => (config.heavy?.mutation ? [MUTATION_LIMIT] : []);
+const limits = ({ config, results }) => [
+  ...results.filter((r) => r.status === 'not-applicable').map((r) => `Chưa áp dụng nên CHƯA AI KIỂM: ${r.title} (${r.reason})`),
+  ...(config.heavy?.mutation ? [MUTATION_LIMIT] : []),
+];
 
 /** Lời giải thích cho phần --launch đòi chặt hơn --full. Lỗi đầu của người soát mang mã phải ghi nên đưa cả lên trang. */
 function stricter(open, results) {
@@ -25,12 +28,12 @@ function stricter(open, results) {
  * skips: tên các phép kiểm đã bỏ qua, để trang không nói là bỏ qua cả mục.
  */
 export function fullItem({ exitCode, results, config, words }) {
-  if (exitCode === 0) return { state: 'ok', reasons: ['--full xanh', ...limits({ config })] };
+  if (exitCode === 0) return { state: 'ok', reasons: ['--full xanh', ...limits({ config, results })] };
   const all = results.filter((r) => OPEN.includes(r.status));
   const skipped = all.filter((r) => words.rules.has(r.id));
   const open = all.filter((r) => !words.rules.has(r.id));
   const said = skipped.map((r) => `chủ dự án bỏ qua ${r.title} [${r.id}] ngày ${words.rules.get(r.id).date}: ${words.rules.get(r.id).reason}`);
-  const why = [...said, ...stricter(open, results), ...limits({ config })];
+  const why = [...said, ...stricter(open, results), ...limits({ config, results })];
   if (!open.length) return { state: 'skipped', reasons: why, skips: skipped.map((r) => r.title) };
   const red = open.filter((r) => r.status === 'fail');
   const waiting = open.filter((r) => r.status === 'unchecked');
