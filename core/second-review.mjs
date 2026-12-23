@@ -70,11 +70,19 @@ function readAnswer(dir, id, sent, { findings, not_reviewed: skipped, notes }) {
   };
 }
 
+/** Đã che gì trước khi gửi: tệp nào, mấy chỗ, không bao giờ kèm giá trị. Chia nhóm vì mỗi lời chỉ dài một dòng. */
+function maskRemarks(masked) {
+  const groups = [];
+  for (let i = 0; i < masked.length; i += 8) groups.push(masked.slice(i, i + 8));
+  return groups.map((g) => `đã che chỗ nghi là mật khẩu trước khi gửi, con số là mấy chỗ: ${g.map((m) => `${m.file} (${m.count})`).join(', ')}. Mật khẩu thật thì phải đổi`);
+}
+
 /** Dựng gói, quét, gọi, đọc. Trả phần thay đổi được của kết quả; reason có chữ là chưa soát được. */
 async function review(ctx, scope, dir, { env, timeoutMs, limit }) {
-  const packet = buildPacket(ctx, scope, limit);
+  const packet = buildPacket(ctx, scope, dir, limit);
   const { unsent } = packet;
-  const stop = (reason, more = {}) => ({ reason, unsent, ...more });
+  const before = maskRemarks(packet.masked);
+  const stop = (reason, more = {}) => ({ reason, unsent, remarks: before, ...more });
   if (!packet.sent.size) return stop('không có tệp nào đưa được cho Codex');
   if (runFile('gitleaks', ['version']).missing) return stop('máy chưa có gitleaks nên chưa quét được bí mật trong gói; chưa gửi gì');
   const leaks = leakLines(dir, 'gui', packet.text);
@@ -91,7 +99,8 @@ async function review(ctx, scope, dir, { env, timeoutMs, limit }) {
   // Thư mục này phải còn trống: có gì trong đó là Codex đã ghi được tệp, dù sự kiện không nói.
   if (fs.readdirSync(cwd).length) return stop('hàng rào công cụ đã hở: có tệp lạ trong thư mục trống đã giao cho Codex; đã bỏ kết quả lần này', facts);
   if (judged.problem) return stop(judged.problem, { ...facts, detail: judged.detail });
-  return { unsent, ...facts, ...readAnswer(dir, scope.id, packet.sent, judged.answer) };
+  const answer = readAnswer(dir, scope.id, packet.sent, judged.answer);
+  return { unsent, ...facts, ...answer, remarks: [...before, ...answer.remarks] };
 }
 
 function show(file, result) {
