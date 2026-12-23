@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { judgeCells, routeProblems } from '../lib/permission-judge.mjs';
 import { ALLOWED_ALL, compareTables, parseTable } from '../lib/permission-table.mjs';
+import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { runShell } from '../lib/run.mjs';
 
 const RUNNER = fileURLToPath(new URL('../permissions/run.mjs', import.meta.url));
@@ -26,11 +27,11 @@ function record(root, { table, setup, command }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-quyen-'));
   const out = path.join(dir, 'ket-qua.json');
   const run = randomBytes(8).toString('hex');
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
-  Object.assign(env, {
+  const env = {
+    ...repoEnv([root]),
     HARNESS_PERMISSIONS_RUN: run, HARNESS_PERMISSIONS_OUT: out,
     HARNESS_PERMISSIONS_SETUP: path.join(root, setup), HARNESS_PERMISSIONS_TABLE: path.join(root, table),
-  });
+  };
   try {
     const r = runShell(`${command} "${RUNNER}"`, { cwd: root, env, timeoutMs: TIMEOUT_MS });
     const data = readResult(out, run);
@@ -72,7 +73,7 @@ export default {
 
     const { data, problem } = record(ctx.root, permissions);
     const broken = problem ?? (data.errors.length ? maskSecrets(data.errors.join('; ')) : null);
-    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.` }]), notes };
+    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.${blockedHint(broken)}` }]), notes };
     const findings = [...routeProblems(table.rows, data), ...judgeCells(table, data.calls)];
     return { ...(findings.length ? fail(findings) : { status: 'ok', reason: `${data.calls.length} ô đã thử` }), notes };
   },

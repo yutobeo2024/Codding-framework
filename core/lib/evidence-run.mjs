@@ -6,6 +6,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { repoEnv } from './repo-env.mjs';
+
 export const RESULT_DIR = 'ket-qua';
 export const RESULT_FILE = 'ket-qua.json';
 const TOOLS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'evidence');
@@ -77,10 +79,8 @@ export async function runScripts({ root, evidence, tasks, only, timeoutMs }) {
   const out = path.join(root, evidence.dir, RESULT_DIR);
   clearOld(out, tasks);
   const run = randomUUID();
-  // Bỏ biến GIT_* do pre-commit đặt, như mọi lệnh khác của repo.
-  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX)$/i.test(k)));
   const env = {
-    ...own,
+    ...repoEnv([root]),
     HARNESS_EVIDENCE_RUN: run,
     HARNESS_EVIDENCE_OUT: out,
     HARNESS_EVIDENCE_REPORTER: path.join(TOOLS, 'reporter.mjs'),

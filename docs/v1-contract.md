@@ -250,7 +250,7 @@ Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cộ
 - Lời gọi bị từ chối: so đường đọc lại **của người làm đối chứng** trước và sau, phải y như nhau; cùng lời gọi đó do người đối chứng gọi thì ít nhất một đường đọc lại phải đổi. Vì vậy đồng hồ trong dữ liệu giả phải cố định.
 - Đường đọc phải trả ra dấu hiệu của chủ, hoặc `shared`, cho người đối chứng. Không thấy dấu hiệu nào thì đỏ: khi đó "không lộ" không chứng minh được gì.
 
-Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Lệnh không nhận `DATABASE_URL`.
+Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Cơ sở dữ liệu: xem "Lệnh của repo và cơ sở dữ liệu".
 
 ### Độ mạnh của test (`mutation`)
 | Biến môi trường | Nghĩa |
@@ -274,7 +274,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
-- Lệnh không nhận `DATABASE_URL` lẫn `DATABASE_URL_TEST`: nhiều lượt test chạy song song sẽ giẫm lên nhau.
+- `DATABASE_URL_TEST` của lệnh là chuỗi rỗng, để test chờ Postgres tự bỏ qua: nhiều lượt test chạy song song sẽ giẫm lên nhau.
 - Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
 - Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
 
@@ -301,7 +301,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Máy chỉ biết có báo cáo và báo cáo còn mới. Người soát có độc lập thật hay không thì máy không biết, và kết quả nói đúng như vậy.
 
 ### Migration có đường lùi (`migrate`)
-- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
+- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL`, và mọi biến trong `.env` là địa chỉ Postgres, cũng trỏ về đó. Test nhanh của bản cũ không nhận cơ sở dữ liệu nào. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
 - **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
@@ -409,7 +409,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 
 ### `harness.json`
 `"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
-- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không nhận `DATABASE_URL`.
+- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không thấy cơ sở dữ liệu trong `.env`.
 - Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
 
 ### `ra-mat.md`
@@ -428,6 +428,19 @@ Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý 
 `| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
 - Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
 - Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
+
+## Lệnh của repo và cơ sở dữ liệu
+Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`, `permissions`, `mutation`, `migration-rollback`, và lệnh test của `--launch`) lấy môi trường từ `repoEnv` trong `core/lib/repo-env.mjs`. Hàm này **đặt đè** chứ không gỡ: biến trống thì thư viện nạp `.env` điền ngay địa chỉ thật vào.
+
+| Biến | Lệnh nhận được |
+|---|---|
+| `DATABASE_URL` | `postgres://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Ở migration là đúng cơ sở dữ liệu thử |
+| Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
+| `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
+| `DATABASE_URL_TEST` | Giữ của người gọi; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
+
+- Lệnh hỏng vì gặp địa chỉ chặn thì dòng cách sửa nói ra. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
+- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

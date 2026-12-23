@@ -10,6 +10,7 @@ import { matchAny, matchGlob } from '../lib/glob.mjs';
 import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/old-version.mjs';
 import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
 import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
+import { repoEnv } from '../lib/repo-env.mjs';
 import { runShell } from '../lib/run.mjs';
 import { addedMigrations, reviewMigrations, sqlHash } from './migration-safety.mjs';
 
@@ -17,17 +18,16 @@ const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 6;
 
 /** Môi trường cho lệnh của repo: chỉ thấy cơ sở dữ liệu thử, và tìm được công cụ của repo từ trong bản chép. */
-function commandEnv(root, databaseUrl) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|DATABASE_URL_TEST|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+function commandEnv(root, cwd, databaseUrl) {
+  const env = repoEnv([root, cwd], { database: databaseUrl, test: databaseUrl ?? 'hide' });
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
   env[key] = [path.join(root, 'node_modules', '.bin'), env[key]].filter(Boolean).join(path.delimiter);
-  if (databaseUrl) env.DATABASE_URL_TEST = databaseUrl;
   return env;
 }
 
 /** Chạy một lệnh; đạt thì null, hỏng thì mô tả kèm phần cuối output. */
 function run(root, command, cwd, databaseUrl) {
-  const r = runShell(command, { cwd, env: commandEnv(root, databaseUrl), timeoutMs: TIMEOUT_MS });
+  const r = runShell(command, { cwd, env: commandEnv(root, cwd, databaseUrl), timeoutMs: TIMEOUT_MS });
   if (r.code === 0 && !r.error) return null;
   return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n');
 }

@@ -10,7 +10,7 @@ import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
 import rule from '../core/rules/migration-rollback.mjs';
 import { sqlHash } from '../core/rules/migration-safety.mjs';
 import { EXAMPLE, exampleRepo, runRule as runOnExample } from './feature-repo.mjs';
-import { CONFIG, commitAll, gitIn, makeRepo, write } from './helpers.mjs';
+import { CONFIG, commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 import { messages, runRule } from './run-rule.mjs';
 
 const URL_TEST = process.env.DATABASE_URL_TEST;
@@ -183,6 +183,24 @@ test('chưa thử được thì không bao giờ là đạt', async () => {
   const far = await withUrl('postgres://u:mat-khau-that@db.example.invalid/app');
   assert.match(far.text, /trỏ sang máy khác/);
   assert.doesNotMatch(far.text, /mat-khau-that|example\.invalid/);
+});
+
+test('.env ở gốc repo có địa chỉ thật: mọi lệnh vẫn chỉ nối tới cơ sở dữ liệu thử, dù code ưu tiên DATABASE_URL', async () => {
+  const log = path.join(tmpDir('nhat-ky'), 'da-noi.txt');
+  // Địa chỉ giả, không tồn tại. Gặp nó thì lệnh chỉ ghi lại rồi thoát, không nối.
+  const head = `import { appendFileSync } from 'node:fs';
+try { process.loadEnvFile('.env'); } catch { /* bản chép không có tệp này */ }
+const url = process.env.DATABASE_URL ?? process.env.DATABASE_URL_TEST;
+appendFileSync(${JSON.stringify(log)}, new URL(url).pathname.replace(/_[0-9a-f]{8}$/, '') + '\\n');
+if (url.includes('CSDL-THAT')) process.exit(0);
+`;
+  const useUrl = (file) => head + FILES[file].replace('process.env.DATABASE_URL_TEST', 'url');
+  const root = repo({ ...FILES, '.gitignore': 'node_modules\n.env\n', 'db/migrate.mjs': useUrl('db/migrate.mjs'), 'db/seed.mjs': useUrl('db/seed.mjs'), 'db/pg-test.mjs': useUrl('db/pg-test.mjs') });
+  write(root, { '.env': 'DATABASE_URL=postgres://gia@127.0.0.1:1/CSDL-THAT\n' });
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await check(root);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cu', 'cu', 'cu', 'trang', 'trang'].map((n) => `/harness_thu_${n}`));
+  assert.equal(r.status, 'ok', r.text);
 });
 
 test('không có gì để thử thì nói đúng như vậy', async () => {
