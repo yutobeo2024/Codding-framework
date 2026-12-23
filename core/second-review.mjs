@@ -66,7 +66,7 @@ function readAnswer(dir, id, sent, { findings, not_reviewed: skipped, notes }) {
 function maskRemarks(masked) {
   const groups = [];
   for (let i = 0; i < masked.length; i += 8) groups.push(masked.slice(i, i + 8));
-  return groups.map((g) => `đã che chỗ nghi là mật khẩu trước khi gửi, con số là mấy chỗ: ${g.map((m) => `${m.file} (${m.count})`).join(', ')}. Mật khẩu thật thì phải đổi`);
+  return groups.map((g) => `đã che chỗ nghi là mật khẩu trước khi gửi, con số là mấy chỗ: ${g.map((m) => `${m.file} (${m.count})`).join(', ')}. Mật khẩu thật thì phải đổi. Máy che theo cách viết hay gặp nên vẫn có thể sót chỗ khác`);
 }
 
 /** Dựng gói, quét, gọi, đọc. Trả phần thay đổi được của kết quả; reason có chữ là chưa soát được. */

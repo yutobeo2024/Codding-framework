@@ -20,7 +20,9 @@ const SECRET_NAME = /credential|secret|passw|passphrase|service[-_ ]?account|mat
 const ENV_NAME = /^env(?:ironment)?[._-]|\.env\./;
 // Code tên reset-password.ts là chỗ cần soát nhất nên vẫn gửi, giá trị trong đó đã được che. Tên chỉ nói về kho mật khẩu thì không gửi.
 const SECRET_CODE = /(?:credentials|secrets|passwords|passwds)|^(?:[-_. ]*(?:credential|secret|password|passwd|matkhau|mat[-_ ]khau|prod|production|dev|development|staging|local|test|config|app|db))+$/;
-const DATA_FILE = /\.(?:csv|tsv|xlsx?|ods|parquet|sqlite3?|db|mdb|accdb|dump|bak|jsonl|ndjson|xml|log|zip|gz|tar|7z|rar)$/i;
+/** Trừ src/lib/password.ts, src/auth/credentials.ts: nằm trong thư mục code thì là code băm và kiểm mật khẩu, đúng chỗ cần soát. */
+const AUTH_CODE = /^(?!(?:.*\/)?(?:config|conf|secrets?|env|data)\/)(?:.*\/)?(?:src|app|lib|server)\/(?:.*\/)?(?:passwords?|passwd|credentials?|mat[-_ ]?khau)\.[^./]+$/;
+const DATA_FILE =/\.(?:csv|tsv|xlsx?|ods|parquet|sqlite3?|db|mdb|accdb|dump|bak|jsonl|ndjson|xml|log|zip|gz|tar|7z|rar)$/i;
 const DATA_DIR = /(?:^|\/)(?:[^/]*[-_ ])?(?:du[-_ ]?lieu|fixtures?|seeds?)\//;
 /** "data" nằm dưới thư mục code thì thường là lớp đọc ghi dữ liệu, như src/features/<tên>/data của app mẫu. */
 const DATA_FOLDER = /(?:^|\/)(?:[^/]*[-_ ])?data\//;
@@ -82,7 +84,7 @@ const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[�
 
 function hasSecretName(file) {
   const name = plain(path.posix.basename(file));
-  if (isSource(file) || isMarkup(file)) return SECRET_CODE.test(name.replace(/\.[^.]+$/, '')) && SECRET_NAME.test(name);
+  if (isSource(file) || isMarkup(file)) return !AUTH_CODE.test(plain(file)) && SECRET_CODE.test(name.replace(/\.[^.]+$/, '')) && SECRET_NAME.test(name);
   return SECRET_NAME.test(name) || ENV_NAME.test(name);
 }
 
