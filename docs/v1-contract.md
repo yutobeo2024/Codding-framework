@@ -412,7 +412,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 - Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
 
 ### `ra-mat.md`
-Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp canh gác. Mẫu: `skills/an-toan/templates/ra-mat.md`. Máy nhận ra bốn bảng bằng đúng dòng tiêu đề:
+Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp canh gác. Claude Code phải hỏi trước khi sửa: luật ask `Edit(**/ra-mat.md)`, áp dụng cho mọi công cụ sửa tệp. Lệnh shell hay script tự ghi tệp thì luật này không chắc giữ được, nên vẫn cần `guard-files`. Mẫu: `skills/an-toan/templates/ra-mat.md`. Máy nhận ra bốn bảng bằng đúng dòng tiêu đề:
 
 | Tiêu đề | Nghĩa |
 |---|---|
