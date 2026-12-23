@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
-import { cellNotes, judgeCells, routeProblems } from '../lib/permission-judge.mjs';
+import { cellNotes, judgeCells, middlewareNotes, routeProblems } from '../lib/permission-judge.mjs';
 import { ALLOWED_ALL, compareTables, parseTable } from '../lib/permission-table.mjs';
 import { runShell } from '../lib/run.mjs';
 
@@ -73,7 +73,7 @@ export default {
     const { data, problem } = record(ctx.root, permissions);
     const broken = problem ?? (data.errors.length ? maskSecrets(data.errors.join('; ')) : null);
     if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.` }]), notes };
-    notes.push(...cellNotes(table, data.calls).map((n) => ({ file, ...n })));
+    notes.push(...[...cellNotes(table, data.calls), ...middlewareNotes(data)].map((n) => ({ file, ...n })));
     const findings = [...routeProblems(table.rows, data), ...judgeCells(table, data.calls)];
     return { ...(findings.length ? fail(findings) : { status: 'ok', reason: `${data.calls.length} ô đã thử` }), notes };
   },

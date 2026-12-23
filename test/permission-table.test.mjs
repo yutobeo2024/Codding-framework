@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cellNotes, judgeCells, routeProblems } from '../core/lib/permission-judge.mjs';
+import { cellNotes, judgeCells, middlewareNotes, routeProblems } from '../core/lib/permission-judge.mjs';
 import { compareTables, controlOf, GUEST, OTHER, OWNER, parseTable } from '../core/lib/permission-table.mjs';
 
 const HEAD = '| Việc | Đường | Chưa đăng nhập | Chủ của dữ liệu | Người dùng khác |\n|---|---|---|---|---|\n';
@@ -60,6 +60,14 @@ test('đủ đường: thiếu, thừa, ALL chưa khai đều đỏ; lớp giữ
   assert.match(check(['GET /api/loans', 'ALL /api/xuat']), /ALL \/api\/xuat có trong app/);
   assert.match(check([]), /GET \/api\/loans nhưng app không có/);
   assert.match(check(['GET /api/loans', 'GET /api/x'], ['GET /api/x']), /GET \/api\/x có trong app/, 'chỉ mục ALL mới được khai là lớp giữa');
+});
+
+test('mục ALL có đường cụ thể mà khai là lớp giữa: kể tên cho người xem; mục có dấu * và mục app không có thì thôi', () => {
+  const routes = [{ method: 'ALL', path: '/api/export-khach' }, { method: 'ALL', path: '/api/export-khach' }, { method: 'ALL', path: '/api/*' }];
+  const middleware = ['ALL /api/export-khach', 'ALL /api/*', 'ALL /cu'];
+  const notes = middlewareNotes({ routes, middleware });
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].message, /^Cần anh xem: .*ALL \/api\/export-khach.*không được thử/);
 });
 
 const MARKS = { [OWNER]: ['MAY-CUA-AN'], [OTHER]: ['MAY-CUA-BINH'] };

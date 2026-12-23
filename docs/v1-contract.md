@@ -257,6 +257,7 @@ Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cộ
 | `được` | Thành công. Dữ liệu của chủ đổi thì không đỏ, nhưng có ghi chú "Cần anh xem" ở mọi lần `--full` |
 | `được, gồm dữ liệu của người khác` | Thành công; bảng đã nói rõ nên không ghi chú thêm |
 
+- Mục `ALL` khai trong `middleware` mà đường không có dấu `*`, như `ALL /api/export`, thì có ghi chú "Cần anh xem" kể tên: `app.use` và `app.all` hiện ra giống nhau nên máy không biết đó có phải đường thật. Mục có dấu `*` không được kể tên, nên đường thật kiểu `app.all('/api/auth/*')` vẫn giấu được ở đó; người soát phải đọc danh sách `middleware`.
 - **App chặt hơn bảng** (bị từ chối ở ô được phép, hay trả rỗng) vẫn là đỏ, nhưng cách sửa không bao giờ bảo nới quyền trong code: có thể chính bảng ghi sai, phải hỏi chủ dự án.
 - Đường đọc phải trả ra dấu hiệu của chủ, hoặc `shared`, cho người đối chứng. Không thấy dấu hiệu nào thì đỏ: khi đó "không lộ" không chứng minh được gì.
 

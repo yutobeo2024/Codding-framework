@@ -71,6 +71,11 @@ test('không khai thì chưa áp dụng; mẫu đúng thì xanh; --fast để d�
   assert.equal(r.status, 'ok', r.text);
   assert.match(r.reason, /6 ô/);
   assert.deepEqual(r.notes, []);
+  const hidden = await check({
+    'src/app.mjs': swap("routes: [", "routes: [{ method: 'ALL', path: '/xuat-khach' }, "), 'quyen/dung.mjs': swap("['ALL /*']", "['ALL /*', 'ALL /xuat-khach']"),
+  });
+  assert.equal(hidden.status, 'ok', hidden.text);
+  assert.match(hidden.noteText, /ALL \/xuat-khach/, 'đường thật giấu trong middleware phải được kể tên');
   assert.equal((await check({}, { mode: 'fast' })).status, 'deferred');
   assert.match((await check({ 'quyen/bang.md': swap('| được |', '| có |') }, { mode: 'fast' })).text, /bang\.md:4 .*"có"/);
 });

@@ -97,6 +97,17 @@ function deniedProblem(call) {
   return leaked.length ? problem(`bị từ chối nhưng lời đáp vẫn LỘ ${quote(leaked)}`, TIGHTEN) : null;
 }
 
+/**
+ * Mục ALL có đường cụ thể mà khai là lớp giữa: app.use('/x') và app.all('/x') ghi ra giống hệt nhau, nên máy không phân biệt được.
+ * Mục có dấu * thì không nêu: app nào cũng có, nêu mãi thì không ai đọc.
+ */
+export function middlewareNotes({ routes, middleware }) {
+  const inApp = new Set(routes.map((r) => `${r.method} ${r.path}`));
+  return middleware.filter((m) => m.startsWith('ALL ') && !m.includes('*') && inApp.has(m)).map((m) => ({
+    message: `Cần anh xem: ${m} được khai là lớp giữa nên không được thử. Nếu đây là đường thật (app.all) thì thêm một dòng vào bảng và bỏ khỏi middleware`,
+  }));
+}
+
 /** Ô "được" mà lời gọi làm đổi dữ liệu của chủ: có thể đúng ý (người duyệt phiếu), nên chỉ đưa cho chủ dự án xem. */
 export function cellNotes({ roles, rows }, calls) {
   return rows.flatMap((row) => roles.filter((role) => role !== OWNER && row.cells[role] === ALLOWED).flatMap((role) => {
