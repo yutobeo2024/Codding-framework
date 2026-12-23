@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { callCodex, codexVersion, findCodex, judgeRun } from './lib/codex.mjs';
+import { callCodex, codexVersion, findCodex, judgeRun, neutralDir, versionRemark } from './lib/codex.mjs';
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
 import { BaselineError, git, resolveBase } from './lib/git.mjs';
 import { secondFile } from './lib/heavy.mjs';
@@ -13,24 +13,15 @@ import { maskSecrets } from './lib/packages.mjs';
 import { removeTree } from './lib/remove-tree.mjs';
 import { EXIT } from './lib/report.mjs';
 import { isMerged } from './lib/review-report.mjs';
-import { runFile } from './lib/run.mjs';
 import { buildPacket, TEXTS } from './lib/second-packet.mjs';
 import { formatResult, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
+import { leakLines, ScanError } from './lib/second-scan.mjs';
 import { consentProblem, secondScope } from './lib/second-scope.mjs';
-import { scan } from './rules/secrets.mjs';
 
 const MAX_FINDINGS = 50;
 const HIDDEN = '(đã che: nghi là bí mật)';
 const HOW_TO_ALLOW = 'Bật nghĩa là cho phép gửi code vừa đổi sang OpenAI, nên chủ dự án quyết: khai nó trong một PR riêng, chủ dự án gộp vào nhánh chính, rồi thay đổi sau đó mới dùng được.';
 const EMAIL = /[^\s@<>"']+@[^\s@<>"']+/g;
-
-/** Quét một đoạn chữ bằng gitleaks trong thư mục riêng, trả các dòng dính bí mật. Chạy ở đó nên cấu hình nới của repo không có tác dụng. */
-function leakLines(dir, name, text) {
-  const own = path.join(dir, name);
-  fs.mkdirSync(own);
-  fs.writeFileSync(path.join(own, 'chu.txt'), text);
-  return scan(own, ['dir', '.']).flatMap((l) => Array.from({ length: l.endLine - l.line + 1 }, (_, i) => l.line + i));
-}
 
 /** Lời của Codex đã ép về một dòng và che bí mật: [chữ] → [chữ]. */
 function sealAll(dir, texts) {
@@ -79,26 +70,39 @@ function maskRemarks(masked) {
 }
 
 /** Dựng gói, quét, gọi, đọc. Trả phần thay đổi được của kết quả; reason có chữ là chưa soát được. */
-async function review(ctx, scope, dir, { env, timeoutMs, limit }) {
+async function review(ctx, scope, dir, { env, timeoutMs, scanTimeoutMs, limit, signal }) {
   const packet = buildPacket(ctx, scope, dir, limit);
   const { unsent } = packet;
   const before = maskRemarks(packet.masked);
   const stop = (reason, more = {}) => ({ reason, unsent, remarks: before, ...more });
   if (!packet.sent.size) return stop('không có tệp nào đưa được cho Codex');
-  if (runFile('gitleaks', ['version']).missing) return stop('máy chưa có gitleaks nên chưa quét được bí mật trong gói; chưa gửi gì');
-  const leaks = leakLines(dir, 'gui', packet.text);
+  let leaks;
+  try { leaks = leakLines(dir, 'gui', packet.text, scanTimeoutMs); } catch (e) {
+    if (!(e instanceof ScanError)) throw e;
+    return stop(`${e.message}; chưa gửi gì`);
+  }
   if (leaks.length) return stop(`gói có chỗ nghi là bí mật ở ${[...new Set(leaks.map((l) => packet.fileAt(l) ?? 'phần đầu gói'))].join(', ')}; chưa gửi gì`);
 
   const tool = findCodex(env, ctx.root);
   if (!tool) return stop('máy chưa cài Codex CLI, hoặc không thấy nó trong PATH');
   const version = codexVersion(tool, env);
-  const cwd = path.join(dir, 'trong');
-  fs.mkdirSync(cwd);
-  const run = await callCodex(tool, { packet: packet.text, cwd, schema: path.join(TEXTS, 'schema.json'), env, timeoutMs });
+  before.push(...versionRemark(version));
+  // Bấm Ctrl+C lúc đang quét: để tín hiệu kịp tới rồi mới quyết có gửi không.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  if (signal?.aborted) return stop('bị dừng giữa chừng; chưa gửi gì', { version });
+  const place = neutralDir();
+  let run;
+  let dirty;
+  try {
+    const cwd = path.join(place, 'trong');
+    fs.mkdirSync(cwd);
+    run = await callCodex(tool, { packet: packet.text, cwd, schema: path.join(TEXTS, 'schema.json'), env, timeoutMs, signal });
+    // Thư mục này phải còn trống: có gì trong đó là Codex đã ghi được tệp, dù sự kiện không nói.
+    dirty = fs.readdirSync(cwd).length > 0;
+  } finally { removeTree(place); }
   const judged = judgeRun(run);
   const facts = { version, ms: run.ms, tokens: judged.tokens ?? null };
-  // Thư mục này phải còn trống: có gì trong đó là Codex đã ghi được tệp, dù sự kiện không nói.
-  if (fs.readdirSync(cwd).length) return stop('hàng rào công cụ đã hở: có tệp lạ trong thư mục trống đã giao cho Codex; đã bỏ kết quả lần này', facts);
+  if (dirty) return stop('hàng rào công cụ đã hở: có tệp lạ trong thư mục trống đã giao cho Codex; đã bỏ kết quả lần này', facts);
   if (judged.problem) return stop(judged.problem, { ...facts, detail: judged.detail });
   const answer = readAnswer(dir, scope.id, packet.sent, judged.answer);
   return { unsent, ...facts, ...answer, remarks: [...before, ...answer.remarks] };
@@ -114,8 +118,10 @@ function show(file, result) {
   ];
 }
 
-/** buildContext do check.mjs đưa vào, vì nạp ngược lại tệp đang chạy thì hai bên chờ nhau. env, timeoutMs, limit chỉ để test. */
-export async function runSecondReview({ root, ci = false, config: configPath = null, base: explicit = null, buildContext, env = process.env, timeoutMs, limit, now = new Date() }) {
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/** buildContext do check.mjs đưa vào, vì nạp ngược lại tệp đang chạy thì hai bên chờ nhau. env, limit và hai hạn giờ chỉ để test. */
+export async function runSecondReview({ root, ci = false, config: configPath = null, base: explicit = null, buildContext, env = process.env, timeoutMs, scanTimeoutMs, limit, now = new Date() }) {
   const red = (text) => ({ text: `ĐỎ: ${text}`, exitCode: EXIT.red });
   const quiet = (text) => ({ text: `BỎ QUA, không gửi gì: ${text}`, exitCode: EXIT.green });
   if (ci || /^(1|true)$/i.test(env.CI ?? '') || env.GITHUB_ACTIONS) return red('--second-review chỉ chạy tại máy, không chạy trên CI. Chưa gửi gì.');
@@ -152,13 +158,19 @@ export async function runSecondReview({ root, ci = false, config: configPath = n
     return { text: ['Đã có kết quả cho đúng bản này, không gọi lại.', ...show(target, old)].join('\n'), exitCode: EXIT.green };
   }
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-soat-'));
+  // Bị dừng giữa chừng thì vẫn đi hết đường dọn: gói code không được nằm lại trong thư mục tạm.
+  const stopper = new AbortController();
+  const onSignal = () => stopper.abort();
+  for (const s of SIGNALS) process.on(s, onSignal);
   let found;
-  try { found = await review(ctx, scope, dir, { env, timeoutMs, limit }); } catch (e) {
-    found = { reason: 'phép soát bị hỏng giữa chừng, xem lời in ra màn hình', detail: e.message };
-  }
   let kept = '';
-  try { removeTree(dir); } catch { kept = `Không dọn được thư mục tạm ${dir}, trong đó có gói code.`; }
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-soat-'));
+    try { found = await review(ctx, scope, dir, { env, timeoutMs, scanTimeoutMs, limit, signal: stopper.signal }); } catch (e) {
+      found = { reason: 'phép soát bị hỏng giữa chừng, xem lời in ra màn hình', detail: e.message };
+    }
+    try { removeTree(dir); } catch { kept = `Không dọn được thư mục tạm ${dir}, trong đó có gói code.`; }
+  } finally { for (const s of SIGNALS) process.off(s, onSignal); }
 
   const { detail, ...rest } = found;
   const text = formatResult({ id: scope.id, codeId: scope.codeId, reason: null, version: null, at: now.toISOString(), ms: null, tokens: null, unsent: [], remarks: [], findings: [], extra: [], ...rest });
