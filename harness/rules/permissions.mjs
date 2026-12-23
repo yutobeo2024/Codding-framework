@@ -74,7 +74,7 @@ export default {
 
     const { data, problem } = await record(ctx.root, permissions, timeoutMs);
     const broken = problem ?? (data.errors.length ? maskSecrets(data.errors.join('; ')) : null);
-    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.${blockedHint(broken)}` }]), notes };
+    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.${blockedHint(broken, [ctx.root])}` }]), notes };
     notes.push(...[...cellNotes(table, data.calls), ...middlewareNotes(data)].map((n) => ({ file, ...n })));
     const findings = [...routeProblems(table.rows, data), ...judgeCells(table, data.calls)];
     return { ...(findings.length ? fail(findings) : { status: 'ok', reason: `${data.calls.length} ô đã thử` }), notes };

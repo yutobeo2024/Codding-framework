@@ -41,8 +41,15 @@ function readDiff(dir, old, now) {
   return { diff: lines.slice(first).join('\n'), removed };
 }
 
+/** Số các dòng mà che xong thì giống hệt một dòng cũ, nhưng bản thật thì khác: thay đổi này không hiện trong phần diff. */
+function hiddenChanges(raw, safe, oldRaw, oldSafe) {
+  const [a, b, c, d] = [raw, safe, oldRaw, oldSafe].map(toLines);
+  const [rawBefore, safeBefore] = [new Set(c), new Set(d)];
+  return b.flatMap((line, i) => (line !== a[i] && safeBefore.has(line) && !rawBefore.has(a[i]) ? [i + 1] : []));
+}
+
 /** Một tệp trong gói. Trả { lines, count, masked }; count là số dòng để kiểm chỗ Codex chỉ ra có thật không; masked là số chỗ đã che. */
-function section({ status, path: file, oldPath }, { now, old }, dir, mark, sensitive) {
+function section({ status, path: file, oldPath }, { now, old, hidden }, dir, mark, sensitive) {
   const head = `=== FILE ${JSON.stringify(file)} (${KIND[status] ?? 'modified'}${oldPath ? ` from ${JSON.stringify(oldPath)}` : ''}${sensitive ? ', SENSITIVE' : ''}) ${mark} ===`;
   if (now === null) return { lines: [head, `--- DELETED CONTENT (line numbers before the change) ${mark} ---`, ...numbered(all(old))], count: toLines(old).length, masked: countMasks(old) };
   const content = [`--- CONTENT AFTER THE CHANGE (line numbers added) ${mark} ---`, ...numbered(all(now))];
@@ -50,7 +57,8 @@ function section({ status, path: file, oldPath }, { now, old }, dir, mark, sensi
   if (old === null) return { lines: [head, ...content], count, masked: countMasks(now) };
   const { diff, removed } = readDiff(dir, old, now);
   return {
-    lines: [head, `--- REMOVED LINES (line numbers before the change) ${mark} ---`, ...numbered(removed), `--- DIFF ${mark} ---`, diff, ...content],
+    lines: [head, `--- REMOVED LINES (line numbers before the change) ${mark} ---`, ...numbered(removed), `--- DIFF ${mark} ---`, diff,
+      ...(hidden?.length ? [`--- MASKED VALUE CHANGED on these lines after the change; the diff cannot show it ${mark} ---`, hidden.join(', ')] : []), ...content],
     count,
     masked: countMasks(now) + removed.reduce((n, [, line]) => n + countMasks(line), 0),
   };
@@ -65,7 +73,7 @@ function readMasked(ctx, { status, path: file, oldPath }, limit) {
   if ([file, oldPath ?? ''].some((name) => maskText(name, name).text !== name)) return { problem: 'tên tệp có chỗ giống mật khẩu' };
   const [a, b] = [[now, file], [old, oldPath ?? file]].map(([text, name]) => (text === null ? { text, values: [], unsure: false } : maskText(text, name)));
   if (a.unsure || b.unsure) return { problem: 'có chỗ giống mật khẩu mà máy không che chắc được' };
-  return { now: a.text, old: b.text, values: [...a.values, ...b.values] };
+  return { now: a.text, old: b.text, hidden: now === null || old === null ? [] : hiddenChanges(now, a.text, old, b.text), values: [...a.values, ...b.values] };
 }
 
 const tooBig = (limit) => `không vừa gói ${limit} byte; chia nhỏ thay đổi để Codex đọc được`;
@@ -94,11 +102,11 @@ export function buildPacket(ctx, scope, dir, limit = LIMIT) {
   });
   // Mật khẩu thấy ở một tệp thì che ở mọi tệp: chỗ khác có thể dùng nó mà không có tên nào đứng cạnh.
   const values = new Set(parts.flatMap((p) => p.values ?? []));
-  for (const { change, problem, now, old } of parts) {
+  for (const { change, problem, now, old, hidden } of parts) {
     const skip = (reason) => unsent.push({ file: change.path, reason });
     if (problem) { skip(problem); continue; }
     const [nowSafe, oldSafe] = [now, old].map((t) => (t === null ? null : maskKnown(t, values)));
-    const part = section(change, { now: nowSafe, old: oldSafe }, dir, mark, isHeavy(change));
+    const part = section(change, { now: nowSafe, old: oldSafe, hidden }, dir, mark, isHeavy(change));
     const rows = part.lines.join('\n').split('\n');
     const more = sizeOf(rows);
     if (size + more > limit) { skip(tooBig(limit)); continue; }

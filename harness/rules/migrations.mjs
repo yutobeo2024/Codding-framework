@@ -26,10 +26,14 @@ function checkTimes(file, before, added) {
   const timed = (entries) => entries.filter((e) => Number.isFinite(e?.when));
   const latest = timed(before).reduce((a, b) => (a && a.when >= b.when ? a : b), null);
   const late = latest ? timed(added).filter((e) => e.when <= latest.when) : [];
-  const findings = late.map((e) => ({
+  // Mục cũ ghi giờ ở tương lai (đồng hồ máy sai): tạo lại lúc này vẫn ra thời điểm trước nó, nên phải ghi tay.
+  const ahead = latest?.when > Date.now();
+  const findings = late.map((e, i) => ({
     file,
-    message: `migration mới "${e.tag}" ghi thời điểm ${e.when}, không sau "${latest.tag}" (${latest.when}): cơ sở dữ liệu đã chạy mục đó sẽ bỏ qua nó mà không báo gì`,
-    fix: 'Hay gặp khi gộp hai nhánh cùng thêm migration. Xóa migration mới cùng mục của nó rồi tạo lại để nó đứng sau.',
+    message: `migration mới "${e.tag}" ghi thời điểm ${e.when}, không sau "${latest.tag}" (${latest.when}${ahead ? ', còn ở tương lai' : ''}): cơ sở dữ liệu đã chạy mục đó sẽ bỏ qua nó mà không báo gì`,
+    fix: ahead
+      ? `Tạo lại không hết lỗi, vì "${latest.tag}" ghi thời điểm ở tương lai. Sửa tay trường when của mục mới "${e.tag}" trong mục lục thành ${latest.when + i + 1}. Không sửa mục "${latest.tag}": có nơi đã chạy nó rồi.`
+      : 'Hay gặp khi gộp hai nhánh cùng thêm migration. Xóa migration mới cùng mục của nó rồi tạo lại để nó đứng sau.',
   }));
   const fine = timed(added).filter((e) => !late.includes(e));
   const notes = fine.slice(1).flatMap((e, i) => (e.when > fine[i].when ? [] : [{ file, message: `migration mới "${e.tag}" ghi thời điểm không sau "${fine[i].tag}": máy nào đã chạy riêng mục trước sẽ bỏ qua nó` }]));

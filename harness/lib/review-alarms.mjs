@@ -8,6 +8,15 @@ import { secondScope } from './second-scope.mjs';
 
 const count = (n, words) => (n ? [`${n} ${words}`] : []);
 
+// Người soát viết tay, nên nhận cả dấu ·, bảng, gạch ngang, ngoặc, tiêu đề và "**Quan trọng:**". Chữ "quan trọng" trong câu văn thì không tính.
+const SERIOUS = /(?:·\s*\**|(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|\s[-–—]\s+|[[(])\**)(?:Quan trọng|Chặn gộp)(?:(?<=·\s*\**(?:Quan trọng|Chặn gộp))|\**\s*(?:$|[|:·\])]|[-–—]\s))/i;
+const SERIOUS_HEADING = /^#{1,6}\s+(?:\d+[.)]\s*)?\**(?:Quan trọng|Chặn gộp)\b/i;
+const NOTHING = /^[\s|:*·–—-]*(?:không (?:có|thấy|còn)|chưa thấy|0(?!\d))/i;
+const isFixed = (line) => /đã (?:sửa|vá)/i.test(line) && !/chưa (?:sửa|vá)|còn (?:lỗi|sót|hở)|một (?:nửa|phần)/i.test(line);
+
+/** "Không thấy chỗ nào còn lỗi chưa vá" là ổn; "Không push vì còn lỗi chưa vá" thì không. */
+const hasUnpatched = (text) => text.split(/[.!\n]/).some((s) => /chưa vá.*KHÔNG push/i.test(s) || (/còn lỗi chưa vá/i.test(s) && !/không (?:(?:thấy|có|phát hiện)\b.*)?\s*còn lỗi chưa vá/i.test(s)));
+
 /** Điều chưa ổn báo cáo tự ghi, nặng trước: [lời]. Báo cáo sai dạng thì luật review báo, ở đây chỉ kể thứ đọc được. */
 export function alarmsOf(text) {
   const { verdicts, answers, unread } = parseReport(text);
@@ -16,11 +25,103 @@ export function alarmsOf(text) {
   return [
     ...count(said('có hại'), 'chỗ có hại'),
     ...count(answers.filter((a) => a.said === 'tái hiện được').length, 'nghi ngờ tái hiện được'),
-    ...count((flat.match(/·\s*\**Quan trọng/gi) ?? []).length, 'phát hiện quan trọng'),
-    ...(/(?<!không\s+)còn lỗi chưa vá/i.test(flat) ? ['còn lỗi chưa vá'] : []),
+    ...count(openFindings(flat).length, 'phát hiện quan trọng'),
+    ...(hasUnpatched(flat) ? ['còn lỗi chưa vá'] : []),
     ...count(said('chưa rõ'), 'chỗ chưa rõ'),
     ...count(unread?.length ?? 0, 'tệp Nặng chưa xem'),
   ];
+}
+
+/** Dòng riêng ghi đã sửa: "Đã sửa.", "- Đã vá ở bản này", "**Trạng thái:** đã sửa". Câu kể "chỗ này đã sửa ở lần trước nhưng…" thì không tính. */
+const FIXED_LINE = /^[\s>*_+–—•-]*(?:(?:trạng thái|tình trạng|hiện trạng|kết quả)[\s*]*:[\s*]*)?đã (?:sửa|vá)(?!\p{L})/iu;
+const fixedIn = (lines) => lines.some((l) => FIXED_LINE.test(l) && isFixed(l)) && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l));
+const headingLevel = (line) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+const indentOf = (line) => /^\s*/.exec(line)[0].length;
+const WIDTH = 200;
+const plain = (line) => { const s = line.replace(/^[\s#>*+-]+/, '').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim(); return s.length > WIDTH ? `${s.slice(0, WIDTH)}…` : s; };
+
+/** Phần thuộc về dòng i: tiêu đề thì tới tiêu đề ngang cấp kế tiếp, mục thì tới dòng không còn thụt vào trong nó. */
+function under(lines, i) {
+  const level = headingLevel(lines[i]);
+  const out = [];
+  for (const line of lines.slice(i + 1)) {
+    const next = headingLevel(line);
+    if (level ? next && next <= level : next || (line.trim() && indentOf(line) <= indentOf(lines[i]))) break;
+    out.push(line);
+  }
+  return out;
+}
+
+/**
+ * Các phát hiện nặng chưa sửa, mỗi cái một câu. Mức có thể ghi ở từng dòng, ở cuối tiêu đề ("### 1. … · Quan trọng"), hay ở
+ * tiêu đề nhóm "## Quan trọng": khi đó mỗi mục hay tiêu đề con là một phát hiện, không có mục nào thì cả đoạn là một.
+ * Chữ "đã sửa" nhận ở chính dòng đó, ở dòng riêng ngay dưới, và ở tiêu đề bao ngoài.
+ */
+function openFindings(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  // Các tiêu đề đang bao dòng hiện tại: { level, fixed, group, item }. item: tiêu đề tự nó là một phát hiện; marks là các dòng
+  // bên trong lại ghi mức. Một dòng thì là nói lại chính nó, từ hai dòng thì mỗi dòng mới là một phát hiện.
+  const stack = [];
+  const close = ({ group, item, fixed }) => {
+    if (group && !group.items && group.first && !fixed) out.push(group.first);
+    if (item && !fixed) out.push(...(item.marks.length > 1 ? item.marks : [item.text]));
+  };
+  const report = (line) => { (stack.findLast((h) => h.item)?.item.marks ?? out).push(plain(line)); };
+  lines.forEach((line, i) => {
+    const level = headingLevel(line);
+    const mark = SERIOUS.exec(line);
+    const marked = mark && !NOTHING.test(line.slice(mark.index + mark[0].length));
+    if (level) {
+      while (stack.length && stack.at(-1).level >= level) close(stack.pop());
+      const parent = stack.at(-1);
+      const fixed = Boolean(parent?.fixed) || isFixed(line);
+      if (SERIOUS_HEADING.test(line)) {
+        // Trong một nhóm, từng mục tự ghi đã sửa hay chưa; một dòng "đã sửa" không được che cả nhóm.
+        stack.push({ level, fixed, group: { items: 0, first: null } });
+        return;
+      }
+      const isItem = !NOTHING.test(line.replace(/^#+/, '')) && (marked || Boolean(parent?.group));
+      if (isItem && parent?.group) parent.group.items++;
+      // Dòng thụt vào là của riêng mục chứa nó, không nói cho cả tiêu đề.
+      const settled = fixed || fixedIn(under(lines, i).filter((l) => !indentOf(l)));
+      if (isItem && !settled && stack.some((h) => h.item)) report(line);
+      stack.push({ level, fixed: settled, item: isItem && !stack.some((h) => h.item) ? { text: plain(line), marks: [] } : null });
+      return;
+    }
+    const top = stack.at(-1);
+    if (!line.trim() || isFixed(line) || top?.fixed) { if (top?.group && isFixed(line) && FIXED_LINE.test(line) && !top.group.items) top.group.first = null; return; }
+    const isItem = /^(?:[-*+]|\d+[.)])\s/.test(line);
+    if (top?.group && NOTHING.test(line)) return;
+    if (marked || (top?.group && isItem)) {
+      if (top?.group) top.group.items++;
+      if (!fixedIn(under(lines, i))) report(line);
+    } else if (top?.group) top.group.first ??= plain(line);
+  });
+  while (stack.length) close(stack.pop());
+  return out;
+}
+
+/**
+ * Điều báo cáo toàn phần còn nêu, mỗi điều một câu cho người không đọc code: { severe, doubts }. severe chặn việc ra mắt.
+ * doubts là chỗ người soát ghi "chưa rõ": chỉ kể ra, vì chặn thì người soát bị ép ghi "vô hại" cho xong.
+ * Tệp chưa xem không nằm ở đây: luật review vốn đã đỏ vì nó.
+ */
+export function launchSigns(text) {
+  const { verdicts, answers } = parseReport(text);
+  const flat = text.normalize('NFC');
+  const place = (v) => `${v.place ? ` ở ${v.place}` : ''}${v.reason ? `: ${v.reason}` : ''}`;
+  const said = (word) => verdicts.filter((v) => v.verdict === word && !isFixed(v.reason ?? ''));
+  const unpatched = hasUnpatched(flat.replace(/còn lỗi chưa vá[\s*]*[:?][\s*]*không(?: có)?[\s*.]*$/gimu, ''));
+  return {
+    severe: [
+      ...said('có hại').map((v) => `chỗ có hại${place(v)}`),
+      ...answers.filter((a) => a.said === 'tái hiện được' && !isFixed(a.reason)).map((a) => `nghi ngờ của người soát thứ hai đã tái hiện được: ${a.reason}`),
+      ...openFindings(flat).map((f) => `phát hiện quan trọng: ${f}`),
+      ...(unpatched ? ['còn lỗi chưa vá'] : []),
+    ],
+    doubts: said('chưa rõ').map((v) => `chỗ chưa rõ${place(v)}`),
+  };
 }
 
 /**

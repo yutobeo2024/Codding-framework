@@ -10,7 +10,7 @@ import { listFilesAt } from '../lib/git.mjs';
 import { matchAny, matchGlob } from '../lib/glob.mjs';
 import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/old-version.mjs';
 import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
-import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
+import { changedRows, leftoverMessage, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
 import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { renamedTable, tableFates } from '../lib/sql-schema.mjs';
 import { addedMigrations, byRunOrder, reviewMigrations, sqlHash } from './migration-safety.mjs';
@@ -31,7 +31,7 @@ function commandEnv(root, cwd, databaseUrl) {
 async function execute({ root, command, cwd, databaseUrl, timeoutMs }) {
   const r = await runTree(command, { cwd, env: commandEnv(root, cwd, databaseUrl), timeoutMs });
   if (r.code === 0 && !r.error && !r.timedOut) return null;
-  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output);
+  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output, databaseUrl ? null : [root, cwd]);
 }
 
 /**
@@ -127,12 +127,15 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
   // Đỏ thì chạy đối chứng: đúng lệnh đó, đúng bản cũ, trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn (thiếu tệp sinh ra, thư viện
   // vừa nâng, test phụ thuộc ngày), không phải tại migration, và cũng chưa biết gì về việc lùi code.
   const untested = [];
+  const wayOut = old.tag
+    ? 'Lối ra: phát hành riêng bản vá test trước (gộp vào nhánh chính, gắn thẻ mới), rồi mới thêm migration.'
+    : 'Lối ra: gộp riêng bản vá test vào nhánh chính trước, rồi mới thêm migration.';
   const judge = async (kind, brokenNow, control) => {
     if (!brokenNow) return;
     const brokenBefore = await control();
     if (!brokenBefore) { add(`${old.name} chạy sai trên cấu trúc mới (${kind} của nó): ${brokenNow}`, LATE); return; }
     untested.push(`${kind} của ${old.name} hỏng sẵn trên cấu trúc cũ nên chưa biết có lùi code được không`);
-    note(`${untested.at(-1)}. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
+    note(`${untested.at(-1)}. ${wayOut} Máy chạy test của bản cũ, nên sửa test ở nhánh này không có tác dụng. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
   };
   let plain = null;
   const plainCopy = () => (plain ??= copyVersion(root, old.sha, `${id}${CONTROL}`));
@@ -142,7 +145,7 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
     const oldStructure = await databases.create('doi_chung');
     return (await run(before.apply, plainCopy(), oldStructure)) ?? run(before.pgTest, plainCopy(), oldStructure);
   });
-  return untested.join('; ') || null;
+  return untested.length ? `${untested.join('; ')}. ${wayOut}` : null;
 }
 
 export default {
@@ -176,7 +179,7 @@ export default {
     const id = randomBytes(4).toString('hex');
     const databases = tempDatabases(pg, url, id);
     const stale = [...leftoverCopies(root), ...(await databases.leftovers()).map((n) => `cơ sở dữ liệu ${n}`)];
-    if (stale.length) note(`còn sót từ lần kiểm bị ngắt, máy không tự xóa: ${stale.join(', ')}`);
+    if (stale.length) note(leftoverMessage(stale));
     if (old.note) note(old.note);
     let unchecked;
     try { unchecked = await trial({ ctx, pg, old, id, databases, add, note, timeoutMs }); } finally {

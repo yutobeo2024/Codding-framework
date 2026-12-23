@@ -1,10 +1,14 @@
 // Việc Nặng phải có báo cáo soát của đúng bản này, và mọi chỗ máy không tự kết luận được đã có người phân xử.
 // Máy chỉ biết có báo cáo và báo cáo còn mới; người soát có độc lập thật hay không thì máy không biết, và nói đúng như vậy.
+import { createHash } from 'node:crypto';
+
 import { git } from '../lib/git.mjs';
 import { declaredBefore, wholeHeavy } from '../lib/heavy.mjs';
+import { launchSigns } from '../lib/review-alarms.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 
 const HOW = 'Chạy /sdlc:review để một phiên mới soát, rồi lưu nguyên văn báo cáo vào soat/<tên>.md. Người viết code không tự viết báo cáo hay lời phân xử.';
+const FIX_ALARM = 'Sửa code rồi giao người soát mới đọc lại: code Nặng đổi là mã đổi, báo cáo này hết hiệu lực. Nếu thật ra đã sửa thì chính người soát ghi "đã sửa" vào dòng đó. Người viết code không tự sửa báo cáo.';
 
 // Lỗi không có trường file: ngoại lệ trong harness.json miễn theo tệp, mà một dòng miễn cả việc soát thì quá rộng.
 const finding = (message, fix = HOW) => ({ message, fix });
@@ -45,11 +49,15 @@ export default {
     if (!heavy) return { status: 'not-applicable', reason: 'harness.json không khai heavy' };
     const exempt = ctx.launch ? null : exemption(ctx);
     const notes = ctx.level.linked.map((file) => ({ file, message: 'tệp mới nằm ngoài heavy.paths mà code Nặng vừa đổi dùng tới; nên thêm vào heavy.paths. Lần này người soát phải đọc cả tệp này, nhưng gộp xong thì không ai canh nó nữa' }));
+    notes.push(...ctx.level.nearby.map((file) => ({ file, message: 'Cần anh xem: tệp ngoài heavy.paths, đổi cùng lúc với code Nặng và được code Nặng dùng tới. Nếu vừa dời logic tiền, quyền hay dữ liệu khách sang đây thì phải thêm vào heavy.paths; máy không tính tệp này vào mã nội dung nên không đòi soát' })));
     if (exempt) return exempt.status === 'not-applicable' ? exempt : { ...exempt, notes };
 
     const { id, reports, active } = readReports(ctx);
     if (!id) return { status: 'ok', reason: 'repo không có tệp Nặng nào' };
-    const findings = [];
+    const signs = ctx.launch ? active.map((r) => ({ file: r.file, ...launchSigns(r.text) })) : [];
+    // alarm, doubt: mục kiem-du của trang ra mắt chép riêng những dòng này. Đứng đầu để không bị cắt khỏi danh sách.
+    const findings = signs.flatMap(({ file, severe }) => severe.map((s) => ({ ...finding(`người soát còn nêu, trong ${file}: ${s}`, FIX_ALARM), alarm: true })));
+    notes.push(...signs.flatMap(({ file, doubts }) => doubts.map((s) => ({ file, message: `Cần anh xem: người soát ghi ${s}`, doubt: true }))));
     if (!active.length && ctx.launch) findings.push(unreviewed(wholeHeavy(ctx), id));
     else if (!active.length) {
       const old = reports.filter((r) => r.id).map((r) => `${r.file} ghi mã ${r.id}`).join(', ');
@@ -73,6 +81,9 @@ export default {
       )));
     }
     const reason = findings.length ? undefined : `có ${active.map((r) => r.file).join(', ')} đúng mã ${id}; máy không biết người soát có độc lập hay không`;
-    return { status: findings.length ? 'fail' : 'ok', reason, findings, notes };
+    const severe = signs.flatMap((s) => s.severe).sort();
+    // Mã mà lời bỏ qua luật này phải ghi. Gồm cả điều người soát còn nêu: bỏ qua lúc chưa ai soát không phải là chấp nhận lỗi tìm ra sau đó.
+    const skipId = severe.length ? createHash('sha256').update(JSON.stringify([id, ...severe])).digest('hex').slice(0, 16) : id;
+    return { status: findings.length ? 'fail' : 'ok', reason, findings, notes, ...(ctx.launch && { skipId }) };
   },
 };

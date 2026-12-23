@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 
 import { matchAny } from '../lib/glob.mjs';
+import { unknownCall } from '../lib/sql-calls.mjs';
 import { droppedNames, schemaTracker, takeTable } from '../lib/sql-schema.mjs';
 import { hasWords, reader, splitCommas, sqlStatements } from '../lib/sql.mjs';
 
@@ -51,6 +52,12 @@ function alterProblem(tokens, table, schema) {
   return null;
 }
 
+/** Lệnh chỉ ghi vào chỗ mới, nhưng hàm nó gọi thì có thể đụng dữ liệu đang có. */
+function callProblem(rest, shown) {
+  const name = unknownCall(rest);
+  return name ? `${shown}: gọi hàm "${name}" mà máy không biết nó làm gì, có thể sửa hay xóa dữ liệu đang có` : null;
+}
+
 /** Lý do một lệnh phải được duyệt; null là chỉ thêm. schema: bảng nào vừa tạo trong thay đổi này, tính tới ngay trước lệnh đó. */
 function problemOf(tokens, schema) {
   const { isNew } = schema;
@@ -94,9 +101,12 @@ function problemOf(tokens, schema) {
     return known && !hasWords(tokens, 'cascade') ? null : 'TRUNCATE: xóa hết dòng';
   }
   for (const [words, why] of [['update', 'UPDATE: sửa dữ liệu đang có, không tự lùi được'], ['delete from', 'DELETE: xóa dữ liệu đang có, không tự lùi được']]) {
-    if (r.take(words)) { r.take('only'); return isNew(r.name()) ? null : why; }
+    if (r.take(words)) { r.take('only'); return isNew(r.name()) ? callProblem(r.rest(), shown) : why; }
   }
-  if (r.take('insert into')) return hasWords(tokens, 'do update') && !isNew(r.name()) ? 'INSERT … DO UPDATE: có thể sửa dữ liệu đang có' : null;
+  if (r.take('insert into')) {
+    if (!isNew(r.name()) && hasWords(tokens, 'do update')) return 'INSERT … DO UPDATE: có thể sửa dữ liệu đang có';
+    return callProblem(r.rest(), shown);
+  }
   if (r.take('grant')) return 'GRANT: mở thêm quyền đọc ghi cơ sở dữ liệu, lùi code thì quyền vẫn còn';
   if (['comment on', 'begin', 'start transaction', 'commit', 'end'].some((w) => r.take(w))) return null;
   if (r.take('set')) { r.take('local'); return SAFE_SETTINGS.includes(r.name()) ? null : `${shown}: đổi cách hiểu các lệnh sau nó`; }
