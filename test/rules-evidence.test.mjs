@@ -358,8 +358,8 @@ test('trang: ngay dưới kết luận nói có ai soát chưa, và ĐẠT chỉ
 });
 
 test('trang của việc Nặng: hiện nguyên văn báo cáo soát đang có hiệu lực; báo cáo sai mã thì ghi là soát bản cũ', async () => {
-  const root = evidenceRepo();
-  write(root, { 'harness.json': { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } }, 'src/tien.ts': 'export const FEE = 5;\n' });
+  const root = evidenceRepo({ before: { 'harness.json': { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } } } });
+  write(root, { 'src/tien.ts': 'export const FEE = 5;\n' });
   const text = (id) => `Mã nội dung: ${id}\n\nĐã thử <b>hai</b> luồng kề.\n\n## Tệp Nặng chưa xem\nKhông có\n`;
   write(root, { 'soat/viec.md': text('0000000000000000') });
   await check(root);

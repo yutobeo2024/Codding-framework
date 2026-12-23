@@ -10,6 +10,7 @@ import { resolveBase } from '../core/lib/git.mjs';
 import { contentId } from '../core/lib/heavy.mjs';
 import { parseReport } from '../core/lib/review-report.mjs';
 import { EXPECTED_RULES } from '../core/rules/expected.mjs';
+import evidence from '../core/rules/evidence.mjs';
 import mutation from '../core/rules/mutation.mjs';
 import review from '../core/rules/review.mjs';
 import { EVIDENCE, check as checkEvidence, evidenceRepo, page } from './evidence-helpers.mjs';
@@ -278,8 +279,8 @@ test('đứng ở nhánh chính mà code Nặng còn sửa dở: chưa phải đ
 
 test('trang bằng chứng không đòi báo cáo soát khi luật này không đòi: đã gộp, hay repo chưa có mốc', async () => {
   const settings = { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } };
-  const root = evidenceRepo();
-  write(root, { 'harness.json': settings, 'src/tien.ts': 'export const FEE = 5;\n' });
+  const root = evidenceRepo({ before: { 'harness.json': settings } });
+  write(root, { 'src/tien.ts': 'export const FEE = 5;\n' });
   commitAll(root);
   await checkEvidence(root);
   assert.match(page(root), /phải có báo cáo soát/);
@@ -293,6 +294,18 @@ test('trang bằng chứng không đòi báo cáo soát khi luật này không �
   gitIn(root, 'branch', '-q', '-M', 'moi', 'main');
   await checkEvidence(root);
   assert.doesNotMatch(page(root), /phải có báo cáo soát/);
+});
+
+test('trang bằng chứng ở nhánh vừa bật mức Nặng: không nói phải có báo cáo, cũng không trông như đã có người soát; --launch thì vẫn đòi', async () => {
+  const root = evidenceRepo();
+  write(root, { 'harness.json': { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } }, 'src/tien.ts': 'export const FEE = 5;\n' });
+  commitAll(root);
+  await checkEvidence(root);
+  assert.doesNotMatch(page(root), /phải có báo cáo soát/);
+  assert.match(page(root), /Chưa có người soát/);
+  assert.doesNotMatch(page(root), /Có báo cáo của người soát|href="#nguoi-soat"/);
+  await evidence.run({ ...context(root), launch: true });
+  assert.match(page(root), /phải có báo cáo soát/);
 });
 
 test('check chạy review sau mutation và đưa kết quả cho nó; khai mutation mà không có kết quả thì đỏ', async () => {

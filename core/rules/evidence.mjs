@@ -10,7 +10,7 @@ import { RESULT_DIR, dropPages, runScripts } from '../lib/evidence-run.mjs';
 import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
 import { codeVersion, git } from '../lib/git.mjs';
-import { isSecondFile, secondFile } from '../lib/heavy.mjs';
+import { declaredBefore, isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 import { parseResult } from '../lib/second-report.mjs';
@@ -136,8 +136,9 @@ function runFindings({ data, problem, result, command }) {
 function reviewsOf(ctx, own) {
   if (ctx.level.heavy && ctx.base.sha) {
     const { id, reports, active } = readReports(ctx);
-    // Đã gộp thì luật review không đòi báo cáo nữa, trang cũng không được đòi.
-    return { heavyId: isMerged(ctx) ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
+    // Đã gộp, hay vừa bật mức Nặng, thì luật review không đòi báo cáo, trang cũng không được đòi.
+    const exempt = isMerged(ctx) || (!ctx.launch && !declaredBefore(ctx));
+    return { heavyId: exempt ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
   }
   const text = ctx.read(own);
   return { heavyId: null, reviews: text ? [{ file: own, text, old: false }] : [] };

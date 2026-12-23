@@ -151,7 +151,7 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 ### Trang của một việc
 - Ngay dưới kết luận: ĐẠT thì có câu "Chỉ tính các ví dụ đã viết"; rồi một dòng nói đã có người soát hay chưa, dẫn xuống nguyên văn báo cáo ở cuối trang.
-- Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Việc thường hiện `<dir>/<việc>/soat.md`.
+- Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Trang chỉ nói phải có báo cáo khi luật `review` đòi; không đòi mà chưa ai soát thì vẫn ghi "Chưa có người soát". Việc thường hiện `<dir>/<việc>/soat.md`.
 - Có `soat/codex-<mã>.md` cho đúng bản đang xem thì trang hiện trạng thái, từng nghi ngờ, tệp chưa đưa; tệp của bản khác thì không nhắc tới. Trang nói rõ đó là góp ý của máy, chưa kiểm chứng, không ảnh hưởng ĐẠT và không thay người soát; `chưa soát được` hay tệp hỏng thì ghi đúng như vậy. Mọi chữ đều thoát ký tự HTML.
 - Ảnh từng bước ở màn rộng xếp một cột để đọc được chữ; màn hẹp (rộng tối đa 600, hoặc tên `dien-thoai` khi không biết cỡ) xếp lưới. Trang không có script, không gọi mạng.
 
