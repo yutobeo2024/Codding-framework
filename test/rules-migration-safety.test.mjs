@@ -18,6 +18,30 @@ const config = { heavy: { paths: ['src/**'] }, migrations: [{ files: 'drizzle/*.
 const FILE = 'drizzle/0001_x.sql';
 const run = (sql, options = {}) => compare(rule, { 'drizzle/0000_init.sql': INIT, 'src/a.ts': 'a\n' }, { [FILE]: sql }, { config, ...options });
 
+test('sửa hay ghi dòng mà gọi hàm máy không biết: đỏ dù là bảng vừa tạo, vì hàm có thể làm bất cứ việc gì', async () => {
+  const NEW = 'create table a (id int, note text);\n';
+  for (const sql of [
+    'update a set id = xoa_het();', 'insert into a select xoa_het();', 'insert into a (id) select xoa_het() from loans;', 'insert into a values (1, "xoa_het"());',
+    'delete from a where id = xoa_het();', 'insert into a select public.lower(note) from a;', 'insert into a (id) values (1) on conflict (id) do update set id = xoa_het();',
+    'insert into loans (id) select xoa_het();', 'insert into a select coalesce(xoa_het(), 1);', 'insert into a select xoa_het /* x */ ();',
+  ]) {
+    const r = await run(`${NEW}${sql}\n`);
+    assert.match(messages(r.findings), /^drizzle\/0001_x\.sql:2 .*gọi hàm "(?:xoa_het|public\.lower)"/, sql);
+  }
+  for (const sql of [
+    'update a set id = 1, note = lower(trim(note)) where id in (1, 2);', "insert into a (id, note) values (1, 'xoa_het()'), (2, now()::text);",
+    'insert into a (id) select count(*) filter (where id > 0) over (partition by note) from loans as l (id, due_on);',
+    'insert into a (id, note) select id, cast(due_on as varchar(20)) from loans where exists (select 1 from devices) and (id > 0) or not (id = any (array[1]));',
+    'insert into a select g.n, md5(random()::text) from generate_series(1, 3) as g(n) on conflict (id) do nothing;',
+    'insert into a with moi (id) as (select id from loans) select id, null from moi;', 'delete from a using (select 1) as b where a.id = 1;',
+    'insert into a (id, note) select id, case when (id > 1) then (note) else (note) end from devices d join loans l using (id) returning (id);',
+    'insert into "a"("id","note") values (1, gen_random_uuid()), (2, pg_catalog.lower(\'X\'));', 'insert into loans (id, due_on) values (1, date_trunc(\'day\', now()));',
+  ]) {
+    const r = await run(`${NEW}${sql}\n`);
+    assert.equal(r.status, 'ok', `${sql} → ${messages(r.findings)}`);
+  }
+});
+
 test('lệnh có thể mất dữ liệu hay hỏng bản đang chạy: đỏ, đúng dòng', async () => {
   const cases = [
     ['DROP TABLE loans;', /xóa bảng đã có "loans"/], ['drop table if exists public."loans" cascade;', /xóa bảng đã có "loans"/],

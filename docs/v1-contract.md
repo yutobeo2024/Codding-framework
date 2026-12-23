@@ -331,7 +331,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 
 `migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt. Các tệp được đọc lần lượt theo tên:
-- Bảng vừa tạo trong cùng thay đổi thì sửa, xóa, gắn trigger thế nào cũng được. Bảng cũ đổi tên thì tên mới vẫn là bảng cũ.
+- Bảng vừa tạo trong cùng thay đổi thì sửa, xóa, gắn trigger thế nào cũng được, trừ khi lệnh gọi hàm máy không biết. Hàm tự viết có thể xóa bảng khác, nên `INSERT`, `UPDATE`, `DELETE` gọi hàm ngoài danh sách có sẵn của Postgres (`core/lib/sql-calls.mjs`) đều phải duyệt, kể cả `INSERT` vào bảng cũ. Bảng cũ đổi tên thì tên mới vẫn là bảng cũ.
 - Không phải duyệt: `BEGIN`/`COMMIT`, bảng tạm, `CREATE MATERIALIZED VIEW`, `CREATE POLICY` (trên bảng cũ thì ghi chú để người xem). `GRANT` và `TRUNCATE … CASCADE` luôn phải duyệt; `SET DEFAULT NULL` cũng vậy, trừ khi biết chắc cột trống được.
 - Mã băm duyệt cả tệp, nên tệp có nhiều lệnh phải duyệt thì mỗi lệnh một lỗi và dòng cách sửa kể đủ các dòng.
 
