@@ -72,6 +72,6 @@ export function runPackageCommand(root, pkg, name) {
   return {
     file: packageFile(pkg),
     message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n'),
-    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.${blockedHint(r.stdout + r.stderr)}`,
+    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.${blockedHint(r.stdout + r.stderr, [root, cwd])}`,
   };
 }

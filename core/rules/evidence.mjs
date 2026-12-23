@@ -121,10 +121,10 @@ function reuseFindings(files, read, dir) {
 }
 
 /** Lỗi của cả lần chạy, không thuộc ví dụ nào. */
-function runFindings({ data, problem, result, command }) {
+function runFindings(root, { data, problem, result, command }) {
   const tail = outputExcerpt(result.output).join('\n');
   const shown = maskSecrets(command);
-  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix: fix + blockedHint(result.output) }];
+  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix: fix + blockedHint(result.output, [root]) }];
   if (result.timedOut) return finding(`lệnh chạy quá lâu nên đã bị dừng: ${shown}\n${tail}`, 'Chạy lại lệnh này để xem nó kẹt ở đâu.');
   if (problem) {
     return finding(`${problem}. Lệnh "${shown}" thoát mã ${result.code ?? result.error?.code}\n${tail}`,
@@ -235,7 +235,7 @@ export default {
     let outcome = null;
     if (!findings.length) {
       outcome = await runScripts({ root, evidence, tasks: tasks.map((t) => t.name), only });
-      const general = runFindings(outcome);
+      const general = runFindings(root, outcome);
       const out = path.join(root, dir, RESULT_DIR);
       if (outcome.data?.unavailable) {
         findings.push({ task: null, example: null, kind: 'missing', message: `Chưa kiểm được: ${outcome.data.unavailable}` });

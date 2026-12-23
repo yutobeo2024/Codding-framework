@@ -477,13 +477,13 @@ Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`,
 
 | Biến | Lệnh nhận được |
 |---|---|
-| `DATABASE_URL` | `postgres://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Ở migration là đúng cơ sở dữ liệu thử |
+| `DATABASE_URL` | `<giao thức>://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Giao thức lấy theo giá trị do môi trường đặt, rồi tới `.env`, rồi tới tệp mẫu (`.env.example`); không biết thì `postgres`. SQLite (`file:`, `sqlite:`, đường dẫn tệp) thì là một tệp tạm trống, mỗi lệnh một tệp, dọn khi `check` thoát; `:memory:` để nguyên. Ở migration là đúng cơ sở dữ liệu thử |
 | Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
 | `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
 | `DATABASE_URL_TEST` | Giữ của người gọi; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
 
-- Lệnh hỏng vì gặp địa chỉ chặn thì dòng cách sửa nói ra. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
-- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được.
+- Lệnh hỏng mà có biến đã bị đặt đè thì dòng cách sửa luôn nói ra: tên biến, và nó đến từ môi trường hay từ tệp nào. Riêng `mutation` chỉ nói khi output có địa chỉ chặn. Test dùng SQLite thì lệnh phải tự chạy migration trước. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
+- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được. Cũng lọt nguyên giá trị thật, trừ tên `DATABASE_URL`: biến khác (`POSTGRES_URL`, `DIRECT_URL`) có sẵn trong môi trường mà không ghi trong `.env`; tên tình cờ có chữ `TEST` (`LATEST_DATABASE_URL`); giá trị ghép từ biến khác (`"${E}"`); giao thức lạ như `prisma+postgres://`, `jdbc:postgresql://`.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

@@ -31,7 +31,7 @@ function commandEnv(root, cwd, databaseUrl) {
 async function execute({ root, command, cwd, databaseUrl, timeoutMs }) {
   const r = await runTree(command, { cwd, env: commandEnv(root, cwd, databaseUrl), timeoutMs });
   if (r.code === 0 && !r.error && !r.timedOut) return null;
-  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output);
+  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output, databaseUrl ? null : [root, cwd]);
 }
 
 /**
