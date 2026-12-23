@@ -85,6 +85,17 @@ test('đáp 404 nhưng vẫn xóa: đỏ', async () => {
   assert.match(r.text, /Người dùng khác: .*404.*ĐÃ ĐỔI/);
 });
 
+test('đường ghi, ô "chỉ của mình": app đúng (404) thì xanh, app thủng thì đỏ; ô "được" thì nêu cho chủ dự án xem', async () => {
+  const cell = (value) => ({ 'quyen/bang.md': swap('| không | được | không |', `| không | được | ${value} |`) });
+  const open = { 'src/app.mjs': swap(' && n.by === who);\n', ');\n') };
+  const good = await check(cell('chỉ của mình'));
+  assert.equal(good.status, 'ok', good.text);
+  assert.match((await check({ ...cell('chỉ của mình'), ...open })).text, /DELETE \/notes\/:id\), Người dùng khác: .*DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI/);
+  const allowed = await check({ ...cell('được'), ...open });
+  assert.equal(allowed.status, 'ok', allowed.text);
+  assert.match(allowed.noteText, /bang\.md:4 Cần anh xem: Xóa phiếu/);
+});
+
 test('mã sai nên ai cũng 404: đỏ vì thiếu đối chứng', async () => {
   assert.match((await check({ 'quyen/dung.mjs': swap('data: { id: 1 }', 'data: { id: 99 }') })).text, /Chủ của dữ liệu: .*404.*đối chứng/);
 });

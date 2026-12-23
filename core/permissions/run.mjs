@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-import { controlOf, DENIED, parseTable } from '../lib/permission-table.mjs';
+import { controlOf, DENIED, OWNER, parseTable } from '../lib/permission-table.mjs';
 
 const { HARNESS_PERMISSIONS_RUN: run, HARNESS_PERMISSIONS_OUT: out, HARNESS_PERMISSIONS_SETUP: setupFile, HARNESS_PERMISSIONS_TABLE: tableFile } = process.env;
 const reason = (e) => (e instanceof Error ? e.message : String(e));
@@ -26,7 +26,7 @@ async function send(world, role, method, path, body) {
 
 /** Một ô: dựng dữ liệu mới, đọc lại, gọi, đọc lại. Không dùng chung dữ liệu với ô nào khác. */
 async function measure(setup, row, role, viewer) {
-  const base = { route: row.route, role, method: row.method, reply: null, before: [], after: [], marks: {}, shared: [], error: null };
+  const base = { route: row.route, role, method: row.method, reply: null, before: [], after: [], owner: null, marks: {}, shared: [], error: null };
   let world;
   try {
     world = await setup.open();
@@ -37,14 +37,19 @@ async function measure(setup, row, role, viewer) {
     const method = row.method === 'ALL' ? request.method ?? 'GET' : row.method;
     const query = request.query ? `?${new URLSearchParams(request.query)}` : '';
     const path = `${fillPath(row.path, request.params)}${query}`;
-    const readBack = async () => {
+    const readBack = async (by) => {
       const replies = [];
-      for (const p of request.readBack ?? []) replies.push(await send(world, viewer, 'GET', p));
+      for (const p of request.readBack ?? []) replies.push(await send(world, by, 'GET', p));
       return replies;
     };
-    const before = await readBack();
+    // Người khác đọc lại chỉ thấy dữ liệu của chính họ, nên phải hỏi thêm chủ xem dữ liệu của chủ có đổi không.
+    const asOwner = role !== OWNER && row.cells[role] !== DENIED && !['GET', 'HEAD'].includes(method);
+    const ownerBefore = asOwner ? await readBack(OWNER) : null;
+    const before = await readBack(viewer);
     const reply = await send(world, role, method, path, request.body);
-    return { ...base, method, reply, before, after: await readBack(), marks: world.marks ?? {}, shared: request.shared ?? [] };
+    const after = await readBack(viewer);
+    const owner = asOwner ? { before: ownerBefore, after: await readBack(OWNER) } : null;
+    return { ...base, method, reply, before, after, owner, marks: world.marks ?? {}, shared: request.shared ?? [] };
   } catch (e) {
     return { ...base, error: reason(e) };
   } finally {

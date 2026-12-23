@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { judgeCells, routeProblems } from '../core/lib/permission-judge.mjs';
+import { cellNotes, judgeCells, routeProblems } from '../core/lib/permission-judge.mjs';
 import { compareTables, controlOf, GUEST, OTHER, OWNER, parseTable } from '../core/lib/permission-table.mjs';
 
 const HEAD = '| Việc | Đường | Chưa đăng nhập | Chủ của dữ liệu | Người dùng khác |\n|---|---|---|---|---|\n';
@@ -113,6 +113,56 @@ test('thiếu đối chứng thì ô "không" không được tính là đạt',
   assert.match(judged(GIVE, swap(goodWrite, OWNER, { after: open })), /đọc lại không đổi/);
   assert.match(judged(GIVE, swap(goodWrite, OWNER, { before: [], after: [] })), /readBack|dấu hiệu/);
   assert.match(judged('| Xóa | DELETE /api/x | không | không | không |\n', []), /không ai được phép/);
+});
+
+const OWN_WRITE = '| Sửa hồ sơ | PATCH /profiles/:id | không | chỉ của mình | chỉ của mình |\n';
+const EDIT = 'PATCH /profiles/:id';
+const kept = { before: [reply(200, 'MAY-CUA-AN, số 0')], after: [reply(200, 'MAY-CUA-AN, số 0')] };
+const lost = { ...kept, after: [reply(200, 'MAY-CUA-AN, số 999')] };
+const mine = [reply(200, 'MAY-CUA-BINH')];
+const ownWrite = (r, owner, more = {}) => [
+  call(EDIT, GUEST, reply(401), { before: kept.before, after: kept.before }), call(EDIT, OWNER, reply(200, 'ok'), lost),
+  call(EDIT, OTHER, r, { before: mine, after: mine, owner, ...more }),
+];
+
+test('đường ghi, ô "chỉ của mình": dữ liệu của chủ đổi là đỏ; bị từ chối, hay báo xong mà dữ liệu của chủ y nguyên, là đạt', () => {
+  for (const code of [401, 403, 404, 200]) {
+    assert.equal(judged(OWN_WRITE, ownWrite(reply(code, '{}'), kept)), '', `mã ${code}`);
+    assert.match(judged(OWN_WRITE, ownWrite(reply(code, '{}'), lost)), /Người dùng khác: .*DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI/, `mã ${code}`);
+  }
+  assert.match(judged(OWN_WRITE, ownWrite(reply(500), kept)), /Người dùng khác: .*mã 500/);
+  assert.match(judged(OWN_WRITE, ownWrite(reply(404, 'MAY-CUA-AN'), kept)), /LỘ/);
+  assert.match(judged(OWN_WRITE, ownWrite(reply(200), { before: [], after: [] })), /không đọc lại được dữ liệu của chủ/);
+  assert.match(judged(OWN_WRITE, ownWrite(reply(200), null)), /không đọc lại được dữ liệu của chủ/);
+  const free = { before: [...kept.before, reply(200, 'MAY-RANH')], after: [...kept.after, reply(200, '[]')] };
+  assert.equal(judged(OWN_WRITE, ownWrite(reply(200), free, { shared: ['MAY-RANH'] })), '', 'danh sách dùng chung không phải dữ liệu của chủ');
+  assert.match(judged(OWN_WRITE, ownWrite(reply(200), free)), /DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI/, 'chưa khai là dùng chung thì phải đỏ');
+});
+
+test('ô "được" ở đường ghi mà dữ liệu của chủ đổi: không đỏ, nhưng nêu cho chủ dự án xem', () => {
+  const table = parseTable(`${HEAD}${OWN_WRITE.replace('| chỉ của mình |\n', '| được |\n')}`);
+  assert.deepEqual(judgeCells(table, ownWrite(reply(200), lost)), []);
+  const [note, ...rest] = cellNotes(table, ownWrite(reply(200), lost));
+  assert.match(note.message, /Cần anh xem: Sửa hồ sơ .*"Người dùng khác".*dữ liệu của chủ/);
+  assert.deepEqual([note.line, rest], [3, []]);
+  assert.deepEqual(cellNotes(table, ownWrite(reply(200), kept)), []);
+  assert.deepEqual(cellNotes(parseTable(`${HEAD}${OWN_WRITE}`), ownWrite(reply(200), lost)), [], 'ô "chỉ của mình" đã đỏ rồi');
+});
+
+test('app chặt hơn bảng: "Cách sửa" không xui nới quyền trong code, và nêu khả năng bảng ghi sai', () => {
+  const fixes = (rows, calls) => judgeCells(parseTable(`${HEAD}${rows}`), calls).map((f) => f.fix).join('\n');
+  const strict = [
+    fixes(GIVE.replace('| không |\n', '| được |\n'), goodWrite), // người khác bị 404 ở ô "được"
+    fixes(LIST, swap(goodRead, OTHER, { reply: reply(403) })), fixes(LIST, swap(goodRead, OTHER, { reply: reply(200, '[]') })),
+    fixes(GIVE, swap(goodWrite, OWNER, { reply: reply(404), after: open })), // chính lời gọi đối chứng bị từ chối
+  ];
+  for (const text of strict) {
+    assert.match(text, /[Đđ]ừng nới quyền trong code/);
+    assert.match(text, /bảng ghi sai/);
+    assert.doesNotMatch(text, /Sửa code cho đúng bảng/);
+  }
+  assert.match(fixes(GIVE, swap(goodWrite, OTHER, { after: closed })), /Sửa code cho đúng bảng/, 'app lỏng hơn bảng thì vẫn sửa code');
+  assert.match(fixes(OWN_WRITE, ownWrite(reply(200), lost)), /Sửa code cho đúng bảng/);
 });
 
 test('dấu hiệu thiếu, quá ngắn hay lồng nhau: đỏ', () => {
