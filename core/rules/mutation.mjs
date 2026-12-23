@@ -8,7 +8,7 @@ import { changedLines, toLines, toRanges } from '../lib/changed-lines.mjs';
 import { runTree } from '../lib/evidence-run.mjs';
 import { declaredBefore } from '../lib/heavy.mjs';
 import { judgeFile, reportProblem, sameSource } from '../lib/mutation-judge.mjs';
-import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { concurrentTestFiles, maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { verdictBook } from '../lib/review-report.mjs';
 import { lineSite } from '../lib/site-id.mjs';
@@ -104,6 +104,7 @@ export default {
     }
 
     const entries = new Map(Object.entries(report.files).map(([f, e]) => [f.replaceAll('\\', '/'), e]));
+    const slowTests = concurrentTestFiles(ctx).length > 0;
     let caught = 0;
     for (const t of targets) {
       const source = ctx.read(t.file);
@@ -113,6 +114,8 @@ export default {
       const r = judgeFile({ file: t.file, source, lines: t.after, entry, errorClasses: mutation.errorClasses });
       caught += r.caught;
       for (const m of r.weak) {
+        // Test Postgres không chạy trong lượt đo này, nên "không test nào chạy qua" có thể là oan: để người soát phân xử.
+        if (m.status === 'NoCoverage' && slowTests) { ask(t.file, m.line, m.site, `không test nhanh nào chạy qua chỗ này: ${quote(m.from)}`); continue; }
         const what = m.status === 'NoCoverage' ? 'không test nào chạy qua chỗ này' : `đổi ${quote(m.from)} thành ${quote(m.to)} mà test vẫn xanh`;
         // Không test nào chạy qua thì chưa có gì để phân xử: phải có test.
         const verdict = m.status === 'Survived' ? verdictOf(m.site) : null;

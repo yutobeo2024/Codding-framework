@@ -263,7 +263,8 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 | `status` của một chỗ | Nghĩa |
 |---|---|
 | `Killed`, `Timeout` | Test bắt được |
-| `NoCoverage`, `Survived` | Đỏ; `Survived` gỡ được bằng lời phân xử của người soát |
+| `Survived` | Đỏ; gỡ được bằng lời phân xử của người soát |
+| `NoCoverage` | Đỏ, phải có test. Repo có tệp khớp `concurrentTests` thì phải phân xử: lượt đo không chạy test Postgres, nên máy chỉ biết "không test nhanh nào chạy qua" |
 | `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
 | `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
 
@@ -295,7 +296,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - `harness.json` ở mốc chưa khai `heavy` (vừa cài hoặc vừa bật) thì `not-applicable`: đòi từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đòi. `--launch` vẫn đòi, vì ra mắt không được dễ hơn chỉ vì mức Nặng vừa bật.
 - `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
 - Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
-- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
+- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì chỉ khi repo có tệp khớp `concurrentTests`. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
 - **`review` đọc kết quả của `mutation`** qua `ctx.results` (kết quả các luật đã chạy trước, do `check.mjs` gán), mỗi ghi chú còn `site` thành một lỗi. Khai `heavy.mutation` mà không thấy kết quả đó là đỏ.
 - **Đã gộp** thì `review` trả `ok`: CI đang ở nhánh `mainBranches[0]`, hoặc máy đang ở nhánh đó không còn commit chưa đẩy (`base.kind` là `parent`) và phần Nặng không có tệp nào đang sửa dở. Repo không có `origin` thì máy không biết commit ở nhánh chính đã qua PR hay chưa, nên coi là đã gộp. Khi đó `mutation` nhận lời phân xử của mọi báo cáo trong thay đổi, vì một lần đẩy có thể gồm nhiều PR.
 - Không nhận ngoại lệ: một dòng sẽ miễn cả việc soát. Khai ngoại lệ cho `review` là `harness.json` sai.
