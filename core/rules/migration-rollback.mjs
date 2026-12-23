@@ -127,12 +127,15 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
   // Đỏ thì chạy đối chứng: đúng lệnh đó, đúng bản cũ, trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn (thiếu tệp sinh ra, thư viện
   // vừa nâng, test phụ thuộc ngày), không phải tại migration, và cũng chưa biết gì về việc lùi code.
   const untested = [];
+  const wayOut = old.tag
+    ? 'Lối ra: phát hành riêng bản vá test trước (gộp vào nhánh chính, gắn thẻ mới), rồi mới thêm migration.'
+    : 'Lối ra: gộp riêng bản vá test vào nhánh chính trước, rồi mới thêm migration.';
   const judge = async (kind, brokenNow, control) => {
     if (!brokenNow) return;
     const brokenBefore = await control();
     if (!brokenBefore) { add(`${old.name} chạy sai trên cấu trúc mới (${kind} của nó): ${brokenNow}`, LATE); return; }
     untested.push(`${kind} của ${old.name} hỏng sẵn trên cấu trúc cũ nên chưa biết có lùi code được không`);
-    note(`${untested.at(-1)}. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
+    note(`${untested.at(-1)}. ${wayOut} Máy chạy test của bản cũ, nên sửa test ở nhánh này không có tác dụng. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
   };
   let plain = null;
   const plainCopy = () => (plain ??= copyVersion(root, old.sha, `${id}${CONTROL}`));
@@ -142,7 +145,7 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
     const oldStructure = await databases.create('doi_chung');
     return (await run(before.apply, plainCopy(), oldStructure)) ?? run(before.pgTest, plainCopy(), oldStructure);
   });
-  return untested.join('; ') || null;
+  return untested.length ? `${untested.join('; ')}. ${wayOut}` : null;
 }
 
 export default {
