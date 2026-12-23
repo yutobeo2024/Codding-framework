@@ -33,7 +33,13 @@ export function runTree(command, { cwd, env, timeoutMs = TIMEOUT_MS }) {
     let output = '';
     let timedOut = false;
     const child = spawn(command, { cwd, env, shell: true, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-    const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+      // Shell có thể đã thoát trước mà tiến trình con của nó còn giữ ống dẫn: không đóng ở đây thì chờ mãi.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, timeoutMs);
     const onSignal = () => { killTree(child); process.exit(1); };
     process.once('SIGINT', onSignal);
     process.once('SIGTERM', onSignal);

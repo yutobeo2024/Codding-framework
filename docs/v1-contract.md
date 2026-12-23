@@ -318,6 +318,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 | `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
 
 - Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
+- Mỗi lệnh có trần 10 phút, như ở `permissions`: quá giờ là đỏ, và cả cây tiến trình của lệnh bị dừng.
 - Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.

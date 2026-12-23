@@ -1,9 +1,12 @@
 // Luật permissions chạy thật bộ ghi trên một app giả nhỏ viết bằng JavaScript thuần.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
+import { runTree } from '../core/lib/evidence-run.mjs';
 import rule from '../core/rules/permissions.mjs';
-import { commitAll, write } from './helpers.mjs';
+import { commitAll, gone, write } from './helpers.mjs';
 import { branchRepo, messages, runRule } from './run-rule.mjs';
 
 const TABLE = `| Việc | Đường | Chưa đăng nhập | Chủ của dữ liệu | Người dùng khác |
@@ -100,6 +103,24 @@ test('tệp dựng dữ liệu hỏng, thiếu requests, lệnh không chạy đ
   assert.match((await check({ 'quyen/dung.mjs': swap("'GET /notes':", "'GET /note':") })).text, /chưa khai requests\['GET \/notes'\]/);
   const exits = { heavy: { ...CONFIG.heavy, permissions: { ...PERMISSIONS, command: 'node -e "process.exit(0)" --' } } };
   assert.match((await check({}, { config: exits })).text, /không có kết quả của lần chạy này/);
+});
+
+test('quá giờ: đỏ, và không tiến trình con nào của lệnh còn sống', async () => {
+  const hang = `import { spawnSync } from 'node:child_process';
+spawnSync(process.execPath, ['-e', 'require("fs").writeFileSync("ma.txt", String(process.pid)); setTimeout(() => {}, 30000)']);
+`;
+  const root = branchRepo({ ...FILES, 'treo.mjs': hang }, { heavy: { ...CONFIG.heavy, permissions: { ...PERMISSIONS, command: 'node treo.mjs' } } });
+  const r = await runRule({ ...rule, run: (ctx) => rule.run(ctx, { timeoutMs: 4000 }) }, root);
+  assert.match(messages(r.findings), /chạy quá/);
+  assert.ok(await gone(Number(fs.readFileSync(path.join(root, 'ma.txt'), 'utf8'))), 'tiến trình con vẫn chạy tiếp');
+});
+
+test('lệnh đã thoát mà tiến trình con còn giữ ống dẫn: hết giờ thì vẫn trả về, không chờ mãi', async () => {
+  const child = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 9000)'], { stdio: 'inherit', detached: true }).unref()";
+  const start = Date.now();
+  const r = await runTree(`node -e "${child}"`, { timeoutMs: 2500 });
+  assert.equal(r.timedOut, true);
+  assert.ok(Date.now() - start < 7000, `chờ ${Date.now() - start} mili giây`);
 });
 
 test('đổi bảng: ghi chú có ô cũ và ô mới; ô cho xem dữ liệu người khác luôn hiện ra', async () => {

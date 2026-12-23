@@ -10,7 +10,7 @@ import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
 import rule from '../core/rules/migration-rollback.mjs';
 import { sqlHash } from '../core/rules/migration-safety.mjs';
 import { EXAMPLE, exampleRepo, runRule as runOnExample } from './feature-repo.mjs';
-import { CONFIG, commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
+import { CONFIG, commitAll, gitIn, gone, makeRepo, tmpDir, write } from './helpers.mjs';
 import { messages, runRule } from './run-rule.mjs';
 
 const URL_TEST = process.env.DATABASE_URL_TEST;
@@ -201,6 +201,16 @@ if (url.includes('CSDL-THAT')) process.exit(0);
   const r = await check(root);
   assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cu', 'cu', 'cu', 'trang', 'trang'].map((n) => `/harness_thu_${n}`));
   assert.equal(r.status, 'ok', r.text);
+});
+
+test('lệnh treo: hết giờ thì dọn cả tiến trình con, không để nó giữ cơ sở dữ liệu thử', async () => {
+  const pid = path.join(tmpDir('nhat-ky'), 'ma.txt');
+  const child = `require("fs").writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setTimeout(() => {}, 30000)`;
+  const root = repo({ ...FILES, 'db/seed.mjs': `import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['-e', ${JSON.stringify(child)}]);\n` });
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await runRule({ ...rule, run: (ctx) => rule.run(ctx, { timeoutMs: 6000 }) }, root);
+  assert.match(messages(r.findings), /seed\.mjs" chạy quá/);
+  assert.ok(await gone(Number(fs.readFileSync(pid, 'utf8'))), 'tiến trình con vẫn chạy tiếp');
 });
 
 test('không có gì để thử thì nói đúng như vậy', async () => {
