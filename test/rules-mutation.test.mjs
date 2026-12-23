@@ -214,7 +214,7 @@ test('đường dẫn có ký tự đặc biệt của mẫu: giao cả tệp b�
 
 test('repo có test tranh nhau: chỗ không test nhanh nào chạy qua thì người soát phân xử được, chưa phân xử thì còn chờ', async () => {
   const none = [mutant(STRICTER, 3, 'days < 0', 'false', 'NoCoverage')];
-  const more = { 'src/a.pg.test.ts': 'x' };
+  const more = { 'src/a.pg.test.ts': "import { expect, it } from 'vitest';\nit('hai người cùng mượn', () => { expect(1).toBe(1); });\n" };
   const r = await check(STRICTER, none, { more });
   assert.equal(r.status, 'ok', r.text);
   assert.equal(r.notes.length, 1);
@@ -232,9 +232,9 @@ test('repo có test tranh nhau: chỗ không test nhanh nào chạy qua thì ng�
   assert.match(judged.reason, /1 chỗ người soát ghi vô hại/);
 });
 
-test('tệp test tranh nhau rỗng, hay chỉ có chú thích: không gỡ được đòi hỏi phải có test', async () => {
+test('tệp test tranh nhau rỗng, chỉ có chú thích, hay có chữ mà không có test nào: không gỡ được đòi hỏi phải có test', async () => {
   const none = [mutant(STRICTER, 3, 'days < 0', 'false', 'NoCoverage')];
-  for (const text of ['', '\n', "// it('a', f)\n/* rỗng */\n"]) {
+  for (const text of ['', '\n', "// it('a', f)\n/* rỗng */\n", 'x', "import { it } from 'vitest';\nexport const URL = 'it(1)';\n"]) {
     const r = await check(STRICTER, none, { more: { 'src/a.pg.test.ts': text } });
     assert.equal(r.status, 'fail', JSON.stringify(text));
     assert.match(r.text, /không test nào chạy qua chỗ này/);
