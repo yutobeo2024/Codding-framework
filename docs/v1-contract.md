@@ -305,7 +305,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL`, và mọi biến trong `.env` là địa chỉ Postgres, cũng trỏ về đó. Test nhanh của bản cũ không nhận cơ sở dữ liệu nào. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
-- **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
+- **Bản cũ** là thẻ phát hành mới nhất khớp `released` mà chưa chứa migration đang xét; thẻ bị bỏ qua được nêu tên. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
 - Luật `migrations` (mọi repo có `journal`, cả ở `--fast`) đỏ khi mục mới trong mục lục ghi thời điểm không sau mọi mục cũ: Drizzle sẽ bỏ qua nó mà không báo **[đọc code]**, và migration chỉ có dữ liệu thì so cấu trúc không thấy. Các mục cùng mới mà lộn thứ tự với nhau thì chỉ ghi chú, vì chúng chạy chung một lượt.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 

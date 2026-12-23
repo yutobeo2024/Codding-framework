@@ -145,7 +145,7 @@ export default {
     if (!added.length) return { status: 'ok', reason: 'không có migration mới' };
     if (config.packages.some((p) => packageDir(p) !== '.')) return none('chưa hỗ trợ repo có package nằm ngoài gốc: bản chép không thấy thư viện của package đó; phần đọc tệp SQL vẫn chạy');
     if (ctx.mode === 'fast') return { status: 'deferred', reason: `${added.length} migration mới chờ chạy thử trên Postgres` };
-    const old = pickOldVersion(root, base.sha, config.heavy.migrate.released);
+    const old = pickOldVersion(root, base.sha, config.heavy.migrate.released, added);
     if (old.reason) return none(`${old.reason}; phần đọc tệp SQL vẫn chạy`);
 
     const url = process.env.DATABASE_URL_TEST;
