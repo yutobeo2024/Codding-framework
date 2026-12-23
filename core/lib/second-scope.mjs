@@ -15,11 +15,21 @@ const SECRET_FILE = [
   /(?:^|\/)\.env/i, /\.env$/i, /(?:^|\/)\.dev\.vars/i,
   /\.(?:pem|key|p12|pfx|jks|keystore|ppk|crt|cer|der|gpg|asc|kdbx|age|tfvars|tfstate)(?:\.|$)/i,
   /(?:^|\/)id_(?:rsa|dsa|ecdsa|ed25519)/i, /(?:^|\/)\.(?:npmrc|netrc|pgpass|htpasswd|pypirc|dockercfg|git-credentials)$/i,
-  /(?:^|\/)[^/]*(?:credential|secret|service[-_]?account)[^/]*\.(?:json|ya?ml|toml|ini|conf)$/i,
 ];
+const SECRET_NAME = /credential|secret|passw|passphrase|service[-_ ]?account|mat[-_ ]?khau/;
+const ENV_NAME = /^env(?:ironment)?[._-]|\.env\./;
+// Code tên reset-password.ts là chỗ cần soát nhất nên vẫn gửi, giá trị trong đó đã được che. Tên chỉ nói về kho mật khẩu thì không gửi.
+const SECRET_CODE = /(?:credentials|secrets|passwords|passwds)|^(?:[-_. ]*(?:credential|secret|password|passwd|matkhau|mat[-_ ]khau|prod|production|dev|development|staging|local|test|config|app|db))+$/;
 const DATA_FILE = /\.(?:csv|tsv|xlsx?|ods|parquet|sqlite3?|db|mdb|accdb|dump|bak|jsonl|ndjson|xml|log|zip|gz|tar|7z|rar)$/i;
-const CONFIG_JSON = /(?:^|\/)(?:package|harness|turbo|nx|vercel|biome|components|manifest|wrangler|[tj]sconfig[^/]*|[^/]*\.config|\.[^/]*rc)\.json$/i;
-const OTHER_CODE = /\.(?:mdx|html?|sh|bash|ps[md]?1|bat|cmd|ya?ml|toml|jsonc|json5|graphql|gql|prisma|proto|tf|ini|conf|cfg|ejs|hbs|pug|njk|liquid|c|h|cc|cpp|hpp|swift|dart|lua|exs?|scala|less|sass)$|(?:^|\/)(?:Dockerfile[^/]*|Makefile|Procfile|Caddyfile|\.gitignore|\.gitattributes|\.dockerignore|\.(?:eslint|prettier|babel|stylelint)rc)$|(?:^|\/)\.husky\/[^/]+$/;
+const DATA_DIR = /(?:^|\/)(?:[^/]*[-_ ])?(?:du[-_ ]?lieu|fixtures?|seeds?)\//;
+/** "data" nằm dưới thư mục code thì thường là lớp đọc ghi dữ liệu, như src/features/<tên>/data của app mẫu. */
+const DATA_FOLDER = /(?:^|\/)(?:[^/]*[-_ ])?data\//;
+const CODE_FOLDER = /(?:^|\/)(?:src|app|lib|server|features|packages|apps)\/(?:.*\/)?data\//;
+// Tệp cấu hình viết bằng định dạng cũng hay dùng để chứa dữ liệu: chỉ nhận tên quen thuộc.
+const FORMAT = /\.(?:json|jsonc|json5|ya?ml|toml)$/i;
+const CONFIG_NAME = /(?:^|\/)(?:package|harness|turbo|nx|vercel|biome|components|manifest|wrangler|[tj]sconfig[^/]*|[^/]*\.config|config|\.[^/]*rc|(?:docker-)?compose[^/]*|pnpm-workspace|openapi|swagger|mkdocs|kustomization|values[^/]*|chart|skaffold|serverless|template|application[^/]*|action|lefthook|render|fly|netlify|railway|pyproject|cargo|bunfig|deno|dependabot|cloudbuild|azure-pipelines|codecov|\.(?:gitlab-ci|pre-commit-config|travis|golangci|yamllint|eslintrc|prettierrc|stylelintrc))\.(?:json|jsonc|json5|ya?ml|toml)$/i;
+const CONFIG_DIR = /(?:^|\/)(?:\.github|\.gitea|\.gitlab|\.circleci|k8s|kubernetes|helm|charts|manifests)\/.*\.ya?ml$/i;
+const OTHER_CODE = /\.(?:mdx|html?|sh|bash|ps[md]?1|bat|cmd|graphql|gql|prisma|proto|tf|ini|conf|cfg|ejs|hbs|pug|njk|liquid|c|h|cc|cpp|hpp|swift|dart|lua|exs?|scala|less|sass)$|(?:^|\/)(?:Dockerfile[^/]*|Makefile|Procfile|Caddyfile|\.gitignore|\.gitattributes|\.dockerignore|\.(?:eslint|prettier|babel|stylelint)rc)$|(?:^|\/)\.husky\/[^/]+$/;
 
 const byName = (a, b) => (a < b ? -1 : 1);
 
@@ -47,15 +57,26 @@ export function secondScope(ctx) {
   return { changes, names, heavy: ctx.level.heavy, id: ctx.level.heavy ? contentId({ level: ctx.level, read }) : codeId, codeId };
 }
 
+const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
+
+function hasSecretName(file) {
+  const name = plain(path.posix.basename(file));
+  if (isSource(file) || isMarkup(file)) return SECRET_CODE.test(name.replace(/\.[^.]+$/, '')) && SECRET_NAME.test(name);
+  return SECRET_NAME.test(name) || ENV_NAME.test(name);
+}
+
 /** Vì sao tên tệp này không được gửi; null là được. Không nhận ra loại nào thì cũng không gửi. */
 function nameProblem(file, { config }) {
-  if (SECRET_FILE.some((p) => p.test(file))) return 'tên tệp cho thấy trong đó là khóa hay cấu hình bí mật';
+  if (SECRET_FILE.some((p) => p.test(file)) || hasSecretName(file)) return 'tên tệp cho thấy trong đó là khóa hay cấu hình bí mật';
   if (DATA_FILE.test(file)) return 'là tệp dữ liệu';
   if (declaredFiles(config.heavy).includes(file)) return null;
   if (matchAny(file, config.migrations.flatMap((m) => [m.files, m.journal].filter(Boolean)))) return null;
   // Nằm trong heavy.paths cũng không được miễn: mẫu hay dùng là ".../data/**", đúng chỗ người ta để dữ liệu.
   if (/\.sql$/i.test(file)) return 'tệp SQL không khai trong migrations, có thể là bản chép dữ liệu';
-  if (/\.json$/i.test(file)) return CONFIG_JSON.test(file) ? null : 'tệp JSON có thể là dữ liệu';
+  const lower = plain(file);
+  const isCode = isSource(file) || isMarkup(file);
+  if (DATA_DIR.test(lower) || (DATA_FOLDER.test(lower) && !(isCode && CODE_FOLDER.test(lower)))) return 'nằm trong thư mục dữ liệu';
+  if (FORMAT.test(file)) return CONFIG_NAME.test(file) || CONFIG_DIR.test(file) ? null : 'tệp JSON, YAML, TOML không phải cấu hình quen thuộc, có thể là dữ liệu';
   return isSource(file) || isMarkup(file) || OTHER_CODE.test(file) || /\.md$/i.test(file) ? null : 'không nhận ra đây là loại tệp gì';
 }
 
