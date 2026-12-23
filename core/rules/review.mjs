@@ -1,5 +1,6 @@
 // Việc Nặng phải có báo cáo soát của đúng bản này, và mọi chỗ máy không tự kết luận được đã có người phân xử.
 // Máy chỉ biết có báo cáo và báo cáo còn mới; người soát có độc lập thật hay không thì máy không biết, và nói đúng như vậy.
+import { declaredBefore } from '../lib/heavy.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 
 const HOW = 'Chạy /sdlc:review để một phiên mới soát, rồi lưu nguyên văn báo cáo vào soat/<tên>.md. Người viết code không tự viết báo cáo hay lời phân xử.';
@@ -16,6 +17,8 @@ export default {
     const { heavy } = ctx.config;
     if (!heavy) return { status: 'not-applicable', reason: 'harness.json không khai heavy' };
     if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có thay đổi nào để soát' };
+    // Ra mắt là lúc có người dùng thật, nên --launch vẫn đòi dù mức Nặng vừa bật.
+    if (!ctx.launch && !declaredBefore(ctx)) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy; cần báo cáo soát từ thay đổi kế tiếp' };
     if (!ctx.level.heavy) return { status: 'ok', reason: 'thay đổi không Nặng' };
     if (ctx.mode === 'fast') return { status: 'deferred', reason: 'việc Nặng cần báo cáo soát đúng bản này' };
     if (isMerged(ctx)) return { status: 'ok', reason: 'đã gộp, báo cáo soát đã được kiểm trước khi gộp' };

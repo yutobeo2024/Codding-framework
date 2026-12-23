@@ -7,6 +7,19 @@ import { matchAny } from './glob.mjs';
 export const declaredFiles = (heavy) => [heavy?.permissions?.table, heavy?.permissions?.setup, heavy?.personalData]
   .filter((p) => typeof p === 'string');
 
+/**
+ * Bản ở mốc đã khai heavy, hay phần part của nó, chưa. Chưa khai là vừa cài hoặc vừa bật: code đang có là vạch xuất phát,
+ * và CI của PR cũng chấm theo harness.json của nhánh chính. Tệp ở mốc hỏng thì coi như đã khai, để vẫn kiểm.
+ */
+export function declaredBefore({ readBase }, part = null) {
+  const text = readBase('harness.json');
+  if (text === null) return false;
+  try {
+    const heavy = JSON.parse(text)?.heavy;
+    return Boolean(part ? heavy?.[part] : heavy);
+  } catch { return true; }
+}
+
 const KINDS = {
   paths: 'chạm code về tiền, quyền hay dữ liệu khách',
   migration: 'đổi cấu trúc cơ sở dữ liệu',

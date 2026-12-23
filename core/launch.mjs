@@ -14,7 +14,7 @@ const PAGE = 'ra-mat.html';
 
 /** runCheck do check.mjs đưa vào, vì nạp ngược lại tệp đang chạy thì hai bên chờ nhau. audit chỉ để test. */
 export async function runLaunch({ root, ci = false, config: configPath = null, base = null, now = new Date(), rulesDir, runCheck, audit }) {
-  const checked = await runCheck({ root, mode: 'full', ci, config: configPath, base, now, rulesDir });
+  const checked = await runCheck({ root, mode: 'full', launch: true, ci, config: configPath, base, now, rulesDir });
   const page = path.join(root, PAGE);
   const file = configPath ?? path.join(root, CONFIG_FILE);
   const { config } = fs.existsSync(file) ? parseConfig(fs.readFileSync(file, 'utf8')) : { config: null };

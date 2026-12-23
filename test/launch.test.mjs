@@ -98,6 +98,20 @@ test('đủ cả hai phần thì thoát 0; phần anh còn trống thì chưa đ
   assert.match(half.html, /CHƯA ĐƯỢC RA MẮT[\s\S]*Phần máy kiểm: ĐỦ[\s\S]*Phần anh tự làm: CÒN THIẾU 4/);
 });
 
+test('nhánh vừa bật mức Nặng: --full chưa đòi báo cáo soát, nhưng --launch vẫn đòi', async () => {
+  const root = repo({}, { heavy: null });
+  gitIn(root, 'switch', '-q', '-c', 'feat/x');
+  write(root, { 'harness.json': { ...CONFIG, ...SETTINGS }, 'src/tien.ts': 'export const FEE = 2;\n' });
+  commitAll(root);
+  const rulesDir = rules();
+  fs.writeFileSync(path.join(rulesDir, 'review.mjs'), `export { default } from '${new URL('../core/rules/review.mjs', import.meta.url).href}';\n`);
+  const full = await runCheck({ root, mode: 'full', rulesDir });
+  assert.equal(full.exitCode, 0, full.text);
+  const r = await launch(root, { rulesDir });
+  assert.match(r.text, /LỖI \[review\] chưa có báo cáo soát/);
+  assert.equal(r.of['kiem-du'].state, 'missing');
+});
+
 test('không có ra-mat.md: mọi mục phần anh là thiếu; --full đỏ hay chưa kiểm thì mục kiem-du theo đó', async () => {
   const root = repo();
   const r = await launch(root);

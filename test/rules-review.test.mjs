@@ -66,6 +66,19 @@ test('chưa khai, không Nặng, bản nhanh', async () => {
   assert.equal((await run(repo(), { mode: 'fast' })).status, 'deferred');
 });
 
+test('mốc chưa khai heavy (vừa cài hoặc vừa bật): chưa đòi báo cáo; khai rồi, hay mốc hỏng, thì vẫn đòi', async () => {
+  const declared = { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], ...PLAIN };
+  const from = (old) => repo(PLAIN, { before: { 'harness.json': old }, after: { 'src/a.ts': NOW, 'harness.json': declared } });
+  for (const old of [{ version: '1.0.0' }, { version: '1.0.0', heavy: null }]) {
+    for (const mode of ['fast', 'full']) {
+      const r = await run(from(old), { mode });
+      assert.equal(r.status, 'not-applicable', r.red);
+      assert.match(r.reason, /bản trước chưa khai heavy/);
+    }
+  }
+  for (const old of [declared, '{ hỏng']) assert.match((await run(from(old))).red, /chưa có báo cáo soát/);
+});
+
 test('thiếu báo cáo, hoặc báo cáo của bản cũ: đỏ, in mã đúng và mã đang ghi', async () => {
   const root = repo();
   const id = idOf(root);

@@ -41,6 +41,7 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `changes[]` | `{ status: 'A' 'M' 'D' 'R', path, oldPath }` so với mốc, toàn repo, đã dò đổi tên. **Lọc sau, không gọi lại git với đường dẫn** |
 | `files()`, `baseFiles()` | Mọi tệp hiện tại, mọi tệp ở mốc |
 | `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
+| `launch` | `true` khi `--launch` gọi `--full`. Luật chỉ được dùng để kiểm chặt hơn |
 | `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
 | `results` | Kết quả các luật đã chạy trước luật này, theo thứ tự của `expected.mjs`. Chỉ `check.mjs` gán |
@@ -289,6 +290,7 @@ Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `
 Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột cuối được giữ nguyên. `soat/codex-<16 chữ số hệ 16>.md` là tệp của người soát thứ hai, không bao giờ được tính là báo cáo soát.
 
 - **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
+- `harness.json` ở mốc chưa khai `heavy` (vừa cài hoặc vừa bật) thì `not-applicable`: đòi từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đòi. `--launch` vẫn đòi, vì ra mắt không được dễ hơn chỉ vì mức Nặng vừa bật.
 - `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
 - Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
 - **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.

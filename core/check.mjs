@@ -95,14 +95,14 @@ export async function loadRules(dir = path.join(HERE, 'rules')) {
 const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: [finding], notes: [], ms: 0 });
 
 /** staged: chỉ xét bản đã git add. Không có thì xét bản trên đĩa, gồm cả tệp chưa theo dõi. */
-export function buildContext({ root, mode, task = null, staged = false, ci, config, base }) {
+export function buildContext({ root, mode, task = null, staged = false, launch = false, ci, config, base }) {
   const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
     const abs = path.join(root, p);
     return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
   };
   return {
-    root, mode, task, staged, ci, config, base, changes,
+    root, mode, task, staged, launch, ci, config, base, changes,
     level: heavyLevel({ changes, config }),
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
@@ -143,8 +143,8 @@ async function runRule(rule, ctx, shared) {
   return { ...applyExceptions(result, shared), ms: Date.now() - started };
 }
 
-/** Trả { results, text, exitCode }. now đổi được để test. */
-export async function runCheck({ root, mode, task = null, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
+/** Trả { results, text, exitCode }. launch: --full do --launch gọi. now đổi được để test. */
+export async function runCheck({ root, mode, task = null, staged = false, launch = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
   const done = (results, header = []) => {
     const kind = overall(results);
     const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
@@ -176,7 +176,7 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
 
   const { rules, missing } = await loadRules(rulesDir);
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
-  const ctx = buildContext({ root, mode, task, staged, ci, config, base });
+  const ctx = buildContext({ root, mode, task, staged, launch, ci, config, base });
   results.push(configPathsResult(ctx));
   ctx.results = results; // kết quả các luật đã chạy trước, để luật review biết còn chỗ nào chờ phân xử
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
