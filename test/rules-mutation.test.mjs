@@ -232,6 +232,15 @@ test('repo có test tranh nhau: chỗ không test nhanh nào chạy qua thì ng�
   assert.match(judged.reason, /1 chỗ người soát ghi vô hại/);
 });
 
+test('tệp test tranh nhau rỗng, hay chỉ có chú thích: không gỡ được đòi hỏi phải có test', async () => {
+  const none = [mutant(STRICTER, 3, 'days < 0', 'false', 'NoCoverage')];
+  for (const text of ['', '\n', "// it('a', f)\n/* rỗng */\n"]) {
+    const r = await check(STRICTER, none, { more: { 'src/a.pg.test.ts': text } });
+    assert.equal(r.status, 'fail', JSON.stringify(text));
+    assert.match(r.text, /không test nào chạy qua chỗ này/);
+  }
+});
+
 test('gộp dòng liền nhau thành dải', () => {
   assert.deepEqual(toRanges([3, 4, 5, 9]), [[3, 5], [9, 9]]);
   assert.deepEqual(toRanges([]), []);

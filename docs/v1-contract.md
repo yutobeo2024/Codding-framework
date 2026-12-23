@@ -282,7 +282,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 |---|---|
 | `Killed`, `Timeout` | Test bắt được |
 | `Survived` | Đỏ; gỡ được bằng lời phân xử của người soát |
-| `NoCoverage` | Đỏ, phải có test. Repo có tệp khớp `concurrentTests` thì phải phân xử: lượt đo không chạy test Postgres, nên máy chỉ biết "không test nhanh nào chạy qua" |
+| `NoCoverage` | Đỏ, phải có test. Repo có tệp khớp `concurrentTests` thì phải phân xử: lượt đo không chạy test Postgres, nên máy chỉ biết "không test nhanh nào chạy qua". Tệp trống hay chỉ có chú thích thì không tính |
 | `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
 | `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
 

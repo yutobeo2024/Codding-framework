@@ -12,7 +12,7 @@ import { concurrentTestFiles, maskSecrets, outputExcerpt } from '../lib/packages
 import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { verdictBook } from '../lib/review-report.mjs';
 import { lineSite } from '../lib/site-id.mjs';
-import { isJs } from '../lib/source.mjs';
+import { isJs, splitSource } from '../lib/source.mjs';
 
 const MINUTES = { local: 5, ci: 15 };
 const WIDTH = 120;
@@ -104,7 +104,8 @@ export default {
     }
 
     const entries = new Map(Object.entries(report.files).map(([f, e]) => [f.replaceAll('\\', '/'), e]));
-    const slowTests = concurrentTestFiles(ctx).length > 0;
+    // Tệp trống, hay chỉ có chú thích, thì không giữ được gì: thêm một tệp như vậy không được là cách khỏi viết test.
+    const slowTests = concurrentTestFiles(ctx).some((f) => splitSource(ctx.read(f) ?? '').code.trim() !== '');
     let caught = 0;
     for (const t of targets) {
       const source = ctx.read(t.file);
