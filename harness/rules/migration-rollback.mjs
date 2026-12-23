@@ -1,0 +1,151 @@
+// Phần chạy thật của "migration có đường lùi", trên Postgres thật: nâng cấp trên dữ liệu đã có, dữ liệu cũ còn nguyên,
+// và bản code đang chạy vẫn dùng được cấu trúc mới. Đỏ ở bước cuối nghĩa là phát hành xong thì không lùi code được.
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { isExpired } from '../lib/exceptions.mjs';
+import { listFilesAt } from '../lib/git.mjs';
+import { matchAny, matchGlob } from '../lib/glob.mjs';
+import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/old-version.mjs';
+import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
+import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
+import { runShell } from '../lib/run.mjs';
+import { addedMigrations, reviewMigrations, sqlHash } from './migration-safety.mjs';
+
+const TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_SHOWN = 6;
+
+/** Môi trường cho lệnh của repo: chỉ thấy cơ sở dữ liệu thử, và tìm được công cụ của repo từ trong bản chép. */
+function commandEnv(root, databaseUrl) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|DATABASE_URL_TEST|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  env[key] = [path.join(root, 'node_modules', '.bin'), env[key]].filter(Boolean).join(path.delimiter);
+  if (databaseUrl) env.DATABASE_URL_TEST = databaseUrl;
+  return env;
+}
+
+/** Chạy một lệnh; đạt thì null, hỏng thì mô tả kèm phần cuối output. */
+function run(root, command, cwd, databaseUrl) {
+  const r = runShell(command, { cwd, env: commandEnv(root, databaseUrl), timeoutMs: TIMEOUT_MS });
+  if (r.code === 0 && !r.error) return null;
+  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n');
+}
+
+/** Tên xuất hiện trong các lệnh sửa dữ liệu đã được duyệt: đã gộp từ trước, hoặc có ngoại lệ đúng mã băm còn hạn. */
+function approvedNames(ctx, oldFiles, isSql) {
+  const fresh = new Set(addedMigrations(ctx));
+  const files = ctx.files().filter((f) => isSql(f) && !oldFiles.includes(f));
+  const before = oldFiles.filter(isSql).map((f) => ctx.read(f) ?? '');
+  const approved = ({ file, sha256 }) => !fresh.has(file) || ctx.config.exceptions.some((e) => e.rule === 'migration-safety' && matchGlob(file, e.file) && e.sha256 === sha256 && !isExpired(e, new Date()));
+  return new Set(reviewMigrations(files.map((file) => ({ file, text: ctx.read(file) ?? '' })), before).filter(approved)
+    .flatMap((m) => m.risks.flatMap((r) => r.tokens.map((t) => t.value))));
+}
+
+const shortList = (list) => [...list.slice(0, MAX_SHOWN), ...(list.length > MAX_SHOWN ? [`… còn ${list.length - MAX_SHOWN} chỗ nữa`] : [])].map((l) => `    ${l}`).join('\n');
+
+async function trial({ ctx, pg, url, old, id, databases, add, note }) {
+  const { root, config } = ctx;
+  const { apply } = config.heavy.migrate;
+  const before = old.config.heavy.migrate;
+  const isSql = (p) => matchAny(p, config.migrations.map((m) => m.files));
+  const isMigrationFile = (p) => isSql(p) || matchAny(p, config.migrations.map((m) => m.journal).filter(Boolean));
+  const copy = copyVersion(root, old.sha, id);
+
+  // Cơ sở dữ liệu thứ nhất: cấu trúc và dữ liệu của bản cũ, rồi nâng cấp bằng bản mới.
+  const used = await databases.create('cu');
+  let broken = run(root, before.apply, copy, used);
+  if (broken) return add(`không dựng được cấu trúc của ${old.name}: ${broken}`, 'Sửa lệnh heavy.migrate.apply, hoặc môi trường. Phép kiểm chưa thử được gì.');
+  const empty = await readTables(pg, used);
+  broken = run(root, before.seed, copy, used);
+  if (broken) return add(`không ghi được dữ liệu giả vào ${old.name}: ${broken}`, 'Sửa lệnh heavy.migrate.seed.');
+  const filled = await readTables(pg, used);
+  const seeded = [...filled].filter(([t, { rows }]) => rows.length > (empty.get(t)?.rows.length ?? 0));
+  if (!seeded.length) return 'lệnh heavy.migrate.seed không ghi dòng nào nên chưa thử được trên dữ liệu cũ';
+  const bare = [...filled].filter(([, { rows }]) => !rows.length).map(([t]) => t);
+  if (bare.length) note(`bảng chưa có dữ liệu giả nên ràng buộc mới trên đó chưa được thử: ${bare.join(', ')}`);
+
+  const upgrade = run(root, apply, root, used);
+  if (upgrade) add(`migration không chạy được trên bảng đã có dữ liệu: ${upgrade}`, 'Thêm cột trống được hoặc có mặc định, dọn dữ liệu cũ vi phạm trước rồi mới thêm ràng buộc.');
+  else {
+    const approved = approvedNames(ctx, listFilesAt(root, old.sha), isSql);
+    for (const { table, changed, gone } of changedRows(filled, await readTables(pg, used))) {
+      const what = gone ? `bảng "${table}" mất cùng ${changed} dòng` : `bảng "${table}": ${changed} trên ${filled.get(table).rows.length} dòng cũ bị mất hoặc bị sửa nội dung`;
+      if (approved.has(table.split('.').at(-1))) note(`${what}, do lệnh đã được duyệt`);
+      else add(`${what} sau khi nâng cấp`, 'Giữ nguyên dữ liệu cũ: ghi vào cột mới thay vì sửa cột cũ.');
+    }
+  }
+
+  // Cơ sở dữ liệu thứ hai: mọi migration chạy từ trắng.
+  const fresh = await databases.create('trang');
+  broken = run(root, apply, root, fresh);
+  if (broken) return add(`chạy toàn bộ migration từ đầu bị hỏng: ${broken}`, 'Sửa migration mới thêm.');
+  if (!upgrade) {
+    const [a, b] = [await readSchema(pg, used), await readSchema(pg, fresh)];
+    const missing = b.filter((l) => !a.includes(l));
+    const extra = a.filter((l) => !b.includes(l));
+    if (missing.length || extra.length) {
+      add(`nâng cấp từ bản cũ và dựng từ đầu ra hai cấu trúc khác nhau, có migration bị bỏ qua:\n${shortList([...missing.map((l) => `thiếu ở bản nâng cấp: ${l}`), ...extra.map((l) => `chỉ có ở bản nâng cấp: ${l}`)])}`,
+        'Hay gặp khi gộp hai nhánh cùng thêm migration: migration mới ghi thời điểm cũ hơn cái đã chạy. Xóa migration mới rồi tạo lại để nó đứng sau.');
+    }
+  }
+
+  // Code cũ trên cấu trúc mới. Test nhanh tự dựng cấu trúc từ thư mục migration đi kèm nên phải thay thư mục đó.
+  for (const file of ctx.files().filter(isMigrationFile)) {
+    fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
+    fs.copyFileSync(path.join(root, file), path.join(copy, file));
+  }
+  const LATE = `Phát hành xong sẽ KHÔNG lùi code về ${old.name} được. Lần này chỉ thêm cái mới và giữ cái cũ dùng được; lần phát hành sau mới xóa hay siết.`;
+  const pkg = old.config.packages[0];
+  const fast = pkg?.testFast ?? pkg?.test;
+  if (fast) {
+    broken = run(root, fast, copy, null);
+    if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test nhanh của nó): ${broken}`, LATE);
+  } else note(`${old.name} không khai testFast hay test nên chỉ chạy được test Postgres của nó`);
+  broken = run(root, before.pgTest, copy, fresh);
+  if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test Postgres của nó): ${broken}`, LATE);
+  return null;
+}
+
+export default {
+  id: 'migration-rollback',
+  title: 'Nâng cấp cơ sở dữ liệu xong vẫn lùi được',
+  modes: ['fast', 'full'],
+  async run(ctx) {
+    const { root, config, base } = ctx;
+    const none = (reason) => ({ status: 'not-applicable', reason });
+    if (!config.heavy?.migrate) return none('harness.json không khai heavy.migrate');
+    const added = addedMigrations(ctx);
+    if (!added.length) return { status: 'ok', reason: 'không có migration mới' };
+    if (config.packages.some((p) => packageDir(p) !== '.')) return none('chưa hỗ trợ repo có package nằm ngoài gốc: bản chép không thấy thư viện của package đó; phần đọc tệp SQL vẫn chạy');
+    if (ctx.mode === 'fast') return { status: 'deferred', reason: `${added.length} migration mới chờ chạy thử trên Postgres` };
+    const old = pickOldVersion(root, base.sha, config.heavy.migrate.released);
+    if (old.reason) return none(`${old.reason}; phần đọc tệp SQL vẫn chạy`);
+
+    const url = process.env.DATABASE_URL_TEST;
+    if (!url) return { status: 'unchecked', reason: 'chưa đặt DATABASE_URL_TEST' };
+    const findings = [];
+    const notes = [];
+    const sha256 = sqlHash(added.map((f) => ctx.read(f) ?? '').join('\n'));
+    const add = (message, fix) => { findings.push({ file: added[0], sha256, message: maskSecrets(message), fix: `${fix} Chủ dự án vẫn muốn làm thì duyệt bằng ngoại lệ: rule "migration-rollback", file "${added[0]}", sha256 "${sha256}".` }); };
+    const note = (message) => { notes.push({ file: added[0], message }); };
+    const bad = urlProblem(url);
+    if (bad) { add(bad, 'Trỏ DATABASE_URL_TEST về Postgres dành riêng cho test ở máy này.'); return { status: 'fail', findings }; }
+    const pg = loadPg(root);
+    if (!pg) return { status: 'unchecked', reason: 'repo không cài thư viện pg nên không nối được tới Postgres' };
+
+    const id = randomBytes(4).toString('hex');
+    const databases = tempDatabases(pg, url, id);
+    const stale = [...leftoverCopies(root), ...(await databases.leftovers()).map((n) => `cơ sở dữ liệu ${n}`)];
+    if (stale.length) note(`còn sót từ lần kiểm bị ngắt, máy không tự xóa: ${stale.join(', ')}`);
+    if (old.note) note(old.note);
+    let unchecked;
+    try { unchecked = await trial({ ctx, pg, url, old, id, databases, add, note }); } finally {
+      const left = [...(await databases.drop()).map((n) => `cơ sở dữ liệu ${n}`), dropCopy(root, id)].filter(Boolean);
+      if (left.length) note(`không xóa được đồ thử của chính lần này: ${left.join(', ')}`);
+    }
+    if (findings.length) return { status: 'fail', findings, notes };
+    if (unchecked) return { status: 'unchecked', reason: unchecked, notes };
+    return { status: 'ok', reason: `so với ${old.name}`, notes };
+  },
+};

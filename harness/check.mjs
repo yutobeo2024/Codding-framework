@@ -4,7 +4,9 @@
 //   node harness/check.mjs --fast --staged   như trên nhưng chỉ bản đã git add, dành cho git hook
 //   node harness/check.mjs --full      mọi thứ
 //   node harness/check.mjs --evidence [việc]   chỉ chạy ví dụ nghiệm thu trên app thật và dựng trang bằng chứng
-//   node harness/check.mjs --doctor    tự thử các lớp chặn
+//   node harness/check.mjs --launch    chạy --full rồi chấm từng mục trước khi ra mắt, dựng ra-mat.html
+//   node harness/check.mjs --second-review   gửi code vừa đổi cho Codex đọc, ghi soat/codex-<mã>.md; chỉ chạy khi có khai secondReview
+//   node harness/check.mjs --doctor   tự thử các lớp chặn
 //   node harness/check.mjs --validate  chỉ kiểm harness.json
 // Cho CI: --ci, --root <repo cần kiểm>, --config <harness.json của nhánh gốc>, --base <commit mốc>
 // Mã thoát: 0 xanh, 1 đỏ, 3 chưa kiểm đủ (trên CI là 1).
@@ -17,11 +19,12 @@ import { checkConfigPaths } from './lib/config-paths.mjs';
 import { dropPages } from './lib/evidence-run.mjs';
 import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
+import { contentId, declaredBefore, heavyLevel, levelLines, NEW_HEAVY } from './lib/heavy.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MODES = ['--fast', '--full', '--evidence', '--doctor', '--validate'];
+const MODES = ['--fast', '--full', '--evidence', '--launch', '--second-review', '--doctor', '--validate'];
 
 export function parseArgs(argv) {
   const opts = { mode: null, task: null, root: process.cwd(), config: null, base: null, ci: false, staged: false };
@@ -92,14 +95,15 @@ export async function loadRules(dir = path.join(HERE, 'rules')) {
 const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: [finding], notes: [], ms: 0 });
 
 /** staged: chỉ xét bản đã git add. Không có thì xét bản trên đĩa, gồm cả tệp chưa theo dõi. */
-export function buildContext({ root, mode, task = null, staged = false, ci, config, base }) {
+export function buildContext({ root, mode, task = null, staged = false, launch = false, ci, config, base }) {
   const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
     const abs = path.join(root, p);
     return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
   };
   return {
-    root, mode, task, staged, ci, config, base, changes,
+    root, mode, task, staged, launch, ci, config, base, changes,
+    level: heavyLevel({ changes, config }),
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
     read: memo((p) => (staged ? showFile(root, '', p) : readDisk(p))),
@@ -139,12 +143,12 @@ async function runRule(rule, ctx, shared) {
   return { ...applyExceptions(result, shared), ms: Date.now() - started };
 }
 
-/** Trả { results, text, exitCode }. now đổi được để test. */
-export async function runCheck({ root, mode, task = null, staged = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
-  const done = (results) => {
+/** Trả { results, text, exitCode }. launch: --full do --launch gọi. now đổi được để test. */
+export async function runCheck({ root, mode, task = null, staged = false, launch = false, ci = false, config: configPath = null, base: explicit = null, now = new Date(), rulesDir }) {
+  const done = (results, header = []) => {
     const kind = overall(results);
     const exitCode = kind === 'unchecked' && ci ? EXIT.red : EXIT[kind];
-    return { results, text: formatReport(results, { ci }), exitCode };
+    return { results, text: [...header, formatReport(results, { ci })].join('\n'), exitCode };
   };
 
   // Dừng trước khi chạy được luật nào: trang bằng chứng của lần trước không còn nói đúng về lần này.
@@ -172,8 +176,9 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
 
   const { rules, missing } = await loadRules(rulesDir);
   const results = missing.map((id) => problem(id, id, { message: 'thiếu tệp của phép kiểm này trong harness/rules', fix: 'Cài lại bộ khung bằng init.' }));
-  const ctx = buildContext({ root, mode, task, staged, ci, config, base });
+  const ctx = buildContext({ root, mode, task, staged, launch, ci, config, base });
   results.push(configPathsResult(ctx));
+  ctx.results = results; // kết quả các luật đã chạy trước, để luật review biết còn chỗ nào chờ phân xử
   const shared = { exceptions: config.exceptions, touched: new Set(ctx.changes.flatMap((c) => [c.path, c.oldPath]).filter(Boolean)), now };
   for (const rule of rules) {
     const r = await runRule(rule, ctx, shared);
@@ -186,7 +191,10 @@ export async function runCheck({ root, mode, task = null, staged = false, ci = f
     'head-fallback': 'không tính được điểm rẽ khỏi nhánh chính nên chỉ so với commit trước; CI sẽ so đủ',
   }[base.kind];
   if (baseReason) results.push({ id: 'baseline', title: 'Mốc so sánh', status: 'ok', reason: baseReason, findings: [], notes: [], ms: 0 });
-  return done(results);
+  if (launch && base.sha && ctx.level.heavy && !declaredBefore(ctx, config.heavy.mutation ? 'mutation' : null)) {
+    results.push({ id: NEW_HEAVY, title: 'Mức Nặng vừa bật', status: 'ok', reason: 'chỉ --launch xét phần này', findings: [], notes: [], ms: 0 });
+  }
+  return done(results, levelLines(ctx.level, mode === 'full' ? contentId(ctx) : null));
 }
 
 async function main() {
@@ -195,6 +203,8 @@ async function main() {
   try {
     const runners = {
       doctor: async () => (await import('./doctor.mjs')).runDoctor(opts),
+      launch: async () => (await import('./launch.mjs')).runLaunch({ ...opts, runCheck }),
+      'second-review': async () => (await import('./second-review.mjs')).runSecondReview({ ...opts, buildContext }),
       validate: async () => runValidate(opts),
     };
     const { text, exitCode } = await (runners[opts.mode] ?? (() => runCheck(opts)))();
