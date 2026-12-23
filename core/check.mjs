@@ -19,7 +19,7 @@ import { checkConfigPaths } from './lib/config-paths.mjs';
 import { dropPages } from './lib/evidence-run.mjs';
 import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
-import { contentId, declaredBefore, heavyLevel, levelLines, NEW_HEAVY } from './lib/heavy.mjs';
+import { contentId, declaredBefore, heavyLevel, levelLines, NEW_HEAVY, wholeLines } from './lib/heavy.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
 import { EXPECTED_RULES } from './rules/expected.mjs';
 
@@ -194,7 +194,7 @@ export async function runCheck({ root, mode, task = null, staged = false, launch
   if (launch && base.sha && ctx.level.heavy && !declaredBefore(ctx, config.heavy.mutation ? 'mutation' : null)) {
     results.push({ id: NEW_HEAVY, title: 'Mức Nặng vừa bật', status: 'ok', reason: 'chỉ --launch xét phần này', findings: [], notes: [], ms: 0 });
   }
-  return done(results, levelLines(ctx.level, mode === 'full' ? contentId(ctx) : null));
+  return done(results, launch ? [...levelLines(ctx.level, null), ...wholeLines(ctx)] : levelLines(ctx.level, mode === 'full' ? contentId(ctx) : null));
 }
 
 async function main() {

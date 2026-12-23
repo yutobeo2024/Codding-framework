@@ -1,6 +1,6 @@
 // Việc Nặng phải có báo cáo soát của đúng bản này, và mọi chỗ máy không tự kết luận được đã có người phân xử.
 // Máy chỉ biết có báo cáo và báo cáo còn mới; người soát có độc lập thật hay không thì máy không biết, và nói đúng như vậy.
-import { declaredBefore } from '../lib/heavy.mjs';
+import { declaredBefore, wholeHeavy } from '../lib/heavy.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 
 const HOW = 'Chạy /sdlc:review để một phiên mới soát, rồi lưu nguyên văn báo cáo vào soat/<tên>.md. Người viết code không tự viết báo cáo hay lời phân xử.';
@@ -9,6 +9,25 @@ const HOW = 'Chạy /sdlc:review để một phiên mới soát, rồi lưu nguy
 const finding = (message, fix = HOW) => ({ message, fix });
 const at = ({ file }, line) => `${file}${line ? `:${line}` : ''}`;
 
+/** Vì sao thay đổi này không phải có báo cáo soát; null là phải có. --launch không hỏi: ra mắt là lúc có người dùng thật. */
+function exemption(ctx) {
+  if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có thay đổi nào để soát' };
+  if (!declaredBefore(ctx)) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy; cần báo cáo soát từ thay đổi kế tiếp' };
+  if (!ctx.level.heavy) return { status: 'ok', reason: 'thay đổi không Nặng' };
+  if (ctx.mode === 'fast') return { status: 'deferred', reason: 'việc Nặng cần báo cáo soát đúng bản này' };
+  if (isMerged(ctx)) return { status: 'ok', reason: 'đã gộp, báo cáo soát đã được kiểm trước khi gộp' };
+  return null;
+}
+
+const MAX_NAMES = 40;
+
+/** Lỗi khi ra mắt mà chưa ai soát toàn bộ phần Nặng, kể cả code có từ trước khi bật mức Nặng. */
+function unreviewed(files, id) {
+  const more = files.length > MAX_NAMES ? ` và ${files.length - MAX_NAMES} tệp nữa, khớp heavy.paths, migrations và tệp khai trong heavy` : '';
+  return finding(`chưa có báo cáo soát nào cho toàn bộ phần Nặng đang có, gồm ${files.length} tệp, mã phải ghi là ${id}: ${files.slice(0, MAX_NAMES).join(', ')}${more}`,
+    `Giao một người soát mới đọc toàn bộ phần Nặng, không chỉ phần vừa đổi (/sdlc:review, đoạn "Trước khi ra mắt"), rồi lưu nguyên văn báo cáo vào soat/<tên>.md, có dòng "Mã nội dung: ${id}". Người viết code không tự viết báo cáo.`);
+}
+
 export default {
   id: 'review',
   title: 'Người soát đã đọc phần Nặng',
@@ -16,16 +35,14 @@ export default {
   async run(ctx) {
     const { heavy } = ctx.config;
     if (!heavy) return { status: 'not-applicable', reason: 'harness.json không khai heavy' };
-    if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có thay đổi nào để soát' };
-    // Ra mắt là lúc có người dùng thật, nên --launch vẫn đòi dù mức Nặng vừa bật.
-    if (!ctx.launch && !declaredBefore(ctx)) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy; cần báo cáo soát từ thay đổi kế tiếp' };
-    if (!ctx.level.heavy) return { status: 'ok', reason: 'thay đổi không Nặng' };
-    if (ctx.mode === 'fast') return { status: 'deferred', reason: 'việc Nặng cần báo cáo soát đúng bản này' };
-    if (isMerged(ctx)) return { status: 'ok', reason: 'đã gộp, báo cáo soát đã được kiểm trước khi gộp' };
+    const exempt = ctx.launch ? null : exemption(ctx);
+    if (exempt) return exempt;
 
     const { id, reports, active } = readReports(ctx);
+    if (!id) return { status: 'ok', reason: 'repo không có tệp Nặng nào' };
     const findings = [];
-    if (!active.length) {
+    if (!active.length && ctx.launch) findings.push(unreviewed(wholeHeavy(ctx), id));
+    else if (!active.length) {
       const old = reports.filter((r) => r.id).map((r) => `${r.file} ghi mã ${r.id}`).join(', ');
       findings.push(finding(old ? `báo cáo soát là của bản khác: ${old}; mã đúng của bản này là ${id}` : `chưa có báo cáo soát nào ghi mã ${id}`));
     }

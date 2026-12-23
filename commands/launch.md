@@ -8,6 +8,7 @@ Nguyên tắc: **máy chấm phần máy, chủ dự án khai phần của họ,
 2. Chạy `node harness/check.mjs --launch`. Mời chủ dự án mở `ra-mat.html`, đọc cho họ hai kết luận: phần máy và phần của họ.
 3. Đi **từng mục còn THIẾU hoặc CHƯA KIỂM**, mỗi lượt một mục, `quyen` và `bi-mat` trước vì hai mục này không bỏ qua được:
    - **Máy kiểm:** sửa đúng nguyên nhân máy nêu, theo quy trình thường (`/sdlc:quick`, `/sdlc:build`), rồi chạy lại. Thiếu công cụ hay mạng thì nói cần gì.
+   - **Chưa ai soát toàn bộ phần Nặng** (trong `kiem-du`): sửa xong mọi lỗi khác trước, vì sửa một tệp Nặng là mã đổi và phải soát lại. Commit, rồi giao một `reviewer` **mới** đọc **toàn bộ** phần Nặng, không chỉ phần vừa đổi, theo đoạn "Trước khi ra mắt" của `/sdlc:review`. Báo cáo của từng PR trước đây không thay được. Nói với chủ dự án: độ mạnh của test chỉ đo ở phần vừa đổi, code có từ trước chỉ có người soát này đọc.
    - **`bi-mat`:** chủ dự án phải tự đổi khóa mới và hủy khóa cũ ở nơi cấp. Chỉ đưa tệp, dòng, loại và mã chỗ lộ; không mở, không in giá trị.
    - **Năm mục test:** viết test thật cho hành vi đó, khai tên đầy đủ trong `launch.tests` của `harness.json`.
    - **`du-lieu-ca-nhan`:** soạn bảng, để trống điều bạn không biết (giữ bao lâu, ai xem) và hỏi. Họ đọc và đồng ý thì mới ghi mã nội dung kèm ngày.

@@ -279,7 +279,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 `errorClasses`: bỏ qua đúng những chuỗi là tham số trực tiếp của `new <Lớp>(…)`. Chuỗi khác vẫn tính, kể cả chuỗi nằm sâu hơn trong tham số. Dòng chỉ còn chuỗi bị bỏ qua thì coi như chưa thử, vì mã lỗi trên dòng đó không ai làm sai.
 
 - Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
-- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nên lần ra mắt đầu có thể đỏ nhiều chỗ ở code có sẵn.
+- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nhưng cũng chỉ trên phần vừa đổi so với mốc; mục `kiem-du` nói thẳng điều đó trên trang và chữ in ra.
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
@@ -300,7 +300,8 @@ Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `
 Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột cuối được giữ nguyên. `soat/codex-<16 chữ số hệ 16>.md` là tệp của người soát thứ hai, không bao giờ được tính là báo cáo soát.
 
 - **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
-- `harness.json` ở mốc chưa khai `heavy` (vừa cài hoặc vừa bật) thì `not-applicable`: đòi từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đòi. `--launch` vẫn đòi, vì ra mắt không được dễ hơn chỉ vì mức Nặng vừa bật.
+- `harness.json` ở mốc chưa khai `heavy` (vừa cài hoặc vừa bật) thì `not-applicable`: đòi từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đòi.
+- **`--launch` không theo mốc.** Phần phải soát là **mọi tệp Nặng đang có**, và phải có một báo cáo ghi `wholeId(ctx)`: mã tính cùng cách trên toàn bộ phần đó. Vừa bật mức Nặng, đã gộp, hay repo chỉ có một commit đều không được miễn. Báo cáo commit từ lúc nào cũng được, còn hiệu lực tới khi một tệp Nặng đổi. Thiếu thì đỏ, lời báo in mã phải ghi, tên tệp và cách làm. Báo cáo của riêng thay đổi đang xét không đủ, nhưng lời phân xử trong đó vẫn dùng được cho `mutation`. `--launch` in mã toàn bộ ở đầu kết quả, không in mã của phần vừa đổi.
 - `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
 - Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
 - **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
@@ -397,7 +398,7 @@ Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở m�
 | Phần | Ở đâu |
 |---|---|
 | Chế độ `--launch` | `core/launch.mjs`. `check.mjs` đưa `runCheck` vào; tệp này không được import `check.mjs` |
-| Chấm từng mục | `core/lib/launch-items.mjs` |
+| Chấm từng mục | `core/lib/launch-items.mjs`; riêng mục `kiem-du` ở `core/lib/launch-full.mjs` |
 | Đọc `ra-mat.md` | `core/lib/launch-words.mjs` |
 | Dựng trang | `core/lib/launch-page.mjs` |
 | Đọc JUnit | `core/lib/junit.mjs` |
@@ -407,7 +408,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 
 | Mã mục | Đạt khi |
 |---|---|
-| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng |
+| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng. Luật `review` ở đây đòi báo cáo soát cho toàn bộ phần Nặng |
 | `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
 | `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
 | `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |

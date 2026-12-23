@@ -29,6 +29,7 @@ const KINDS = {
   declared: 'đổi bảng hay dữ liệu dùng để kiểm quyền và dữ liệu cá nhân',
 };
 const MAX_NAMES = 5;
+const byName = (a, b) => (a < b ? -1 : 1);
 
 /** Báo cáo soát. Không bao giờ tính vào mức Nặng: nếu tính thì viết báo cáo làm đổi chính mã phải ghi trong đó. */
 export const isReport = (file) => /^soat\/[^/]+\.md$/.test(file);
@@ -59,7 +60,6 @@ export function heavyLevel({ changes, config }) {
     reasons.push(found.at(-1));
     for (const n of names) if (!isReport(n)) files.add(n);
   }
-  const byName = (a, b) => (a < b ? -1 : 1);
   return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files].sort(byName) };
 }
 
@@ -79,6 +79,23 @@ export function filesId(files, read) {
  * vì commit gộp thử trên CI và gộp kiểu squash đổi mã commit dù code y nguyên.
  */
 export const contentId = ({ level, read }) => (level.heavy ? filesId(level.files, read) : null);
+
+/** Mọi tệp Nặng đang có, không theo mốc: phần người soát phải đọc trước khi ra mắt. */
+export const wholeHeavy = ({ config, files }) => (config.heavy ? files().filter((f) => kindOf(f, config)).sort(byName) : []);
+
+/** Mã nội dung của mọi tệp Nặng đang có, hoặc null khi không có tệp nào. Không đổi theo mốc nên sống qua các commit không Nặng. */
+export function wholeId(ctx) {
+  const files = wholeHeavy(ctx);
+  // Mẫu rộng có thể khớp thư mục của kho con (submodule), đọc như tệp thì lỗi.
+  const read = (f) => { try { return ctx.read(f); } catch (e) { if (e.code === 'EISDIR') return null; throw e; } };
+  return files.length ? filesId(files, read) : null;
+}
+
+/** Dòng in ở đầu kết quả của --launch, thay cho mã của phần vừa đổi: in cả hai mã thì người soát dễ chép nhầm. */
+export function wholeLines(ctx) {
+  const id = wholeId(ctx);
+  return id ? [`Mã nội dung toàn bộ phần Nặng (${wholeHeavy(ctx).length} tệp): ${id}. Báo cáo soát trước khi ra mắt phải ghi đúng mã này.`, ''] : [];
+}
 
 /** Các dòng in ở đầu kết quả. id là null thì không in mã nội dung. */
 export function levelLines(level, id) {
