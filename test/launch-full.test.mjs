@@ -1,18 +1,10 @@
 // Mục kiem-du của trang ra mắt: nói rõ đã xét tới đâu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { commitAll, write } from './helpers.mjs';
-import { launch, repo, rules, SETTINGS, TESTS, words } from './launch-helpers.mjs';
+import { launch, repo, rules, SETTINGS, TESTS, withReal, words } from './launch-helpers.mjs';
 
-/** Bộ luật giả, riêng các luật trong names là luật thật. */
-export function withReal(names, overrides) {
-  const dir = rules(overrides);
-  for (const n of names) fs.writeFileSync(path.join(dir, `${n}.mjs`), `export { default } from '${new URL(`../core/rules/${n}.mjs`, import.meta.url).href}';\n`);
-  return dir;
-}
 const heavy = (more) => ({ heavy: { ...SETTINGS.heavy, ...more } });
 const reasonsOf = (r, id = 'kiem-du') => r.of[id].reasons.join('\n');
 

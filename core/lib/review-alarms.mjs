@@ -50,6 +50,88 @@ export function alarmsOf(text) {
   ];
 }
 
+/** Dòng riêng ghi đã sửa: "Đã sửa.", "- Đã vá ở bản này", "**Trạng thái:** đã sửa". Câu kể "chỗ này đã sửa ở lần trước nhưng…" thì không tính. */
+const FIXED_LINE = /^[\s>*_+–—•-]*(?:(?:trạng thái|tình trạng|hiện trạng|kết quả)[\s*]*:[\s*]*)?đã (?:sửa|vá)(?!\p{L})/iu;
+const fixedIn = (lines) => lines.some((l) => FIXED_LINE.test(l) && isFixed(l)) && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l));
+const headingLevel = (line) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+const indentOf = (line) => /^\s*/.exec(line)[0].length;
+const WIDTH = 200;
+const plain = (line) => { const s = line.replace(/^[\s#>*+-]+/, '').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim(); return s.length > WIDTH ? `${s.slice(0, WIDTH)}…` : s; };
+
+/** Phần thuộc về dòng i: tiêu đề thì tới tiêu đề ngang cấp kế tiếp, mục thì tới dòng không còn thụt vào trong nó. */
+function under(lines, i) {
+  const level = headingLevel(lines[i]);
+  const out = [];
+  for (const line of lines.slice(i + 1)) {
+    const next = headingLevel(line);
+    if (level ? next && next <= level : next || (line.trim() && indentOf(line) <= indentOf(lines[i]))) break;
+    out.push(line);
+  }
+  return out;
+}
+
+/**
+ * Các phát hiện nặng chưa sửa, mỗi cái một câu. Chặt hơn seriousCount vì ở đây nó chặn việc ra mắt: nhận cả mức ghi ở tiêu đề
+ * ("### 1. … · Quan trọng") và tiêu đề con dưới "## Quan trọng"; bù lại, nhận chữ "đã sửa" ở dòng dưới và ở tiêu đề bao ngoài.
+ */
+function openFindings(text) {
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  const stack = []; // các tiêu đề đang bao dòng hiện tại: { level, fixed, group }
+  const close = (h) => { if (h.group && !h.group.items && h.group.first && !h.fixed) out.push(h.group.first); };
+  lines.forEach((line, i) => {
+    const level = headingLevel(line);
+    const mark = SERIOUS.exec(line);
+    const marked = mark && !NOTHING.test(line.slice(mark.index + mark[0].length));
+    if (level) {
+      while (stack.length && stack.at(-1).level >= level) close(stack.pop());
+      const parent = stack.at(-1);
+      const fixed = Boolean(parent?.fixed) || isFixed(line) || fixedIn(under(lines, i));
+      const isGroup = SERIOUS_HEADING.test(line);
+      const nothing = NOTHING.test(line.replace(/^#+/, ''));
+      if (!isGroup && !nothing && (marked || parent?.group)) {
+        if (parent?.group) parent.group.items++;
+        if (!fixed) out.push(plain(line));
+      }
+      // Trong một nhóm, từng mục tự ghi đã sửa hay chưa; một dòng "đã sửa" không được che cả nhóm.
+      stack.push(isGroup ? { level, fixed: Boolean(parent?.fixed) || isFixed(line), group: { items: 0, first: null } } : { level, fixed, group: null });
+      return;
+    }
+    const top = stack.at(-1);
+    if (!line.trim() || isFixed(line) || top?.fixed) { if (top?.group && isFixed(line) && FIXED_LINE.test(line) && !top.group.items) top.group.first = null; return; }
+    const isItem = /^(?:[-*+]|\d+[.)])\s/.test(line);
+    if (top?.group && NOTHING.test(line)) return;
+    if (marked || (top?.group && isItem)) {
+      if (top?.group) top.group.items++;
+      if (!fixedIn(under(lines, i))) out.push(plain(line));
+    } else if (top?.group) top.group.first ??= plain(line);
+  });
+  while (stack.length) close(stack.pop());
+  return out;
+}
+
+/**
+ * Điều báo cáo toàn phần còn nêu, mỗi điều một câu cho người không đọc code: { severe, doubts }. severe chặn việc ra mắt.
+ * doubts là chỗ người soát ghi "chưa rõ": chỉ kể ra, vì chặn thì người soát bị ép ghi "vô hại" cho xong.
+ * Tệp chưa xem không nằm ở đây: luật review vốn đã đỏ vì nó.
+ */
+export function launchSigns(text) {
+  const { verdicts, answers } = parseReport(text);
+  const flat = text.normalize('NFC');
+  const place = (v) => `${v.place ? ` ở ${v.place}` : ''}${v.reason ? `: ${v.reason}` : ''}`;
+  const said = (word) => verdicts.filter((v) => v.verdict === word && !isFixed(v.reason ?? ''));
+  const unpatched = hasUnpatched(flat.replace(/còn lỗi chưa vá[\s*]*[:?][\s*]*không(?: có)?[\s*.]*$/gimu, ''));
+  return {
+    severe: [
+      ...said('có hại').map((v) => `chỗ có hại${place(v)}`),
+      ...answers.filter((a) => a.said === 'tái hiện được' && !isFixed(a.reason)).map((a) => `nghi ngờ của người soát thứ hai đã tái hiện được: ${a.reason}`),
+      ...openFindings(flat).map((f) => `phát hiện quan trọng: ${f}`),
+      ...(unpatched ? ['còn lỗi chưa vá'] : []),
+    ],
+    doubts: said('chưa rõ').map((v) => `chỗ chưa rõ${place(v)}`),
+  };
+}
+
 /**
  * Báo cáo của việc thường không mang mã nội dung, nên so theo thứ tự: nó không nằm trong thay đổi này, hoặc code đổi sau nó, là soát bản cũ.
  * Không hỏi được git thì coi là cũ. Báo cáo chưa commit thì so giờ sửa tệp, nên không thấy được tệp code bị xóa sau đó.

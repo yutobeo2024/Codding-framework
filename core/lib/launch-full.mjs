@@ -12,15 +12,23 @@ const titles = (results) => results.map((r) => `${r.title} [${r.id}]`).join(', '
 
 /** Điều phải nói dù mục này đạt hay không, vì "--full xanh" dễ bị hiểu là mọi thứ đã được kiểm. */
 const limits = ({ config, results }) => [
+  ...results.flatMap((r) => (r.notes ?? []).filter((n) => n.doubt).map((n) => `${n.message} (${n.file})`)),
   ...results.filter((r) => r.status === 'not-applicable').map((r) => `Chưa áp dụng nên CHƯA AI KIỂM: ${r.title} (${r.reason})`),
   ...(config.heavy?.mutation ? [MUTATION_LIMIT] : []),
 ];
 
-/** Lời giải thích cho phần --launch đòi chặt hơn --full. Lỗi đầu của người soát mang mã phải ghi nên đưa cả lên trang. */
+/**
+ * Lời giải thích cho phần --launch đòi chặt hơn --full. Điều người soát còn nêu thì kể đủ. Không có thì đưa lỗi đầu của
+ * luật review lên trang, vì lỗi đó mang mã phải ghi.
+ */
 function stricter(open, results) {
-  const review = open.find((r) => r.id === 'review')?.findings[0];
+  const findings = open.find((r) => r.id === 'review')?.findings ?? [];
+  const alarms = findings.filter((f) => f.alarm);
   const isNew = results.some((r) => r.id === NEW_HEAVY) && open.some((r) => ['mutation', 'review'].includes(r.id));
-  return [...(review ? [`${review.message}. ${review.fix}`] : []), ...(isNew ? [FIRST_LAUNCH] : [])];
+  return [
+    ...alarms.map((f) => f.message), ...(alarms.length ? [alarms[0].fix] : findings.slice(0, 1).map((f) => `${f.message}. ${f.fix}`)),
+    ...(isNew ? [FIRST_LAUNCH] : []),
+  ];
 }
 
 /**

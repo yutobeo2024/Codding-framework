@@ -55,6 +55,12 @@ export function rules(overrides = {}) {
   for (const id of EXPECTED_RULES) fs.writeFileSync(path.join(dir, `${id}.mjs`), `export default { id: '${id}', title: '${id}', modes: ['fast', 'full'], async run() { return ${overrides[id] ?? "{ status: 'ok' }"}; } };\n`);
   return dir;
 }
+/** Bộ luật giả, riêng các luật trong names là luật thật. */
+export function withReal(names, overrides) {
+  const dir = rules(overrides);
+  for (const n of names) fs.writeFileSync(path.join(dir, `${n}.mjs`), `export { default } from '${new URL(`../core/rules/${n}.mjs`, import.meta.url).href}';\n`);
+  return dir;
+}
 const RULES = rules();
 const clean = () => ({ code: 0, stdout: '{"advisories":{}}' });
 
