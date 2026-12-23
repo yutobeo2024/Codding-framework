@@ -2,7 +2,7 @@
 // Dòng trông giống mà sai dạng là lỗi: lặng lẽ bỏ qua thì người soát tưởng đã ghi mà máy không nhận.
 import { FENCE, fold, normalizeText } from './examples.mjs';
 import { currentBranch, git } from './git.mjs';
-import { contentId, isReport, isSecondFile } from './heavy.mjs';
+import { contentId, isReport, isSecondFile, wholeId } from './heavy.mjs';
 
 export const HARMLESS = 'vô hại';
 /** Xếp từ nhẹ tới nặng: một chỗ có hai lời khác nhau thì lời nặng hơn thắng. */
@@ -140,15 +140,24 @@ export function isMerged({ ci, base, root, config, level }) {
 }
 
 /**
- * Báo cáo nằm trong thay đổi này: { id, reports, active }. id là mã phải ghi; active là những báo cáo có hiệu lực.
+ * Báo cáo nằm trong thay đổi này: { id, reports, active, spoken }. id là mã phải ghi; active là những báo cáo có hiệu lực;
+ * spoken là những báo cáo mà lời phân xử trong đó dùng được.
  * Báo cáo có sẵn ở mốc là của việc khác nên không tính. Đã gộp thì mọi báo cáo trong thay đổi đều có hiệu lực.
+ * --launch thì khác: chỉ báo cáo ghi mã của MỌI tệp Nặng đang có mới có hiệu lực, commit từ lúc nào cũng được, và đã gộp
+ * không được miễn. Báo cáo của riêng thay đổi này không đủ để ra mắt, nhưng lời phân xử trong đó vẫn đúng.
  * Tệp của người soát thứ hai không phải báo cáo: nó không thay được người soát chính.
  */
 export function readReports(ctx) {
-  const id = contentId(ctx);
-  const reports = ctx.changes.filter((c) => c.status !== 'D' && isReport(c.path) && !isSecondFile(c.path))
-    .map((c) => ({ file: c.path, text: ctx.read(c.path) ?? '' })).map((r) => ({ ...r, ...parseReport(r.text) }));
-  return { id, reports, active: isMerged(ctx) ? reports : reports.filter((r) => r.id === id) };
+  const open = (file) => { const text = ctx.read(file) ?? ''; return { file, text, ...parseReport(text) }; };
+  const isMain = (file) => isReport(file) && !isSecondFile(file);
+  const changed = ctx.changes.filter((c) => c.status !== 'D' && isMain(c.path)).map((c) => open(c.path));
+  const valid = isMerged(ctx) ? changed : changed.filter((r) => r.id === contentId(ctx));
+  if (!ctx.launch) return { id: contentId(ctx), reports: changed, active: valid, spoken: valid };
+  const id = wholeId(ctx);
+  const names = new Set(changed.map((r) => r.file));
+  const older = ctx.files().filter((f) => isMain(f) && !names.has(f)).map(open).filter((r) => r.id === id);
+  const active = [...changed.filter((r) => r.id === id), ...older];
+  return { id, reports: [...changed, ...older], active, spoken: [...new Set([...active, ...valid])] };
 }
 
 /** Vì sao một lời "vô hại" không dùng được; null là dùng được. */
@@ -164,7 +173,7 @@ function harmlessProblem(ctx, files, { place, reason }) {
 
 /** Trả hàm (mã nghi ngờ của người soát thứ hai) → câu trả lời của người soát chính để in kèm, null khi chưa trả lời. */
 export function answerBook(ctx) {
-  const rows = readReports(ctx).active.flatMap((r) => r.answers.map((a) => ({ ...a, from: r.file })));
+  const rows = readReports(ctx).spoken.flatMap((r) => r.answers.map((a) => ({ ...a, from: r.file })));
   return (code) => {
     const [row] = rows.filter((r) => r.code === code).sort((a, b) => ANSWERS.indexOf(b.said) - ANSWERS.indexOf(a.said));
     return row ? `${row.from}:${row.line} ghi ${row.said}: ${row.reason}` : null;
@@ -173,7 +182,7 @@ export function answerBook(ctx) {
 
 /** Trả hàm (mã chỗ) → null khi chưa ai phân xử,không thì { ok, text }: ok là gỡ được, text là lời để in kèm. */
 export function verdictBook(ctx) {
-  const rows = readReports(ctx).active.flatMap((r) => r.verdicts.map((v) => ({ ...v, from: r.file })));
+  const rows = readReports(ctx).spoken.flatMap((r) => r.verdicts.map((v) => ({ ...v, from: r.file })));
   const files = new Set(rows.length ? ctx.files() : []);
   return (site) => {
     const own = rows.filter((r) => r.site === site).map((r) => ({ ...r, problem: r.verdict === HARMLESS ? harmlessProblem(ctx, files, r) : null }));

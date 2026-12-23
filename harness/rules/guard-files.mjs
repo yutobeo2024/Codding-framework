@@ -4,6 +4,7 @@ import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
 import { declaredFiles } from '../lib/heavy.mjs';
 import { guardedParts } from '../lib/package-guard.mjs';
+import { packageDir } from '../lib/packages.mjs';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const show = (v) => (v === undefined ? 'không có' : JSON.stringify(v));
@@ -64,11 +65,20 @@ function describe(at, a, b) {
 /** Tệp JSON được so từng trường: người xem cần biết luật nào bị gỡ, không chỉ biết "bị sửa". */
 const DETAILED = { [CONFIG_FILE]: effective, '.claude/settings.json': parseObject };
 
+const outsideRoot = (config) => (Array.isArray(config.packages) ? config.packages : []).filter((p) => typeof p?.path === 'string' && packageDir(p) !== '.');
+
+/** Hậu quả ở luật khác mà nhìn trường bị đổi không thấy được: có package ngoài gốc là phép thử lùi không chạy. */
+function sideEffects(before, after) {
+  const outside = outsideRoot(after);
+  if (!after.heavy?.migrate || !outside.length || outsideRoot(before).length) return [];
+  return [`packages: có package ngoài gốc repo (${outside.map((p) => p.path).join(', ')}) nên phép thử lùi cơ sở dữ liệu [migration-rollback] không chạy nữa, dù heavy.migrate vẫn khai`];
+}
+
 function jsonNotes(read, oldText, newText) {
   const before = read(oldText);
   const after = read(newText);
   if (!before || !after) return ['bị đổi nhưng một trong hai bản không đọc được, phải xem trực tiếp'];
-  const details = describe('', before, after);
+  const details = [...describe('', before, after), ...sideEffects(before, after)];
   return details.length ? details : ['chỉ đổi cách trình bày'];
 }
 

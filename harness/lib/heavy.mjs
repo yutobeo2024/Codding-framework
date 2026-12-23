@@ -2,6 +2,7 @@
 // agent không tự khai và không tự hạ. Trên CI, config là bản của nhánh gốc.
 import { createHash } from 'node:crypto';
 import { matchAny } from './glob.mjs';
+import { linkedFiles } from './linked.mjs';
 
 /** Tệp khai trong heavy mà nội dung của nó quyết định kết quả kiểm. heavy có thể là bản thô chưa kiểm hình dạng. */
 export const declaredFiles = (heavy) => [heavy?.permissions?.table, heavy?.permissions?.setup, heavy?.personalData]
@@ -29,6 +30,7 @@ const KINDS = {
   declared: 'đổi bảng hay dữ liệu dùng để kiểm quyền và dữ liệu cá nhân',
 };
 const MAX_NAMES = 5;
+const byName = (a, b) => (a < b ? -1 : 1);
 
 /** Báo cáo soát. Không bao giờ tính vào mức Nặng: nếu tính thì viết báo cáo làm đổi chính mã phải ghi trong đó. */
 export const isReport = (file) => /^soat\/[^/]+\.md$/.test(file);
@@ -45,11 +47,12 @@ function kindOf(file, { heavy, migrations, protectedTests }) {
 }
 
 /**
- * Trả { heavy, reasons: [{ kind, file }], files }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
- * thì tính cả hai tên, để dời đi không phải là cách hạ mức.
+ * Trả { heavy, reasons: [{ kind, file }], files, linked }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
+ * thì tính cả hai tên, để dời đi không phải là cách hạ mức. linked là tệp mới ngoài paths mà code Nặng trong thay đổi này
+ * dùng tới: cũng nằm trong files, vì dời kèm viết lại thì git không nhận ra là đổi tên.
  */
-export function heavyLevel({ changes, config }) {
-  if (!config.heavy) return { heavy: false, reasons: [], files: [] };
+export function heavyLevel({ changes, config, read }) {
+  if (!config.heavy) return { heavy: false, reasons: [], files: [], linked: [] };
   const reasons = [];
   const files = new Set();
   for (const c of changes) {
@@ -59,8 +62,9 @@ export function heavyLevel({ changes, config }) {
     reasons.push(found.at(-1));
     for (const n of names) if (!isReport(n)) files.add(n);
   }
-  const byName = (a, b) => (a < b ? -1 : 1);
-  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files].sort(byName) };
+  const fresh = changes.filter((c) => c.status === 'A' && !files.has(c.path) && !isReport(c.path) && !matchAny(c.path, config.protectedTests)).map((c) => c.path);
+  const linked = linkedFiles({ starts: files, candidates: fresh, read }).sort(byName);
+  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files, ...linked].sort(byName), linked };
 }
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -79,6 +83,23 @@ export function filesId(files, read) {
  * vì commit gộp thử trên CI và gộp kiểu squash đổi mã commit dù code y nguyên.
  */
 export const contentId = ({ level, read }) => (level.heavy ? filesId(level.files, read) : null);
+
+/** Mọi tệp Nặng đang có, không theo mốc: phần người soát phải đọc trước khi ra mắt. */
+export const wholeHeavy = ({ config, files }) => (config.heavy ? files().filter((f) => kindOf(f, config)).sort(byName) : []);
+
+/** Mã nội dung của mọi tệp Nặng đang có, hoặc null khi không có tệp nào. Không đổi theo mốc nên sống qua các commit không Nặng. */
+export function wholeId(ctx) {
+  const files = wholeHeavy(ctx);
+  // Mẫu rộng có thể khớp thư mục của kho con (submodule), đọc như tệp thì lỗi.
+  const read = (f) => { try { return ctx.read(f); } catch (e) { if (e.code === 'EISDIR') return null; throw e; } };
+  return files.length ? filesId(files, read) : null;
+}
+
+/** Dòng in ở đầu kết quả của --launch, thay cho mã của phần vừa đổi: in cả hai mã thì người soát dễ chép nhầm. */
+export function wholeLines(ctx) {
+  const id = wholeId(ctx);
+  return id ? [`Mã nội dung toàn bộ phần Nặng (${wholeHeavy(ctx).length} tệp): ${id}. Báo cáo soát trước khi ra mắt phải ghi đúng mã này.`, ''] : [];
+}
 
 /** Các dòng in ở đầu kết quả. id là null thì không in mã nội dung. */
 export function levelLines(level, id) {

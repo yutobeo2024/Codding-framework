@@ -1,5 +1,5 @@
 // So lời đáp thô của app với bảng "ai thấy gì". Bộ ghi (core/permissions/run.mjs) chỉ ghi, mọi kết luận nằm ở đây.
-import { ALLOWED_ALL, controlOf, DENIED, OTHER, OWN, OWNER } from './permission-table.mjs';
+import { ALLOWED, ALLOWED_ALL, controlOf, DENIED, OTHER, OWN, OWNER } from './permission-table.mjs';
 
 const REFUSED = [401, 403, 404];
 const READS = ['GET', 'HEAD'];
@@ -37,36 +37,90 @@ function markProblem(marks) {
   return clash ? `dấu hiệu "${clash.m}" của "${clash.role}" trùng hoặc nằm trong dấu hiệu của vai khác` : null;
 }
 
-/** Vì sao ô được phép này chưa đạt; null là đạt. isControl: đây còn là lời gọi đối chứng của cả dòng. */
-function allowedProblem(value, call, isControl) {
-  if (!isOk(call.reply)) return `bảng ghi "${value}" nhưng app trả mã ${call.reply.status}`;
-  const isRead = READS.includes(call.method);
-  const shown = textOf(isRead ? [call.reply] : [call.reply, ...call.after]);
-  if (value !== ALLOWED_ALL) {
-    const foreign = Object.entries(call.marks).filter(([role]) => role !== call.role).flatMap(([, list]) => seen(shown, list));
-    if (foreign.length) return `LỘ dữ liệu của người khác: thấy ${quote(foreign)}`;
-  }
-  const own = call.marks[call.role] ?? [];
-  if (value === OWN && !seen(shown, own).length) return 'bảng ghi "chỉ của mình" nhưng không thấy dấu hiệu nào của chính họ';
-  if (!isControl) return null;
-  if (!seen(shown, [...own, ...call.marks[OWNER], ...call.shared]).length) return 'không thấy dấu hiệu nào trong lời đáp, nên "không lộ" ở các vai khác không chứng minh được gì';
-  if (isRead) return null;
-  if (!call.after.length) return 'đường ghi nhưng không khai readBack nên không biết dữ liệu có đổi không';
-  return sameReplies(call.before, call.after) ? 'đường đọc lại không đổi sau khi gọi, nên không biết lời gọi có tác dụng không' : null;
-}
+// Cách sửa theo hướng lệch. App chặt hơn bảng thì không bao giờ được xui nới quyền: agent làm theo là mở lỗ hổng.
+const TIGHTEN = 'Sửa code cho đúng bảng. Chỉ sửa bảng khi chủ dự án đổi ý.';
+const ASK = 'App đang chặt hơn bảng, và có thể chính bảng ghi sai. Đừng nới quyền trong code chỉ để khớp bảng: hỏi chủ dự án vai này có được làm việc này không. Không được thì sửa ô trong bảng. Được thì mới sửa code, hoặc sửa requests nếu lời gọi sai.';
+const CHECK_CALL = 'App lỗi hoặc lời gọi sai: xem app trả lỗi gì, rồi sửa lỗi đó hoặc sửa requests trong tệp dựng dữ liệu.';
+const CHECK_SETUP = 'Sửa tệp dựng dữ liệu: khai đủ requests, marks, và readBack mà chủ của dữ liệu đọc được.';
+const CHECK_CONTROL = 'Thường là lời gọi sai: sửa requests và dữ liệu giả trong tệp dựng dữ liệu cho lời gọi này thành hợp lệ. App cố ý không cho vai này thì bảng ghi sai: hỏi chủ dự án rồi sửa ô. Đừng nới quyền trong code chỉ để khớp bảng.';
+const problem = (why, fix) => ({ why, fix });
 
 const sameReplies = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const foreignMarks = (call, text) => Object.entries(call.marks).filter(([role]) => role !== call.role).flatMap(([, list]) => seen(text, list));
+
+/** Dữ liệu của chủ, đọc bằng mắt của chủ, có đổi không. Danh sách đã khai là dùng chung và không có gì của chủ thì không tính. */
+function ownerChanged({ owner, marks, shared }) {
+  if (!owner) return false;
+  return owner.before.some((before, i) => {
+    if (sameReplies(before, owner.after[i])) return false;
+    const text = textOf([before, owner.after[i]]);
+    return seen(text, marks[OWNER]).length > 0 || !seen(text, shared).length;
+  });
+}
+
+/** Vai khác chủ gọi đường ghi vào dữ liệu của chủ, ô "chỉ của mình": từ chối hay báo xong đều được, miễn dữ liệu của chủ y nguyên. */
+function ownWriteProblem(call) {
+  const { status } = call.reply;
+  if (ownerChanged(call)) return problem(`bảng ghi "${OWN}", app trả mã ${status}, nhưng DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI`, TIGHTEN);
+  const foreign = foreignMarks(call, textOf([call.reply, ...call.after]));
+  if (foreign.length) return problem(`LỘ dữ liệu của người khác: thấy ${quote(foreign)}`, TIGHTEN);
+  if (!isOk(call.reply) && !REFUSED.includes(status)) return problem(`bảng ghi "${OWN}" nhưng app trả mã ${status}`, CHECK_CALL);
+  return call.owner?.before.some(isOk) ? null : problem('không đọc lại được dữ liệu của chủ nên không biết nó có bị đổi không', CHECK_SETUP);
+}
+
+/** Vì sao ô được phép này chưa đạt; null là đạt. isControl: đây còn là lời gọi đối chứng của cả dòng. */
+function allowedProblem(value, call, isControl) {
+  const isRead = READS.includes(call.method);
+  if (value === OWN && !isRead && call.role !== OWNER) {
+    const wrong = ownWriteProblem(call);
+    if (wrong || !isControl) return wrong;
+  }
+  if (!isOk(call.reply)) return problem(`bảng ghi "${value}" nhưng app trả mã ${call.reply.status}`, REFUSED.includes(call.reply.status) ? ASK : CHECK_CALL);
+  const shown = textOf(isRead ? [call.reply] : [call.reply, ...call.after]);
+  if (value !== ALLOWED_ALL) {
+    const foreign = foreignMarks(call, shown);
+    if (foreign.length) return problem(`LỘ dữ liệu của người khác: thấy ${quote(foreign)}`, TIGHTEN);
+  }
+  const own = call.marks[call.role] ?? [];
+  if (value === OWN && !seen(shown, own).length) return problem('bảng ghi "chỉ của mình" nhưng không thấy dấu hiệu nào của chính họ', ASK);
+  if (!isControl) return null;
+  if (!seen(shown, [...own, ...call.marks[OWNER], ...call.shared]).length) return problem('không thấy dấu hiệu nào trong lời đáp, nên "không lộ" ở các vai khác không chứng minh được gì', CHECK_CONTROL);
+  if (isRead) return null;
+  if (!call.after.length) return problem('đường ghi nhưng không khai readBack nên không biết dữ liệu có đổi không', CHECK_SETUP);
+  return sameReplies(call.before, call.after) ? problem('đường đọc lại không đổi sau khi gọi, nên không biết lời gọi có tác dụng không', CHECK_CONTROL) : null;
+}
 
 function deniedProblem(call) {
-  if (!sameReplies(call.before, call.after)) return `bị cấm và app trả mã ${call.reply.status}, nhưng DỮ LIỆU ĐÃ ĐỔI`;
-  if (!REFUSED.includes(call.reply.status)) return `bảng ghi "${DENIED}" nhưng app trả mã ${call.reply.status}, cần 401, 403 hoặc 404`;
-  const leaked = seen(textOf([call.reply]), [...Object.entries(call.marks).filter(([role]) => role !== call.role).flatMap(([, list]) => list), ...call.shared]);
-  return leaked.length ? `bị từ chối nhưng lời đáp vẫn LỘ ${quote(leaked)}` : null;
+  if (!sameReplies(call.before, call.after)) return problem(`bị cấm và app trả mã ${call.reply.status}, nhưng DỮ LIỆU ĐÃ ĐỔI`, TIGHTEN);
+  if (!REFUSED.includes(call.reply.status)) return problem(`bảng ghi "${DENIED}" nhưng app trả mã ${call.reply.status}, cần 401, 403 hoặc 404`, TIGHTEN);
+  const leaked = [...foreignMarks(call, textOf([call.reply])), ...seen(textOf([call.reply]), call.shared)];
+  return leaked.length ? problem(`bị từ chối nhưng lời đáp vẫn LỘ ${quote(leaked)}`, TIGHTEN) : null;
 }
 
 /**
- * calls: [{ route, role, method, reply, before, after, marks, shared, error }], mỗi ô một lời gọi trên dữ liệu vừa dựng lại.
+ * Mục ALL có đường cụ thể mà khai là lớp giữa: app.use('/x') và app.all('/x') ghi ra giống hệt nhau, nên máy không phân biệt được.
+ * Mục có dấu * thì không nêu: app nào cũng có, nêu mãi thì không ai đọc.
+ */
+export function middlewareNotes({ routes, middleware }) {
+  const inApp = new Set(routes.map((r) => `${r.method} ${r.path}`));
+  return middleware.filter((m) => m.startsWith('ALL ') && !m.includes('*') && inApp.has(m)).map((m) => ({
+    message: `Cần anh xem: ${m} được khai là lớp giữa nên không được thử. Nếu đây là đường thật (app.all) thì thêm một dòng vào bảng và bỏ khỏi middleware`,
+  }));
+}
+
+/** Ô "được" mà lời gọi làm đổi dữ liệu của chủ: có thể đúng ý (người duyệt phiếu), nên chỉ đưa cho chủ dự án xem. */
+export function cellNotes({ roles, rows }, calls) {
+  return rows.flatMap((row) => roles.filter((role) => role !== OWNER && row.cells[role] === ALLOWED).flatMap((role) => {
+    const call = calls.find((c) => c.route === row.route && c.role === role);
+    if (!call || call.error || markProblem(call.marks) || !ownerChanged(call)) return [];
+    return [{ line: row.line, message: `Cần anh xem: ${row.what} (${row.route}): "${role}" làm đổi được dữ liệu của chủ. Không đúng ý thì ghi "${OWN}" hoặc "${DENIED}" vào ô này` }];
+  }));
+}
+
+/**
+ * calls: [{ route, role, method, reply, before, after, owner, marks, shared, error }], mỗi ô một lời gọi trên dữ liệu vừa dựng lại.
  * Lời đáp là { status, text }. before, after là các đường đọc lại, đọc bằng người đối chứng khi ô là "không".
+ * owner: { before, after } đọc bằng chủ của dữ liệu, có khi một vai khác chủ được gọi đường ghi; không thì null.
  * Trả [{ line, message, fix }].
  */
 export function judgeCells({ roles, rows }, calls) {
@@ -76,10 +130,10 @@ export function judgeCells({ roles, rows }, calls) {
     const callOf = (role) => calls.find((c) => c.route === row.route && c.role === role);
     const problemOf = (role, isControl) => {
       const call = callOf(role);
-      if (!call) return 'chưa được thử';
-      if (call.error) return `không thử được: ${call.error}`;
+      if (!call) return problem('chưa được thử', CHECK_SETUP);
+      if (call.error) return problem(`không thử được: ${call.error}`, CHECK_SETUP);
       const marks = markProblem(call.marks);
-      if (marks) return marks;
+      if (marks) return problem(marks, CHECK_SETUP);
       return row.cells[role] === DENIED ? deniedProblem(call) : allowedProblem(row.cells[role], call, isControl);
     };
     const control = controlOf(row, roles);
@@ -88,10 +142,10 @@ export function judgeCells({ roles, rows }, calls) {
       continue;
     }
     const broken = problemOf(control, true);
-    if (broken) add(control, `${broken}. Đây là lời gọi đối chứng, nên các ô "${DENIED}" của dòng này chưa được tính là đạt`, 'Sửa app, hoặc sửa requests và dữ liệu giả trong tệp dựng dữ liệu cho lời gọi này thành hợp lệ.');
+    if (broken) add(control, `${broken.why}. Đây là lời gọi đối chứng, nên các ô "${DENIED}" của dòng này chưa được tính là đạt`, broken.fix === ASK ? CHECK_CONTROL : broken.fix);
     for (const role of roles.filter((r) => r !== control)) {
-      const why = problemOf(role, false);
-      if (why) add(role, why, 'Sửa code cho đúng bảng. Chỉ sửa bảng khi chủ dự án đổi ý.');
+      const found = problemOf(role, false);
+      if (found) add(role, found.why, found.fix);
     }
   }
   return out;

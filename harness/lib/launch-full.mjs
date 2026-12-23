@@ -1,0 +1,45 @@
+// Mục "kiem-du" của trang ra mắt: kết quả của cả lượt --full, kèm lời nói rõ máy đã xét tới đâu và chưa xét gì.
+import { NEW_HEAVY } from './heavy.mjs';
+import { ageNote } from './launch-words.mjs';
+
+const FIRST_LAUNCH = 'Mức Nặng (hoặc phần đo độ mạnh của test) vừa được bật, nên --full chưa xét code có sẵn. '
+  + '--launch vẫn xét, vì sau bước này là người dùng thật: phần Nặng phải có test giữ và có người soát. Vì vậy lần đầu có thể đỏ nhiều chỗ, kể cả ở code mẫu vừa cài. '
+  + 'Làm theo dòng "Cách sửa" của từng lỗi: thêm test, hoặc để người soát phân xử qua /sdlc:review.';
+const MUTATION_LIMIT = 'Độ mạnh của test chỉ đo trên dòng Nặng vừa đổi so với mốc, không đo code Nặng có từ trước. Phần có từ trước chỉ có người soát đọc.';
+
+const OPEN = ['fail', 'unchecked'];
+const titles = (results) => results.map((r) => `${r.title} [${r.id}]`).join(', ');
+
+/** Điều phải nói dù mục này đạt hay không, vì "--full xanh" dễ bị hiểu là mọi thứ đã được kiểm. */
+const limits = ({ config, results }) => [
+  ...results.filter((r) => r.status === 'not-applicable').map((r) => `Chưa áp dụng nên CHƯA AI KIỂM: ${r.title} (${r.reason})`),
+  ...(config.heavy?.mutation ? [MUTATION_LIMIT] : []),
+];
+
+/** Lời giải thích cho phần --launch đòi chặt hơn --full. Lỗi đầu của người soát mang mã phải ghi nên đưa cả lên trang. */
+function stricter(open, results) {
+  const review = open.find((r) => r.id === 'review')?.findings[0];
+  const isNew = results.some((r) => r.id === NEW_HEAVY) && open.some((r) => ['mutation', 'review'].includes(r.id));
+  return [...(review ? [`${review.message}. ${review.fix}`] : []), ...(isNew ? [FIRST_LAUNCH] : [])];
+}
+
+/**
+ * input: { exitCode, results, config, words, now }, results là kết quả từng luật của lượt --full.
+ * Lời bỏ qua chỉ che đúng luật đã ghi tên. Luật khác đỏ, hay lượt kiểm dừng trước khi tới các luật, thì mục này lại chặn.
+ * skips: tên các phép kiểm đã bỏ qua, để trang không nói là bỏ qua cả mục.
+ */
+export function fullItem({ exitCode, results, config, words, now }) {
+  if (exitCode === 0) return { state: 'ok', reasons: ['--full xanh', ...limits({ config, results })] };
+  const all = results.filter((r) => OPEN.includes(r.status));
+  const skipped = all.filter((r) => words.rules.has(r.id));
+  const open = all.filter((r) => !words.rules.has(r.id));
+  const said = skipped.map((r) => {
+    const { date, reason } = words.rules.get(r.id);
+    return `chủ dự án bỏ qua ${r.title} [${r.id}] ngày ${date}${ageNote(date, now)}: ${reason}`;
+  });
+  const why = [...said, ...stricter(open, results), ...limits({ config, results })];
+  if (!open.length) return { state: 'skipped', reasons: why, skips: skipped.map((r) => r.title) };
+  const red = open.filter((r) => r.status === 'fail');
+  const waiting = open.filter((r) => r.status === 'unchecked');
+  return { state: red.length ? 'missing' : 'unchecked', reasons: [...(red.length ? [`đang đỏ: ${titles(red)}`] : []), ...(waiting.length ? [`chưa kiểm được: ${titles(waiting)}`] : []), ...why] };
+}

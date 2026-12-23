@@ -1,5 +1,11 @@
 # Phần "kiem": chạy máy kiểm và harness.json CỦA NHÁNH GỐC trên code của PR.
-# PR sửa harness/ hay harness.json thì bản sửa chưa có hiệu lực cho chính PR đó.
+# PR sửa harness/ hay harness.json thì bản sửa chưa có hiệu lực cho chính PR đó. Lệnh của PR (cài gói, test, build) chạy cùng
+# máy nên với tới được bản gốc: mã băm của nó được giữ trước khi lệnh nào chạy, khác đi thì đỏ.
+# Điều tệp này KHÔNG chặn được, người duyệt phải xem:
+#   - PR sửa chính tệp này: GitHub chạy bản của PR, nên "kiem" có thể xanh giả. Dấu hiệu là "tep-canh-gac" đỏ, và tên tệp
+#     nằm trong danh sách tệp đổi của PR.
+#   - Lệnh của PR cố ý ghi đè máy kiểm rồi trả lại như cũ, hoặc đổi PATH và biến môi trường của các bước sau. Muốn chặn hẳn
+#     thì phải chạy code của PR ở một job khác.
 # Đây là phép kiểm bắt buộc khi khóa nhánh. Action ghim theo mã commit; số phiên bản ghi bên cạnh.
 name: harness-check
 
@@ -50,6 +56,7 @@ jobs:
           node-version: lts/*
 
       - name: Lấy máy kiểm và harness.json của nhánh gốc
+        id: goc
         env:
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
@@ -74,8 +81,10 @@ jobs:
             git archive HEAD harness harness.json | tar -x -C "$thu_muc"
             echo "::warning::LẦN CÀI ĐẦU: nhánh gốc chưa có bộ khung nên dùng bản trong thay đổi này. Người duyệt cần xem tệp canh gác."
           fi
-          echo "HARNESS_GOC=$thu_muc" >> "$GITHUB_ENV"
-          echo "HARNESS_MOC=$moc" >> "$GITHUB_ENV"
+          # Giữ bằng output của bước: bước sau không sửa được, và lệnh của PR không được đưa sẵn như khi ghi vào GITHUB_ENV.
+          cd "$thu_muc"
+          bam=$({ find . -printf '%y %p\0' | LC_ALL=C sort -z; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; } | sha256sum | cut -d ' ' -f 1)
+          { echo "thu_muc=$thu_muc"; echo "moc=$moc"; echo "bam=$bam"; } >> "$GITHUB_OUTPUT"
 
       - name: Cài gitleaks
         run: |
@@ -106,11 +115,29 @@ jobs:
           done
 
       - name: Kiểm code bằng bản của nhánh gốc
+        env:
+          MAY_KIEM: ${{ steps.goc.outputs.thu_muc }}
+          MOC: ${{ steps.goc.outputs.moc }}
+          BAM: ${{ steps.goc.outputs.bam }}
         run: |
           set -euo pipefail
-          tham_so=(--full --ci --root "$GITHUB_WORKSPACE" --config "$HARNESS_GOC/harness.json")
-          if [ -n "$HARNESS_MOC" ]; then tham_so+=(--base "$HARNESS_MOC"); fi
-          node "$HARNESS_GOC/harness/check.mjs" "${tham_so[@]}"
+          # Chỉ bước này cần. Máy kiểm chạy test của PR, và test thì nhận mọi biến môi trường.
+          export -n MAY_KIEM MOC BAM
+          con_nguyen() {
+            local nay
+            nay=$(cd "$MAY_KIEM" && { find . -printf '%y %p\0' | LC_ALL=C sort -z; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; } | sha256sum | cut -d ' ' -f 1) || nay=""
+            if [ -z "$BAM" ] || [ "$nay" != "$BAM" ]; then
+              echo "::error::Bản máy kiểm của nhánh gốc đã bị sửa trong lúc chạy ($1), nên kết quả không dùng được. Tìm trong thay đổi này lệnh hay test ghi vào RUNNER_TEMP."
+              exit 1
+            fi
+          }
+          con_nguyen "trước khi kiểm"
+          tham_so=(--full --ci --root "$GITHUB_WORKSPACE" --config "$MAY_KIEM/harness.json")
+          if [ -n "$MOC" ]; then tham_so+=(--base "$MOC"); fi
+          ma=0
+          node "$MAY_KIEM/harness/check.mjs" "${tham_so[@]}" || ma=$?
+          con_nguyen "sau khi kiểm"
+          exit "$ma"
 
       # Kịch bản chạy bằng Chrome có sẵn trên máy này. Đỏ thì càng phải xem được trang, nên luôn lưu.
       - name: Lưu trang bằng chứng

@@ -9,10 +9,12 @@ import { scan } from '../rules/secrets.mjs';
 import { runTree } from './evidence-run.mjs';
 import { git } from './git.mjs';
 import { matchGlob } from './glob.mjs';
-import { NEW_HEAVY } from './heavy.mjs';
 import { parseJUnit, testProblem } from './junit.mjs';
+import { fullItem } from './launch-full.mjs';
+import { ageNote } from './launch-words.mjs';
 import { maskSecrets, outputExcerpt } from './packages.mjs';
 import { comparePersonalData, parsePersonalData, readSchema } from './personal-data.mjs';
+import { repoEnv } from './repo-env.mjs';
 import { runFile, runShell } from './run.mjs';
 
 const TEST_ITEMS = {
@@ -50,18 +52,6 @@ const unchecked = (...reasons) => ({ state: 'unchecked', reasons });
 const sha = (value, size) => createHash('sha256').update(value).digest('hex').slice(0, size);
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const at = (f, line) => `${f}${line ? `:${line}` : ''}`;
-
-const FIRST_LAUNCH = 'Mức Nặng (hoặc phần đo độ mạnh của test) vừa được bật, nên --full chưa xét code có sẵn. '
-  + '--launch vẫn xét, vì sau bước này là người dùng thật: phần Nặng phải có test giữ và có người soát. Vì vậy lần đầu có thể đỏ nhiều chỗ, kể cả ở code mẫu vừa cài. '
-  + 'Làm theo dòng "Cách sửa" của từng lỗi: thêm test, hoặc để người soát phân xử qua /sdlc:review.';
-
-function full({ exitCode, results }) {
-  const names = (status) => results.filter((r) => r.status === status).map((r) => r.title).join(', ');
-  if (exitCode === 0) return ok('--full xanh');
-  const stricter = results.some((r) => r.id === NEW_HEAVY) && results.some((r) => ['mutation', 'review'].includes(r.id) && ['fail', 'unchecked'].includes(r.status));
-  const why = stricter ? [FIRST_LAUNCH] : [];
-  return names('fail') ? missing(`đang đỏ: ${names('fail')}`, ...why) : unchecked(`chưa kiểm được: ${names('unchecked')}`, ...why);
-}
 
 function permissions({ results }) {
   const r = results.find((x) => x.id === 'permissions');
@@ -181,7 +171,7 @@ async function runTests({ root, launch }) {
   const quoted = `"${out.replaceAll('\\', '/')}"`;
   const command = launch.command.replaceAll('"{out}"', quoted).replaceAll('{out}', quoted);
   // Không đưa địa chỉ cơ sở dữ liệu thật cho test.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+  const env = repoEnv([root]);
   try {
     const r = await runTree(command, { cwd: root, env, timeoutMs: 15 * 60 * 1000 });
     const shown = maskSecrets(launch.command);
@@ -202,11 +192,13 @@ async function provenByTests({ root, config: { launch } }) {
     if (!declared.includes(id)) return [id, missing(`chưa khai test chứng minh: thêm launch.tests["${id}"] trong harness.json`)];
     if (outcome.problem) return [id, missing(outcome.problem)];
     const problem = testProblem(outcome.tests, launch.tests[id]);
-    return [id, problem ? missing(problem) : ok(`test "${launch.tests[id]}" xanh`)];
+    const twins = declared.filter((other) => other !== id && launch.tests[other] === launch.tests[id]).map((other) => TEST_ITEMS[other]);
+    const shared = twins.length ? [`Test này cũng là bằng chứng của: ${twins.join('; ')}. Một test khó chứng minh được nhiều việc, nên mở ra xem nó có thật sự thử mục này không`] : [];
+    return [id, problem ? missing(problem) : ok(`test "${launch.tests[id]}" xanh`, ...shared)];
   }));
 }
 
-function personalData({ config, files, read, words }) {
+function personalData({ config, files, read, words, now }) {
   const file = config.heavy?.personalData;
   if (!file) return missing('chưa khai heavy.personalData trong harness.json, nên chưa biết app giữ dữ liệu gì của khách');
   const text = read(file);
@@ -223,23 +215,24 @@ function personalData({ config, files, read, words }) {
   if (problems.length) return missing(...problems, ...blind);
   if (blind.length) return unchecked(...blind);
   if (!tables.size) return unchecked('không đọc được bảng nào từ các tệp migration');
-  return words.approved.has(id) ? ok(`${tables.size} bảng đã khai đủ, chủ dự án duyệt ngày ${words.approved.get(id)}`)
+  return words.approved.has(id) ? ok(`${tables.size} bảng đã khai đủ, chủ dự án duyệt ngày ${words.approved.get(id)}${ageNote(words.approved.get(id), now)}`)
     : missing(`đã khai đủ ${tables.size} bảng nhưng bản này chưa được duyệt. Chủ dự án đọc ${file}, thấy đúng thì ghi mã nội dung ${id} kèm ngày vào ra-mat.md`);
 }
 
-/** input: { root, config, results, exitCode, words, files, tracked, read, audit }. */
+/** input: { root, config, results, exitCode, words, files, tracked, read, audit, now }. */
 export async function launchItems(input) {
-  const { words } = input;
+  const { words, now } = input;
+  const done = (id) => { const date = words.done.get(id); return ok(`chủ dự án ghi đã làm ngày ${date}${ageNote(date, now)}`); };
   const found = {
-    'kiem-du': full(input), quyen: permissions(input), 'bi-mat': secrets(input), 'lo-hong': vulnerabilities(input), ghim: pinned(input),
+    'kiem-du': fullItem(input), quyen: permissions(input), 'bi-mat': secrets(input), 'lo-hong': vulnerabilities(input), ghim: pinned(input),
     ...(await provenByTests(input)),
     'du-lieu-ca-nhan': personalData(input),
-    ...Object.fromEntries(OWN_IDS.map((id) => [id, words.done.has(id) ? ok(`chủ dự án ghi đã làm ngày ${words.done.get(id)}`) : missing('chủ dự án chưa ghi ngày vào ra-mat.md')])),
+    ...Object.fromEntries(OWN_IDS.map((id) => [id, words.done.has(id) ? done(id) : missing('chủ dự án chưa ghi ngày vào ra-mat.md')])),
   };
   return ITEM_IDS.map((id) => {
     const item = { id, title: TITLES[id], part: OWN_IDS.includes(id) ? 'own' : 'machine', ...found[id] };
     const skip = words.skipped.get(id);
     if (!skip || item.state === 'ok') return item;
-    return { ...item, state: 'skipped', reasons: [`chủ dự án bỏ qua ngày ${skip.date}: ${skip.reason}`, ...item.reasons] };
+    return { ...item, state: 'skipped', reasons: [`chủ dự án bỏ qua ngày ${skip.date}${ageNote(skip.date, now)}: ${skip.reason}`, ...item.reasons] };
   });
 }

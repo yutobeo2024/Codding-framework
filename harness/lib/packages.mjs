@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { matchAny } from './glob.mjs';
+import { blockedHint, repoEnv } from './repo-env.mjs';
 import { runShell } from './run.mjs';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -61,16 +62,16 @@ export function outputExcerpt(text) {
 
 /**
  * Chạy pkg[name]. Đạt thì trả null, lỗi thì trả một finding kèm phần cuối output.
- * Bỏ các biến GIT_* do pre-commit đặt: để lại thì test nào tự gọi git sẽ ghi nhầm vào repo này.
+ * repoEnv bỏ cả các biến GIT_* do pre-commit đặt: để lại thì test nào tự gọi git sẽ ghi nhầm vào repo này.
  */
 export function runPackageCommand(root, pkg, name) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX)$/i.test(k)));
-  const r = runShell(pkg[name], { cwd: path.join(root, packageDir(pkg)), env, timeoutMs: TIMEOUT_MS });
+  const cwd = path.join(root, packageDir(pkg));
+  const r = runShell(pkg[name], { cwd, env: repoEnv([root, cwd]), timeoutMs: TIMEOUT_MS });
   if (r.code === 0 && !r.error) return null;
   const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
   return {
     file: packageFile(pkg),
     message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n'),
-    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.`,
+    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.${blockedHint(r.stdout + r.stderr)}`,
   };
 }

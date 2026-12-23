@@ -4,48 +4,76 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { runTree } from '../lib/evidence-run.mjs';
 import { isExpired } from '../lib/exceptions.mjs';
 import { listFilesAt } from '../lib/git.mjs';
 import { matchAny, matchGlob } from '../lib/glob.mjs';
 import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/old-version.mjs';
 import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
 import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
-import { runShell } from '../lib/run.mjs';
-import { addedMigrations, reviewMigrations, sqlHash } from './migration-safety.mjs';
+import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
+import { renamedTable, tableFates } from '../lib/sql-schema.mjs';
+import { addedMigrations, byRunOrder, reviewMigrations, sqlHash } from './migration-safety.mjs';
 
 const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 6;
+const CONTROL = '-doi-chung'; // bản chép còn nguyên cấu trúc cũ, chỉ dựng khi test bản cũ đỏ
 
 /** Môi trường cho lệnh của repo: chỉ thấy cơ sở dữ liệu thử, và tìm được công cụ của repo từ trong bản chép. */
-function commandEnv(root, databaseUrl) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|DATABASE_URL_TEST|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+function commandEnv(root, cwd, databaseUrl) {
+  const env = repoEnv([root, cwd], { database: databaseUrl, test: databaseUrl ?? 'hide' });
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
   env[key] = [path.join(root, 'node_modules', '.bin'), env[key]].filter(Boolean).join(path.delimiter);
-  if (databaseUrl) env.DATABASE_URL_TEST = databaseUrl;
   return env;
 }
 
 /** Chạy một lệnh; đạt thì null, hỏng thì mô tả kèm phần cuối output. */
-function run(root, command, cwd, databaseUrl) {
-  const r = runShell(command, { cwd, env: commandEnv(root, databaseUrl), timeoutMs: TIMEOUT_MS });
-  if (r.code === 0 && !r.error) return null;
-  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n');
+async function execute({ root, command, cwd, databaseUrl, timeoutMs }) {
+  const r = await runTree(command, { cwd, env: commandEnv(root, cwd, databaseUrl), timeoutMs });
+  if (r.code === 0 && !r.error && !r.timedOut) return null;
+  return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output);
 }
 
-/** Tên xuất hiện trong các lệnh sửa dữ liệu đã được duyệt: đã gộp từ trước, hoặc có ngoại lệ đúng mã băm còn hạn. */
-function approvedNames(ctx, oldFiles, isSql) {
+/**
+ * Dòng cũ của mọi bảng sau khi nâng cấp: mất, đổi, hay chỉ sang tên bảng mới. Trả [{ message, approved }].
+ * Lệnh coi là đã duyệt khi tệp đã gộp từ trước, hoặc có ngoại lệ đúng mã băm còn hạn. Mất cả bảng thì chỉ lệnh xóa bảng
+ * đã duyệt mới giải thích được: duyệt đổi tên không phải là duyệt xóa.
+ */
+function rowChanges({ ctx, oldFiles, isSql, filled, after }) {
   const fresh = new Set(addedMigrations(ctx));
   const files = ctx.files().filter((f) => isSql(f) && !oldFiles.includes(f));
-  const before = oldFiles.filter(isSql).map((f) => ctx.read(f) ?? '');
-  const approved = ({ file, sha256 }) => !fresh.has(file) || ctx.config.exceptions.some((e) => e.rule === 'migration-safety' && matchGlob(file, e.file) && e.sha256 === sha256 && !isExpired(e, new Date()));
-  return new Set(reviewMigrations(files.map((file) => ({ file, text: ctx.read(file) ?? '' })), before).filter(approved)
-    .flatMap((m) => m.risks.flatMap((r) => r.tokens.map((t) => t.value))));
+  const before = oldFiles.filter(isSql).sort(byRunOrder).map((f) => ctx.read(f) ?? '');
+  const isApproved = ({ file, sha256 }) => !fresh.has(file) || ctx.config.exceptions.some((e) => e.rule === 'migration-safety' && matchGlob(file, e.file) && e.sha256 === sha256 && !isExpired(e, new Date()));
+  const reviewed = reviewMigrations(files.map((file) => ({ file, text: ctx.read(file) ?? '' })), before).map((m) => ({ ...m, approved: isApproved(m) }));
+  const names = new Set(reviewed.filter((m) => m.approved).flatMap((m) => m.risks.filter((r) => !renamedTable(r.tokens)).flatMap((r) => r.tokens.map((t) => t.value))));
+  const fates = tableFates(reviewed.flatMap((m) => m.statements.map(({ tokens }) => ({ tokens, approved: m.approved }))), [...filled.keys()]);
+
+  // Bảng bị xóa rồi dựng lại cùng tên thì so với bảng dựng lại; chỉ đổi tên thì so với tên mới.
+  const place = (table, { now, dropApproved }) => (dropApproved === null ? now : table);
+  const moved = new Map([...fates].map(([table, fate]) => [table, after.get(place(table, fate))]).filter(([, rows]) => rows));
+  const changes = changedRows(filled, moved);
+  const out = changes.map(({ table, changed, gone }) => {
+    const { now, dropApproved } = fates.get(table);
+    const named = `bảng "${table}"${now === table ? '' : ` (đã đổi tên thành "${now}")`}`;
+    const bare = (name) => name.split('.').at(-1);
+    return {
+      message: gone ? `${named} mất cùng ${changed} dòng` : `${named}: ${changed} trên ${filled.get(table).rows.length} dòng cũ bị mất hoặc bị sửa nội dung`,
+      approved: gone || dropApproved !== null ? dropApproved === true : names.has(bare(table)) || names.has(bare(now)),
+    };
+  });
+  for (const [table, { now, renameApproved, dropApproved }] of fates) {
+    if (now === table || dropApproved !== null || !moved.has(table)) continue;
+    const intact = !changes.some((c) => c.table === table);
+    out.push({ message: `bảng "${table}" đổi tên thành "${now}"${intact ? `, còn đủ ${filled.get(table).rows.length} dòng cũ` : ''}`, approved: renameApproved });
+  }
+  return out;
 }
 
 const shortList = (list) => [...list.slice(0, MAX_SHOWN), ...(list.length > MAX_SHOWN ? [`… còn ${list.length - MAX_SHOWN} chỗ nữa`] : [])].map((l) => `    ${l}`).join('\n');
 
-async function trial({ ctx, pg, url, old, id, databases, add, note }) {
+async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
   const { root, config } = ctx;
+  const run = (command, cwd, databaseUrl) => execute({ root, command, cwd, databaseUrl, timeoutMs });
   const { apply } = config.heavy.migrate;
   const before = old.config.heavy.migrate;
   const isSql = (p) => matchAny(p, config.migrations.map((m) => m.files));
@@ -54,10 +82,10 @@ async function trial({ ctx, pg, url, old, id, databases, add, note }) {
 
   // Cơ sở dữ liệu thứ nhất: cấu trúc và dữ liệu của bản cũ, rồi nâng cấp bằng bản mới.
   const used = await databases.create('cu');
-  let broken = run(root, before.apply, copy, used);
+  let broken = await run(before.apply, copy, used);
   if (broken) return add(`không dựng được cấu trúc của ${old.name}: ${broken}`, 'Sửa lệnh heavy.migrate.apply, hoặc môi trường. Phép kiểm chưa thử được gì.');
   const empty = await readTables(pg, used);
-  broken = run(root, before.seed, copy, used);
+  broken = await run(before.seed, copy, used);
   if (broken) return add(`không ghi được dữ liệu giả vào ${old.name}: ${broken}`, 'Sửa lệnh heavy.migrate.seed.');
   const filled = await readTables(pg, used);
   const seeded = [...filled].filter(([t, { rows }]) => rows.length > (empty.get(t)?.rows.length ?? 0));
@@ -65,20 +93,18 @@ async function trial({ ctx, pg, url, old, id, databases, add, note }) {
   const bare = [...filled].filter(([, { rows }]) => !rows.length).map(([t]) => t);
   if (bare.length) note(`bảng chưa có dữ liệu giả nên ràng buộc mới trên đó chưa được thử: ${bare.join(', ')}`);
 
-  const upgrade = run(root, apply, root, used);
+  const upgrade = await run(apply, root, used);
   if (upgrade) add(`migration không chạy được trên bảng đã có dữ liệu: ${upgrade}`, 'Thêm cột trống được hoặc có mặc định, dọn dữ liệu cũ vi phạm trước rồi mới thêm ràng buộc.');
   else {
-    const approved = approvedNames(ctx, listFilesAt(root, old.sha), isSql);
-    for (const { table, changed, gone } of changedRows(filled, await readTables(pg, used))) {
-      const what = gone ? `bảng "${table}" mất cùng ${changed} dòng` : `bảng "${table}": ${changed} trên ${filled.get(table).rows.length} dòng cũ bị mất hoặc bị sửa nội dung`;
-      if (approved.has(table.split('.').at(-1))) note(`${what}, do lệnh đã được duyệt`);
-      else add(`${what} sau khi nâng cấp`, 'Giữ nguyên dữ liệu cũ: ghi vào cột mới thay vì sửa cột cũ.');
+    for (const { message, approved } of rowChanges({ ctx, oldFiles: listFilesAt(root, old.sha), isSql, filled, after: await readTables(pg, used) })) {
+      if (approved) note(`${message}, do lệnh đã được duyệt`);
+      else add(`${message} sau khi nâng cấp`, 'Giữ nguyên bảng và dữ liệu cũ: ghi vào chỗ mới, lần phát hành sau mới bỏ chỗ cũ.');
     }
   }
 
   // Cơ sở dữ liệu thứ hai: mọi migration chạy từ trắng.
   const fresh = await databases.create('trang');
-  broken = run(root, apply, root, fresh);
+  broken = await run(apply, root, fresh);
   if (broken) return add(`chạy toàn bộ migration từ đầu bị hỏng: ${broken}`, 'Sửa migration mới thêm.');
   if (!upgrade) {
     const [a, b] = [await readSchema(pg, used), await readSchema(pg, fresh)];
@@ -98,20 +124,33 @@ async function trial({ ctx, pg, url, old, id, databases, add, note }) {
   const LATE = `Phát hành xong sẽ KHÔNG lùi code về ${old.name} được. Lần này chỉ thêm cái mới và giữ cái cũ dùng được; lần phát hành sau mới xóa hay siết.`;
   const pkg = old.config.packages[0];
   const fast = pkg?.testFast ?? pkg?.test;
-  if (fast) {
-    broken = run(root, fast, copy, null);
-    if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test nhanh của nó): ${broken}`, LATE);
-  } else note(`${old.name} không khai testFast hay test nên chỉ chạy được test Postgres của nó`);
-  broken = run(root, before.pgTest, copy, fresh);
-  if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test Postgres của nó): ${broken}`, LATE);
-  return null;
+  // Đỏ thì chạy đối chứng: đúng lệnh đó, đúng bản cũ, trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn (thiếu tệp sinh ra, thư viện
+  // vừa nâng, test phụ thuộc ngày), không phải tại migration, và cũng chưa biết gì về việc lùi code.
+  const untested = [];
+  const judge = async (kind, brokenNow, control) => {
+    if (!brokenNow) return;
+    const brokenBefore = await control();
+    if (!brokenBefore) { add(`${old.name} chạy sai trên cấu trúc mới (${kind} của nó): ${brokenNow}`, LATE); return; }
+    untested.push(`${kind} của ${old.name} hỏng sẵn trên cấu trúc cũ nên chưa biết có lùi code được không`);
+    note(`${untested.at(-1)}. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
+  };
+  let plain = null;
+  const plainCopy = () => (plain ??= copyVersion(root, old.sha, `${id}${CONTROL}`));
+  if (fast) await judge('test nhanh', await run(fast, copy, null), () => run(fast, plainCopy(), null));
+  else note(`${old.name} không khai testFast hay test nên chỉ chạy được test Postgres của nó`);
+  await judge('test Postgres', await run(before.pgTest, copy, fresh), async () => {
+    const oldStructure = await databases.create('doi_chung');
+    return (await run(before.apply, plainCopy(), oldStructure)) ?? run(before.pgTest, plainCopy(), oldStructure);
+  });
+  return untested.join('; ') || null;
 }
 
 export default {
   id: 'migration-rollback',
   title: 'Nâng cấp cơ sở dữ liệu xong vẫn lùi được',
   modes: ['fast', 'full'],
-  async run(ctx) {
+  /** timeoutMs chỉ để test; lõi luôn gọi với một tham số. */
+  async run(ctx, { timeoutMs = TIMEOUT_MS } = {}) {
     const { root, config, base } = ctx;
     const none = (reason) => ({ status: 'not-applicable', reason });
     if (!config.heavy?.migrate) return none('harness.json không khai heavy.migrate');
@@ -119,7 +158,7 @@ export default {
     if (!added.length) return { status: 'ok', reason: 'không có migration mới' };
     if (config.packages.some((p) => packageDir(p) !== '.')) return none('chưa hỗ trợ repo có package nằm ngoài gốc: bản chép không thấy thư viện của package đó; phần đọc tệp SQL vẫn chạy');
     if (ctx.mode === 'fast') return { status: 'deferred', reason: `${added.length} migration mới chờ chạy thử trên Postgres` };
-    const old = pickOldVersion(root, base.sha, config.heavy.migrate.released);
+    const old = pickOldVersion(root, base.sha, config.heavy.migrate.released, added);
     if (old.reason) return none(`${old.reason}; phần đọc tệp SQL vẫn chạy`);
 
     const url = process.env.DATABASE_URL_TEST;
@@ -140,8 +179,8 @@ export default {
     if (stale.length) note(`còn sót từ lần kiểm bị ngắt, máy không tự xóa: ${stale.join(', ')}`);
     if (old.note) note(old.note);
     let unchecked;
-    try { unchecked = await trial({ ctx, pg, url, old, id, databases, add, note }); } finally {
-      const left = [...(await databases.drop()).map((n) => `cơ sở dữ liệu ${n}`), dropCopy(root, id)].filter(Boolean);
+    try { unchecked = await trial({ ctx, pg, old, id, databases, add, note, timeoutMs }); } finally {
+      const left = [...(await databases.drop()).map((n) => `cơ sở dữ liệu ${n}`), dropCopy(root, id), dropCopy(root, `${id}${CONTROL}`)].filter(Boolean);
       if (left.length) note(`không xóa được đồ thử của chính lần này: ${left.join(', ')}`);
     }
     if (findings.length) return { status: 'fail', findings, notes };
