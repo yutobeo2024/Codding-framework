@@ -17,6 +17,7 @@ import { addedMigrations, byRunOrder, reviewMigrations, sqlHash } from './migrat
 
 const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 6;
+const CONTROL = '-doi-chung'; // bản chép còn nguyên cấu trúc cũ, chỉ dựng khi test bản cũ đỏ
 
 /** Môi trường cho lệnh của repo: chỉ thấy cơ sở dữ liệu thử, và tìm được công cụ của repo từ trong bản chép. */
 function commandEnv(root, cwd, databaseUrl) {
@@ -123,13 +124,25 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
   const LATE = `Phát hành xong sẽ KHÔNG lùi code về ${old.name} được. Lần này chỉ thêm cái mới và giữ cái cũ dùng được; lần phát hành sau mới xóa hay siết.`;
   const pkg = old.config.packages[0];
   const fast = pkg?.testFast ?? pkg?.test;
-  if (fast) {
-    broken = await run(fast, copy, null);
-    if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test nhanh của nó): ${broken}`, LATE);
-  } else note(`${old.name} không khai testFast hay test nên chỉ chạy được test Postgres của nó`);
-  broken = await run(before.pgTest, copy, fresh);
-  if (broken) add(`${old.name} chạy sai trên cấu trúc mới (test Postgres của nó): ${broken}`, LATE);
-  return null;
+  // Đỏ thì chạy đối chứng: đúng lệnh đó, đúng bản cũ, trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn (thiếu tệp sinh ra, thư viện
+  // vừa nâng, test phụ thuộc ngày), không phải tại migration, và cũng chưa biết gì về việc lùi code.
+  const untested = [];
+  const judge = async (kind, brokenNow, control) => {
+    if (!brokenNow) return;
+    const brokenBefore = await control();
+    if (!brokenBefore) { add(`${old.name} chạy sai trên cấu trúc mới (${kind} của nó): ${brokenNow}`, LATE); return; }
+    untested.push(`${kind} của ${old.name} hỏng sẵn trên cấu trúc cũ nên chưa biết có lùi code được không`);
+    note(`${untested.at(-1)}. Lệnh đó phải tự chạy được từ một bản chép sạch của git, kể cả bước sinh mã nếu có: ${brokenBefore}`);
+  };
+  let plain = null;
+  const plainCopy = () => (plain ??= copyVersion(root, old.sha, `${id}${CONTROL}`));
+  if (fast) await judge('test nhanh', await run(fast, copy, null), () => run(fast, plainCopy(), null));
+  else note(`${old.name} không khai testFast hay test nên chỉ chạy được test Postgres của nó`);
+  await judge('test Postgres', await run(before.pgTest, copy, fresh), async () => {
+    const oldStructure = await databases.create('doi_chung');
+    return (await run(before.apply, plainCopy(), oldStructure)) ?? run(before.pgTest, plainCopy(), oldStructure);
+  });
+  return untested.join('; ') || null;
 }
 
 export default {
@@ -167,7 +180,7 @@ export default {
     if (old.note) note(old.note);
     let unchecked;
     try { unchecked = await trial({ ctx, pg, old, id, databases, add, note, timeoutMs }); } finally {
-      const left = [...(await databases.drop()).map((n) => `cơ sở dữ liệu ${n}`), dropCopy(root, id)].filter(Boolean);
+      const left = [...(await databases.drop()).map((n) => `cơ sở dữ liệu ${n}`), dropCopy(root, id), dropCopy(root, `${id}${CONTROL}`)].filter(Boolean);
       if (left.length) note(`không xóa được đồ thử của chính lần này: ${left.join(', ')}`);
     }
     if (findings.length) return { status: 'fail', findings, notes };

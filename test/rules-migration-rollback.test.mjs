@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { pickOldVersion } from '../core/lib/old-version.mjs';
 import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
 import { tableFates } from '../core/lib/sql-schema.mjs';
 import { sqlStatements } from '../core/lib/sql.mjs';
@@ -192,6 +193,45 @@ test('bỏ dùng cột rồi xóa cột: cùng một lần phát hành thì đ�
   const next = await check(root);
   assert.equal(next.status, 'ok', next.text);
   assert.match(next.reason, /bản phát hành v2/);
+});
+
+test('thẻ phát hành đã chứa chính migration đang xét: bỏ qua, so với thẻ trước đó và nói ra', async () => {
+  const root = repo();
+  gitIn(root, 'tag', 'v1.0.0');
+  addMigration(root, 'alter table loans rename column old_note to note;');
+  // Bản mới tự sửa theo cột mới, nên so nó với chính nó thì lúc nào cũng xanh.
+  write(root, { 'db/use.mjs': USE('note') });
+  commitAll(root);
+  process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00Z';
+  try { gitIn(root, '-c', 'tag.gpgSign=false', 'tag', '-a', '-m', 'v1.1.0', 'v1.1.0'); } finally { delete process.env.GIT_COMMITTER_DATE; }
+  const r = await check(root);
+  assert.match(r.text, /bản phát hành v1\.0\.0 chạy sai trên cấu trúc mới/, r.reason);
+  assert.match(r.noteText, /bỏ qua thẻ v1\.1\.0 vì đã chứa migration đang xét/);
+
+  gitIn(root, 'tag', '-d', 'v1.0.0');
+  assert.match(pickOldVersion(root, gitIn(root, 'rev-parse', 'main'), 'v*', ['drizzle/0001_moi.sql']).note, /bỏ qua thẻ v1\.1\.0.*chỉ chứng minh được là lùi được một PR/);
+});
+
+test('test của bản cũ hỏng sẵn, không do migration: chưa kiểm được kèm lý do, không đổ cho migration', async () => {
+  // Tệp sinh ra bị git bỏ qua nên bản chép không có, như mã do Prisma sinh.
+  const ignored = { '.gitignore': 'node_modules\nsinh-ra.mjs\n' };
+  const fast = repo({ ...FILES, ...ignored, 'db/fast.mjs': "await import('../sinh-ra.mjs');\nprocess.exit(0);\n" });
+  write(fast, { 'sinh-ra.mjs': 'export {};\n' });
+  addMigration(fast, 'alter table loans add column note text;');
+  const a = await check(fast);
+  assert.equal(a.status, 'unchecked', a.text);
+  assert.match(a.reason, /test nhanh của bản ở nhánh chính hỏng sẵn trên cấu trúc cũ/);
+  assert.match(a.noteText, /sinh-ra\.mjs/);
+  assert.ok(!fs.existsSync(path.join(fast, '.harness-moc')), 'bản chép đối chứng cũng phải được dọn');
+
+  // Test Postgres hỏng sẵn, mà test nhanh lại hỏng thật vì migration: vẫn đỏ, và nói cả phần chưa kiểm được.
+  const both = repo({ ...FILES, 'db/pg-test.mjs': "throw new Error('hỏng từ trước');\n" });
+  addMigration(both, 'alter table loans rename column old_note to note;');
+  const b = await check(both);
+  assert.equal(b.status, 'fail');
+  assert.match(b.text, /test nhanh của nó/);
+  assert.doesNotMatch(b.text, /test Postgres của nó/);
+  assert.match(b.noteText, /test Postgres của bản ở nhánh chính hỏng sẵn trên cấu trúc cũ[\s\S]*hỏng từ trước/);
 });
 
 test('còn sót từ lần bị ngắt: nêu tên, không tự xóa', async () => {
