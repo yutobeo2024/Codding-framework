@@ -8,6 +8,33 @@ import { secondScope } from './second-scope.mjs';
 
 const count = (n, words) => (n ? [`${n} ${words}`] : []);
 
+// Người soát viết tay, nên nhận cả dấu ·, bảng, gạch ngang, ngoặc, tiêu đề và "**Quan trọng:**". Chữ "quan trọng" trong câu văn thì không tính.
+const SERIOUS = /(?:·\s*\**|(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|\s[-–—]\s+|[[(])\**)(?:Quan trọng|Chặn gộp)(?:(?<=·\s*\**(?:Quan trọng|Chặn gộp))|\**\s*(?:$|[|:·\])]|[-–—]\s))/i;
+const SERIOUS_HEADING = /^#{1,6}\s+(?:\d+[.)]\s*)?\**(?:Quan trọng|Chặn gộp)\b/i;
+const NOTHING = /^[\s|:*·–—-]*(?:không (?:có|thấy|còn)|chưa thấy|0(?!\d))/i;
+const isFixed = (line) => /đã (?:sửa|vá)/i.test(line) && !/chưa (?:sửa|vá)|còn (?:lỗi|sót|hở)|một (?:nửa|phần)/i.test(line);
+
+/** Số phát hiện nặng chưa ghi là đã sửa. Dưới tiêu đề "Quan trọng" thì mỗi mục là một phát hiện, không có mục nào thì cả đoạn là một. */
+function seriousCount(text) {
+  let total = 0;
+  let group = null; // đang ở dưới tiêu đề: { items, words }
+  const close = () => { if (group) total += group.items || (group.words ? 1 : 0); group = null; };
+  for (const line of text.split(/\r?\n/)) {
+    if (/^#{1,6}\s/.test(line)) { close(); if (SERIOUS_HEADING.test(line)) group = { items: 0, words: 0 }; continue; }
+    if (!line.trim() || isFixed(line)) continue;
+    const mark = SERIOUS.exec(line);
+    if (group) {
+      if (NOTHING.test(line)) continue;
+      if (mark || /^(?:[-*+]|\d+[.)])\s/.test(line)) group.items++; else group.words++;
+    } else if (mark && !NOTHING.test(line.slice(mark.index + mark[0].length))) total++;
+  }
+  close();
+  return total;
+}
+
+/** "Không thấy chỗ nào còn lỗi chưa vá" là ổn; "Không push vì còn lỗi chưa vá" thì không. */
+const hasUnpatched = (text) => text.split(/[.!\n]/).some((s) => /chưa vá.*KHÔNG push/i.test(s) || (/còn lỗi chưa vá/i.test(s) && !/không (?:(?:thấy|có|phát hiện)\b.*)?\s*còn lỗi chưa vá/i.test(s)));
+
 /** Điều chưa ổn báo cáo tự ghi, nặng trước: [lời]. Báo cáo sai dạng thì luật review báo, ở đây chỉ kể thứ đọc được. */
 export function alarmsOf(text) {
   const { verdicts, answers, unread } = parseReport(text);
@@ -16,8 +43,8 @@ export function alarmsOf(text) {
   return [
     ...count(said('có hại'), 'chỗ có hại'),
     ...count(answers.filter((a) => a.said === 'tái hiện được').length, 'nghi ngờ tái hiện được'),
-    ...count((flat.match(/·\s*\**Quan trọng/gi) ?? []).length, 'phát hiện quan trọng'),
-    ...(/(?<!không\s+)còn lỗi chưa vá/i.test(flat) ? ['còn lỗi chưa vá'] : []),
+    ...count(seriousCount(flat), 'phát hiện quan trọng'),
+    ...(hasUnpatched(flat) ? ['còn lỗi chưa vá'] : []),
     ...count(said('chưa rõ'), 'chỗ chưa rõ'),
     ...count(unread?.length ?? 0, 'tệp Nặng chưa xem'),
   ];
