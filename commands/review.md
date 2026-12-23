@@ -11,9 +11,8 @@ Tham số: $ARGUMENTS
 3. Trình lại cho người dùng: số phát hiện theo mức, rồi từng phát hiện. Không đồng ý phát hiện nào thì nói lý do ngay cạnh nó.
 
 **Kho công khai** (không chắc thì coi là công khai): `soat/*.md` và `bang-chung/<việc>/soat.md` đẩy lên là ai cũng đọc được, kể cả lỗ hổng chưa vá, và xóa đi thì lịch sử git vẫn còn.
-- Nói với người soát là kho công khai. Người soát trả hai bản: bản đủ cho bạn và chủ dự án, và **bản công khai do chính người soát viết**. Chỉ lưu nguyên văn bản công khai vào tệp; bản đủ không ghi vào kho. Bạn không tự rút gọn hay che thay.
-- Sửa lỗi xong, soát lại, rồi mới commit báo cáo của bản cuối. Tệp của các bản trước thì để ngoài commit. `check` tại máy đọc được cả tệp chưa commit.
-- Còn lỗi chưa vá: tệp chỉ ghi là còn lỗi. Cách khai thác, tệp và dòng thì báo riêng cho chủ dự án, không ghi vào kho, PR hay issue.
-- `soat/codex-<mã>.md`: đọc trước khi commit và trước khi push. Vẫn không sửa tay. Trong đó có nghi ngờ đúng mà chưa vá thì sửa code rồi chạy lại `--second-review` để có tệp của bản mới; chưa sửa được thì không commit, không push, và hỏi chủ dự án.
+- Kho công khai mà còn `có hại` hoặc `tái hiện được` chưa vá thì KHÔNG push gì (code, báo cáo, PR hay issue) cho tới khi vá xong, và báo riêng cho chủ dự án. Rút gọn báo cáo không đủ: từ mã chỗ, ai chạy `check` cũng tìm ra đúng dòng.
+- Nói với người soát là kho công khai. Báo cáo lưu nguyên văn vào tệp nhưng chưa commit; `check` tại máy đọc được cả tệp chưa commit. Sửa lỗi xong, soát lại, rồi mới commit báo cáo của bản cuối. Tệp của các bản trước thì để ngoài commit.
+- `soat/codex-<mã>.md`: đọc trước khi commit và trước khi push. Vẫn không sửa tay. Trong đó có nghi ngờ đúng mà chưa vá thì sửa code rồi chạy lại `--second-review` để có tệp của bản mới.
 
 Bạn KHÔNG phê duyệt PR; phát hiện là thông tin cho người quyết định. Sửa xong một phát hiện thì chạy lại đúng cách tái hiện của nó. Nếu cùng một lỗi xuất hiện lần thứ hai, ghi mục "Ma sát cho người bảo trì" (triệu chứng, ở đâu, mấy lần) và đề xuất chạy `/sdlc:improve`; không tự sửa CLAUDE.md hay AGENTS.md. Nếu diff làm CLAUDE.md, `docs/product/` hoặc `docs/runbook.md` lỗi thời, nói rõ.

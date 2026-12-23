@@ -2,10 +2,10 @@
 // và tốn hạn mức, nên chỉ `check --second-review` làm, tại máy.
 import { isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { answerBook, isMerged } from '../lib/review-report.mjs';
-import { parseResult, STATE } from '../lib/second-report.mjs';
+import { KEEP, parseResult, STATE } from '../lib/second-report.mjs';
 import { consentProblem, secondScope } from '../lib/second-scope.mjs';
 
-const RUN = 'Chạy node harness/check.mjs --second-review tại máy rồi commit tệp nó ghi. Lệnh này gửi code vừa đổi sang OpenAI.';
+const RUN = `Chạy node harness/check.mjs --second-review tại máy, lệnh này gửi code vừa đổi sang OpenAI. ${KEEP}`;
 const SHORT = 200;
 const cut = (text) => (text.length > SHORT ? `${text.slice(0, SHORT)}…` : text.replace(/\.$/, ''));
 

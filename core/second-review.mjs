@@ -14,7 +14,7 @@ import { removeTree } from './lib/remove-tree.mjs';
 import { EXIT } from './lib/report.mjs';
 import { isMerged } from './lib/review-report.mjs';
 import { buildPacket, TEXTS } from './lib/second-packet.mjs';
-import { formatResult, NOTE, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
+import { formatResult, KEEP, NOTE, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
 import { leakLines, ScanError } from './lib/second-scan.mjs';
 import { consentProblem, secondScope } from './lib/second-scope.mjs';
 
@@ -115,7 +115,7 @@ function show(file, result) {
     ...(result.findings.length ? ['Lời của Codex, chưa kiểm chứng:', ...result.findings.map((f) => `  - [mã ${f.code}] ${f.severity}, ${f.place}: ${f.what}`)] : []),
     ...result.notes.map((n) => `Codex ghi chú, chưa kiểm chứng: ${n}`),
     ...result.remarks.map((r) => `Lưu ý: ${r}`), ...left,
-    `Đã ghi ${file}. Commit tệp này cùng thay đổi.`,
+    `Đã ghi ${file}. ${KEEP}`,
   ];
 }
 

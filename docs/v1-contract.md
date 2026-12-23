@@ -327,7 +327,7 @@ Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần c�
 
 - `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`. Repo chưa khai hai phần đó thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
 - `init` nhắc, không tự sửa: cấu hình ESLint chưa bỏ qua hai thư mục tạm; `.gitignore` đang bỏ qua `soat/`, vì khi đó CI không thấy báo cáo soát.
-- Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Khi đó người soát tự viết thêm một bản công khai và chỉ bản đó được lưu nguyên văn; cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
+- Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Ở đó còn `có hại` hoặc `tái hiện được` chưa vá thì không push gì cho tới khi vá xong; rút gọn báo cáo không đủ, vì từ mã chỗ ai chạy `check` cũng tìm ra dòng. Cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
 - `init` không tạo, không ghi, không xóa `ra-mat.md`. Mẫu của nó do `/sdlc:init` hay `/sdlc:launch` chép khi chưa có.
 - Gỡ bộ khung thì bỏ đúng các dòng đó trong `.gitignore`; tệp mẫu ở lại, thứ máy dựng còn sót thì nêu tên.
 - `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy.
