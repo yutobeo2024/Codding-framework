@@ -345,7 +345,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - Test bản cũ đỏ thì chạy lại đúng lệnh đó trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn: `unchecked` kèm lý do, không tính là lỗi của migration. Lệnh test phải tự chạy được từ bản chép sạch của git, nên bước sinh mã phải nằm trong lệnh.
 - Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
 - Mỗi lệnh có trần 10 phút, như ở `permissions`: quá giờ là đỏ, và cả cây tiến trình của lệnh bị dừng.
-- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
+- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ có từ trước chỉ được nêu tên: có thể là của lần kiểm khác đang chạy.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
 
@@ -480,8 +480,9 @@ Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`,
 | `DATABASE_URL` | `<giao thức>://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Giao thức lấy theo giá trị do môi trường đặt, rồi tới `.env`, rồi tới tệp mẫu (`.env.example`); không biết thì `postgres`. SQLite (`file:`, `sqlite:`, đường dẫn tệp) thì là một tệp tạm trống, mỗi lệnh một tệp, dọn khi `check` thoát; `:memory:` để nguyên. Ở migration là đúng cơ sở dữ liệu thử |
 | Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
 | `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
-| `DATABASE_URL_TEST` | Giữ của người gọi; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
+| `DATABASE_URL_TEST` | Giữ của người gọi. Ở `postgres-tests` là một cơ sở dữ liệu trống vừa tạo; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
 
+- `postgres-tests` tạo cho mỗi package một cơ sở dữ liệu `harness_pgtest_<mã>` rồi bỏ đi, cả khi hỏng hay quá giờ. Test phải tự dựng cấu trúc, và tài khoản trong `DATABASE_URL_TEST` cần quyền tạo cơ sở dữ liệu. Repo không cài `pg`, hay địa chỉ không phải Postgres ở máy này, thì chạy thẳng như trước và có ghi chú.
 - Lệnh hỏng mà có biến đã bị đặt đè thì dòng cách sửa luôn nói ra: tên biến, và nó đến từ môi trường hay từ tệp nào. Riêng `mutation` chỉ nói khi output có địa chỉ chặn. Test dùng SQLite thì lệnh phải tự chạy migration trước. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
 - **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được. Cũng lọt nguyên giá trị thật, trừ tên `DATABASE_URL`: biến khác (`POSTGRES_URL`, `DIRECT_URL`) có sẵn trong môi trường mà không ghi trong `.env`; tên tình cờ có chữ `TEST` (`LATEST_DATABASE_URL`); giá trị ghép từ biến khác (`"${E}"`); giao thức lạ như `prisma+postgres://`, `jdbc:postgresql://`.
 

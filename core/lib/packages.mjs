@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { runTree } from './evidence-run.mjs';
 import { matchAny } from './glob.mjs';
 import { blockedHint, repoEnv } from './repo-env.mjs';
 import { runShell } from './run.mjs';
@@ -60,6 +61,17 @@ export function outputExcerpt(text) {
   return [...early, ...(early.length ? ['…'] : []), ...lines.slice(-TAIL_LINES)].map((l) => `    ${l.length > LINE_WIDTH ? `${l.slice(0, LINE_WIDTH)}…` : l}`);
 }
 
+/** Finding cho một lệnh của package; đạt thì null. outputs: các phần output, mỗi phần lấy đoạn cuối riêng. */
+function commandFinding({ root, cwd, pkg, name, r, outputs, timeoutMs }) {
+  if (r.code === 0 && !r.error && !r.timedOut) return null;
+  const why = r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
+  return {
+    file: packageFile(pkg),
+    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...outputs.flatMap(outputExcerpt)].join('\n'),
+    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.${blockedHint(outputs.join(''), [root, cwd])}`,
+  };
+}
+
 /**
  * Chạy pkg[name]. Đạt thì trả null, lỗi thì trả một finding kèm phần cuối output.
  * repoEnv bỏ cả các biến GIT_* do pre-commit đặt: để lại thì test nào tự gọi git sẽ ghi nhầm vào repo này.
@@ -67,11 +79,12 @@ export function outputExcerpt(text) {
 export function runPackageCommand(root, pkg, name) {
   const cwd = path.join(root, packageDir(pkg));
   const r = runShell(pkg[name], { cwd, env: repoEnv([root, cwd]), timeoutMs: TIMEOUT_MS });
-  if (r.code === 0 && !r.error) return null;
-  const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : r.error ? `không chạy được (${r.error.code})` : `mã ${r.code}`;
-  return {
-    file: packageFile(pkg),
-    message: [`lệnh ${name} lỗi, ${why}: ${maskSecrets(pkg[name])}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n'),
-    fix: `Chạy lại "${maskSecrets(pkg[name])}" trong ${packageDir(pkg) === '.' ? 'gốc repo' : packageDir(pkg)} và sửa code theo lỗi ở trên, không nới lệnh.${blockedHint(r.stdout + r.stderr, [root, cwd])}`,
-  };
+  return commandFinding({ root, cwd, pkg, name, r, outputs: [r.stdout, r.stderr], timeoutMs: TIMEOUT_MS });
+}
+
+/** Như trên, trên cơ sở dữ liệu ở databaseUrl; quá giờ thì dừng cả tiến trình con, để không gì còn giữ cơ sở dữ liệu đó. */
+export async function runPackageOnDatabase(root, pkg, name, databaseUrl, timeoutMs = TIMEOUT_MS) {
+  const cwd = path.join(root, packageDir(pkg));
+  const r = await runTree(pkg[name], { cwd, env: repoEnv([root, cwd], { test: databaseUrl }), timeoutMs });
+  return commandFinding({ root, cwd, pkg, name, r, outputs: [r.output], timeoutMs });
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
 const PREFIX = 'harness_thu_';
+const TEST_PREFIX = 'harness_pgtest_';
 const USER_SCHEMAS = "n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'";
 
 /** Vì sao không được dùng địa chỉ này; null là dùng được. Không in lại địa chỉ vì nó có thể chứa mật khẩu. */
@@ -35,12 +36,15 @@ async function withClient(pg, url, work) {
 const rowsOf = (client, sql, values) => client.query(sql, values).then((r) => r.rows);
 const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
 
-/** Hai cơ sở dữ liệu thử, tên có mã ngẫu nhiên. drop trả tên những cái không xóa được. */
+/** Lời báo đồ thử có từ trước. Máy không phân biệt được đồ bỏ quên với đồ của lần kiểm khác đang chạy, nên không xui xóa. */
+export const leftoverMessage = (names) => `còn sót từ lần kiểm bị ngắt, hoặc có thể của lần kiểm đang chạy ở chỗ khác; máy không tự xóa: ${names.join(', ')}`;
+
+/** Các cơ sở dữ liệu thử, tên có mã ngẫu nhiên. kind null: cho lệnh test đầy đủ. drop trả tên những cái không xóa được. */
 export function tempDatabases(pg, adminUrl, id) {
   const made = [];
   return {
-    async create(kind) {
-      const name = `${PREFIX}${kind}_${id}`;
+    async create(kind = null) {
+      const name = kind ? `${PREFIX}${kind}_${id}` : `${TEST_PREFIX}${id}`;
       await withClient(pg, adminUrl, (c) => c.query(`create database ${quoted(name)}`));
       made.push(name);
       const url = new URL(adminUrl);
@@ -55,7 +59,7 @@ export function tempDatabases(pg, adminUrl, id) {
       return left;
     },
     /** Cơ sở dữ liệu thử còn sót từ lần trước. Chỉ nêu tên: có thể một lần kiểm khác đang dùng nó. */
-    leftovers: () => withClient(pg, adminUrl, (c) => rowsOf(c, 'select datname from pg_database where starts_with(datname, $1) order by 1', [PREFIX])).then((r) => r.map((x) => x.datname)),
+    leftovers: () => withClient(pg, adminUrl, (c) => rowsOf(c, 'select datname from pg_database where starts_with(datname, $1) or starts_with(datname, $2) order by 1', [PREFIX, TEST_PREFIX])).then((r) => r.map((x) => x.datname)),
   };
 }
 

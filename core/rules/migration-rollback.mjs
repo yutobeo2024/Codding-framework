@@ -10,7 +10,7 @@ import { listFilesAt } from '../lib/git.mjs';
 import { matchAny, matchGlob } from '../lib/glob.mjs';
 import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/old-version.mjs';
 import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
-import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
+import { changedRows, leftoverMessage, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
 import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { renamedTable, tableFates } from '../lib/sql-schema.mjs';
 import { addedMigrations, byRunOrder, reviewMigrations, sqlHash } from './migration-safety.mjs';
@@ -176,7 +176,7 @@ export default {
     const id = randomBytes(4).toString('hex');
     const databases = tempDatabases(pg, url, id);
     const stale = [...leftoverCopies(root), ...(await databases.leftovers()).map((n) => `cơ sở dữ liệu ${n}`)];
-    if (stale.length) note(`còn sót từ lần kiểm bị ngắt, máy không tự xóa: ${stale.join(', ')}`);
+    if (stale.length) note(leftoverMessage(stale));
     if (old.note) note(old.note);
     let unchecked;
     try { unchecked = await trial({ ctx, pg, old, id, databases, add, note, timeoutMs }); } finally {
