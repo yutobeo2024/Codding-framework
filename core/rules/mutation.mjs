@@ -30,6 +30,16 @@ function heavyCode(ctx) {
     .filter((f) => f.after.length || f.removed.length);
 }
 
+/**
+ * Các mục giao cho công cụ: "src/a.ts:3-5". StrykerJS từ chối cả lượt đo khi một tên có ký tự của mẫu đi kèm dải dòng,
+ * mà Next.js, SvelteKit, Astro đều đặt tên đường như [id]. Tệp đó thì giao cả tệp, mỗi ký tự đặc biệt thay bằng "?":
+ * dấu \ không dùng được để thoát ký tự trên Windows. Luật vốn chỉ chấm các dòng vừa đổi nên giao thừa chỉ tốn giờ.
+ */
+function toMutate({ file, after }) {
+  if (/[*?[\]{}]|[!+@]\(/.test(file)) return [file.replace(/[*?[\]{}()!+@]/g, '?')];
+  return toRanges(after).map(([a, b]) => `${file}:${a}-${b}`);
+}
+
 /** Chạy công cụ của repo. Trả { report }, { timedOut } hoặc { problem }. */
 async function runTool(root, command, mutate, timeoutMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
@@ -82,7 +92,7 @@ export default {
 
     const code = targets.filter((t) => isJs(t.file) && t.after.length);
     const minutes = ctx.ci ? MINUTES.ci : MINUTES.local;
-    const mutate = code.flatMap((t) => toRanges(t.after).map(([a, b]) => `${t.file}:${a}-${b}`));
+    const mutate = code.flatMap(toMutate);
     const { report, timedOut, problem } = code.length ? await runTool(ctx.root, mutation.command, mutate, timeoutMs ?? minutes * 60_000) : { report: { files: {} } };
     const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: `Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.${blockedHint(message)}` }] });
     if (problem) return broken(code[0].file, `không thử được độ mạnh của test: ${problem}`);

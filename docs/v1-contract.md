@@ -255,7 +255,7 @@ Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PE
 ### Độ mạnh của test (`mutation`)
 | Biến môi trường | Nghĩa |
 |---|---|
-| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu |
+| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu. Tên có ký tự đặc biệt của mẫu (`[id]`, `{}`, `@(…)`…) thì giao cả tệp, ký tự đó thành `?`: `src/?id?/a.ts`. StrykerJS không nhận mẫu kèm dải dòng **[đo]** |
 | `HARNESS_MUTATION_OUT` | Tệp JSON phải ghi, theo định dạng báo cáo mutation-testing (`schemaVersion`, `files[].source`, `files[].mutants[]`) |
 
 Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate` và `jsonReporter.fileName` trong `stryker.config.mjs`.
