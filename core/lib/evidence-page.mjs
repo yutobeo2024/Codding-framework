@@ -173,18 +173,20 @@ function secondSection({ second }) {
 /**
  * second: kết quả của người soát thứ hai cho đúng bản này, { file, stale, ...parseResult().result } hoặc { file, problem }; không có thì null.
  * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, heavyId, reviews, second, out, run: { at, commit, dirty, command, ms, tool } }.
- * heavyId: mã nội dung khi thay đổi này phải có báo cáo soát, không thì null. reviews: [{ file, text, old }], old là báo cáo của bản khác.
- * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
+ * heavyId: mã nội dung khi thay đổi này phải có báo cáo soát, không thì null. reviews: [{ file, text, old, alarms }], old là báo cáo của bản khác,
+ * alarms là điều chưa ổn báo cáo tự ghi. problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed, alarms }.
  */
 export function taskPage(model) {
   const verdict = kindOf(model.problems);
   const passed = model.examples.filter((e) => exampleKind(model, e) === 'pass').length;
+  // Ví dụ đạt mà người soát còn nêu lỗi thì ô kết luận không được xanh trơn: nhiều người chỉ đọc ô đó.
+  const alarms = model.reviews.filter((r) => r.alarms.length).map((r) => `${r.file} ghi ${r.alarms.join(', ')}`).join('; ');
   const { at, commit, dirty, command, ms, tool } = model.run;
   const general = model.problems.filter((p) => !p.example).map((p) => `<p class="error">${esc(p.message)}</p>`);
   const version = commit ? `bản code ${commit}` : 'chưa có bản code nào được lưu';
   const body = [
     `<h1>${esc(model.title)}</h1>`,
-    `<div class="verdict ${verdict}">${VERDICT[verdict]}: ${passed} trên ${model.examples.length} ví dụ đạt</div>`,
+    `<div class="verdict ${alarms && verdict === 'pass' ? 'missing' : verdict}">${VERDICT[verdict]}: ${passed} trên ${model.examples.length} ví dụ đạt${alarms ? `<br>Nhưng người soát còn nêu: ${esc(alarms)}` : ''}</div>`,
     verdict === 'pass' ? '<p>Chỉ tính các ví dụ đã viết. Điều chưa có ví dụ thì máy chưa kiểm.</p>' : '',
     reviewLine(model),
     secondLine(model),
@@ -198,12 +200,12 @@ export function taskPage(model) {
     secondSection(model),
     section('Cho kỹ sư', [`<p class="meta">Lệnh: <code>${esc(command ?? 'chưa chạy')}</code><br>Thời gian: ${ms === null ? 'không đo được' : seconds(ms)}<br>Công cụ: ${esc(tool ?? 'không rõ')}<br>Việc: <code>${esc(model.name)}</code></p>`]),
   ];
-  return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed };
+  return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed, alarms };
 }
 
-/** rows: [{ name, title, verdict, passed, total }]; verdict là null khi việc đó không chạy lần này. removed: việc có ở bản trước mà nay mất. */
+/** rows: [{ name, title, verdict, passed, total, alarms }]; verdict là null khi việc đó không chạy lần này. removed: việc có ở bản trước mà nay mất. */
 export function indexPage(rows, { at, removed = [] }) {
   const look = removed.length ? `<div class="look"><h2>Cần anh xem</h2>${removed.map((r) => `<p><code>${esc(r.file)}</code>: ${esc(r.message)}.</p>`).join('\n')}</div>\n` : '';
-  const line = (r) => `<tr><td><a href="${esc(encodeURIComponent(r.name))}.html">${esc(r.title)}</a></td><td>${r.verdict ? `${tag(r.verdict)} ${r.passed}/${r.total} ví dụ` : 'không chạy lần này, mở trang để xem lần trước'}</td></tr>`;
+  const line = (r) => `<tr><td><a href="${esc(encodeURIComponent(r.name))}.html">${esc(r.title)}</a></td><td>${r.verdict ? `${tag(r.verdict)} ${r.passed}/${r.total} ví dụ${r.alarms ? `<p class="note">Người soát còn nêu: ${esc(r.alarms)}</p>` : ''}` : 'không chạy lần này, mở trang để xem lần trước'}</td></tr>`;
   return shell('Bằng chứng', `<h1>Bằng chứng</h1>\n<p class="meta">Lần chạy gần nhất: ${esc(when(at))}</p>\n${look}<table><tr><th>Việc</th><th>Kết quả</th></tr>${rows.map(line).join('\n')}</table>`);
 }

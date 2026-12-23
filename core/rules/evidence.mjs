@@ -12,6 +12,7 @@ import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib
 import { codeVersion, git } from '../lib/git.mjs';
 import { declaredBefore, isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { alarmsOf, isOutdated } from '../lib/review-alarms.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 import { parseResult } from '../lib/second-report.mjs';
 import { secondScope } from '../lib/second-scope.mjs';
@@ -132,8 +133,13 @@ function runFindings({ data, problem, result, command }) {
   return [];
 }
 
-/** Báo cáo soát để hiện trên trang. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
+/** Báo cáo soát để hiện trên trang: { heavyId, reviews: [{ file, text, old, alarms }] }. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
 function reviewsOf(ctx, own) {
+  const { heavyId, reviews } = findReviews(ctx, own);
+  return { heavyId, reviews: reviews.map((r) => ({ ...r, alarms: r.old ? [] : alarmsOf(r.text) })) };
+}
+
+function findReviews(ctx, own) {
   if (ctx.level.heavy && ctx.base.sha) {
     const { id, reports, active } = readReports(ctx);
     // Đã gộp, hay vừa bật mức Nặng, thì luật review không đòi báo cáo, trang cũng không được đòi.
@@ -141,7 +147,7 @@ function reviewsOf(ctx, own) {
     return { heavyId: exempt ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
   }
   const text = ctx.read(own);
-  return { heavyId: null, reviews: text ? [{ file: own, text, old: false }] : [] };
+  return { heavyId: null, reviews: text ? [{ file: own, text, old: isOutdated(ctx, own) }] : [] };
 }
 
 /** Kết quả của người soát thứ hai cho đúng bản này để hiện trên trang, hoặc null. Trang chỉ đọc tệp, không bao giờ gọi Codex. */
@@ -165,14 +171,14 @@ function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
   const second = secondOf(ctx);
   const done = new Map(tasks.map((t) => {
     const own = items.filter((i) => i.task === t.name);
-    const { html, verdict, passed } = taskPage({
+    const { html, verdict, passed, alarms } = taskPage({
       ...t, out, screens: ctx.config.evidence.screens, items: own,
       problems: findings.filter((f) => !f.task || f.task === t.name),
       ...reviewsOf(ctx, `${dir}/${t.name}/soat.md`), second,
       run: { at, ...version, command: outcome && maskSecrets(outcome.command), ms: own.length ? own.reduce((n, i) => n + i.ms, 0) : null, tool: outcome?.data?.tool ?? null },
     });
     fs.writeFileSync(path.join(out, `${t.name}.html`), html);
-    return [t.name, { verdict, passed, total: t.examples.length, title: t.title }];
+    return [t.name, { verdict, passed, alarms, total: t.examples.length, title: t.title }];
   }));
   const rows = all.filter((name) => done.has(name) || fs.existsSync(path.join(out, `${name}.html`))).map((name) => ({ name, title: name, verdict: null, ...done.get(name) }));
   fs.writeFileSync(path.join(out, 'index.html'), indexPage(rows, { at, removed }));
