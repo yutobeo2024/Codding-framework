@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { callCodex, codexVersion, findCodex, judgeRun } from './lib/codex.mjs';
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
-import { BaselineError, resolveBase } from './lib/git.mjs';
+import { BaselineError, git, resolveBase } from './lib/git.mjs';
 import { secondFile } from './lib/heavy.mjs';
 import { maskSecrets } from './lib/packages.mjs';
 import { removeTree } from './lib/remove-tree.mjs';
@@ -16,11 +16,12 @@ import { isMerged } from './lib/review-report.mjs';
 import { runFile } from './lib/run.mjs';
 import { buildPacket, TEXTS } from './lib/second-packet.mjs';
 import { formatResult, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
-import { secondScope } from './lib/second-scope.mjs';
+import { consentProblem, secondScope } from './lib/second-scope.mjs';
 import { scan } from './rules/secrets.mjs';
 
 const MAX_FINDINGS = 50;
 const HIDDEN = '(đã che: nghi là bí mật)';
+const HOW_TO_ALLOW = 'Bật nghĩa là cho phép gửi code vừa đổi sang OpenAI, nên chủ dự án quyết: khai nó trong một PR riêng, chủ dự án gộp vào nhánh chính, rồi thay đổi sau đó mới dùng được.';
 const EMAIL = /[^\s@<>"']+@[^\s@<>"']+/g;
 
 /** Quét một đoạn chữ bằng gitleaks trong thư mục riêng, trả các dòng dính bí mật. Chạy ở đó nên cấu hình nới của repo không có tác dụng. */
@@ -118,18 +119,27 @@ export async function runSecondReview({ root, ci = false, config: configPath = n
   const red = (text) => ({ text: `ĐỎ: ${text}`, exitCode: EXIT.red });
   const quiet = (text) => ({ text: `BỎ QUA, không gửi gì: ${text}`, exitCode: EXIT.green });
   if (ci || /^(1|true)$/i.test(env.CI ?? '') || env.GITHUB_ACTIONS) return red('--second-review chỉ chạy tại máy, không chạy trên CI. Chưa gửi gì.');
-  const file = configPath ?? path.join(root, CONFIG_FILE);
+  if (configPath || explicit) return red(`--second-review không nhận ${configPath ? '--config' : '--base'}: lời cho phép gửi code chỉ đọc từ ${CONFIG_FILE} đã nằm ở nhánh chính. Chưa gửi gì.`);
+  const file = path.join(root, CONFIG_FILE);
   const { config, errors } = fs.existsSync(file) ? parseConfig(fs.readFileSync(file, 'utf8')) : { errors: [`${CONFIG_FILE}: không có tệp`] };
   if (errors.length) return red(`${errors.join('\n')}\nChưa gửi gì.`);
-  if (!config.secondReview) return red(`${CONFIG_FILE} không khai "secondReview": { "tool": "codex" }. Khai là cho phép gửi code vừa đổi sang OpenAI, nên chủ dự án quyết. Chưa gửi gì.`);
+  if (!config.secondReview) return red(`${CONFIG_FILE} không khai "secondReview": { "tool": "codex" }. ${HOW_TO_ALLOW} Chưa gửi gì.`);
 
   let base;
-  try { base = resolveBase(root, { mode: 'full', mainBranches: config.mainBranches, explicit }); } catch (e) {
+  try { base = resolveBase(root, { mode: 'full', mainBranches: config.mainBranches }); } catch (e) {
     if (!(e instanceof BaselineError)) throw e;
-    return red(`${e.message} ${e.fix}`);
+    return red(`${e.message} ${e.fix} Chưa gửi gì.`);
   }
   if (!base.sha) return quiet('repo chưa có mốc nên chưa có thay đổi nào để soát');
+  // Có máy chủ mà nhánh chính chỉ nằm trên máy này thì nó không phải bản chủ dự án đã gộp.
+  const [main] = config.mainBranches;
+  const has = (...args) => git(root, args).code === 0;
+  if (has('remote', 'get-url', 'origin') && !has('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${main}`)) {
+    return red(`không thấy nhánh "${main}" trên origin nên không biết chủ dự án đã cho gửi code hay chưa. Chạy git fetch origin, hoặc xem lại mainBranches. Chưa gửi gì.`);
+  }
   const ctx = buildContext({ root, mode: 'full', ci, config, base });
+  const denied = consentProblem(ctx);
+  if (denied) return red(`${denied.text}. ${HOW_TO_ALLOW} Chưa gửi gì.`);
   const scope = secondScope(ctx);
   if (!scope.names.length) return quiet('chỉ đổi tài liệu, test hay lockfile');
   if (isMerged({ ...ctx, level: { files: scope.names } })) return quiet('thay đổi đã gộp vào nhánh chính');

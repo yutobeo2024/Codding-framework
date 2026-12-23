@@ -31,7 +31,7 @@ export function reportAdvice(root, config) {
 export function reviewNotes({ heavy, secondReview }) {
   return [
     ...(heavy || secondReview ? ['Kho công khai: tệp trong soat/ ai cũng đọc được, nên có thể công bố lỗ hổng chưa vá. Sửa xong mới commit báo cáo của bản cuối; cách làm nằm ở /sdlc:review.'] : []),
-    ...(secondReview ? [] : ['Người soát thứ hai, không bắt buộc: thêm "secondReview": { "tool": "codex" } vào harness.json thì Codex đọc lại mỗi thay đổi. Bật nghĩa là gửi code vừa đổi sang OpenAI, nên chủ dự án tự quyết; init không tự khai.']),
+    ...(secondReview ? [] : ['Người soát thứ hai, không bắt buộc: thêm "secondReview": { "tool": "codex" } vào harness.json thì Codex đọc lại mỗi thay đổi. Bật nghĩa là gửi code vừa đổi sang OpenAI, nên chủ dự án tự quyết; init không tự khai. Khai trong một PR riêng, gộp vào nhánh chính rồi thay đổi sau đó mới dùng được.']),
   ];
 }
 

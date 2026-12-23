@@ -33,6 +33,20 @@ const OTHER_CODE = /\.(?:mdx|html?|sh|bash|ps[md]?1|bat|cmd|graphql|gql|prisma|p
 
 const byName = (a, b) => (a < b ? -1 : 1);
 
+/**
+ * Chủ dự án đã cho gửi code ở bản đang nằm trên nhánh chính chưa: null là rồi, không thì { kind, text }. Bản trên nhánh đang làm
+ * không tính, vì ai viết code ở đó cũng tự khai được, mà code đã gửi đi thì không lấy lại được.
+ */
+export function consentProblem({ readBase, config }) {
+  let before;
+  try { before = JSON.parse((readBase('harness.json') ?? '{}').replace(/^\uFEFF/, '')); } catch {
+    return { kind: 'broken', text: 'harness.json ở nhánh chính bị hỏng nên không biết chủ dự án đã cho gửi code hay chưa' };
+  }
+  if (before?.secondReview?.tool !== config.secondReview.tool) return { kind: 'missing', text: 'harness.json ở nhánh chính chưa khai "secondReview"' };
+  if (before.mainBranches?.[0] !== config.mainBranches[0]) return { kind: 'missing', text: 'nhánh này đã đổi mainBranches trong harness.json nên không biết đâu là nhánh chính thật' };
+  return null;
+}
+
 /** Tệp không cần người soát thứ hai: báo cáo, test, lockfile, tài liệu, ảnh. Tệp Nặng thì luôn cần, kể cả bảng viết bằng .md. */
 function isQuiet(file, { level, config }) {
   if (isReport(file)) return true;
