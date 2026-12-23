@@ -31,9 +31,11 @@ test('tệp dữ liệu và tệp mật khẩu mang đuôi khác: không gửi, 
   const kept = [
     'du-lieu/khach.yaml', 'du-lieu/khach.html', 'du-lieu/khach.js', 'du-lieu/manifest.json', 'Dữ liệu/khach.ts', 'data/khach.mjs', 'test-data/x.ts', 'src/fixtures/khach.ts', 'db/seeds/khach.rb',
     'conf/khach.yaml', 'conf/khach.yml', 'conf/khach.json5', 'conf/khach.jsonc', 'conf/khach.toml',
+    'src/config/passwords.ts', 'src/lib/secrets.ts', 'src/lib/password.prod.ts', 'src/auth/credentials.json',
     'config/secrets.ts', 'config/secrets.prod.js', 'conf/passwords.yaml', 'conf/mat-khau.txt.conf', 'my-credentials.py', 'secret.ts', 'env.production.yaml', 'prod.env.yaml', 'db-password.ini',
   ];
   const sent = [
+    'src/lib/password.ts', 'src/auth/passwords.ts', 'src/auth/credentials.ts', 'app/tai-khoan/mat-khau.tsx',
     'src/features/muon/data/kho.ts', 'src/auth/reset-password.ts', 'src/auth/ForgotPassword.tsx', 'src/token.ts', 'src/env.ts', 'docker-compose.prod.yml', '.github/workflows/ci.yml', 'pyproject.toml', 'wrangler.jsonc', 'k8s/web.yaml', 'config.toml', 'openapi.yaml',
   ];
   const root = repo({ after: Object.fromEntries([...kept, ...sent].map((f) => [f, `// ${mark} ${f}\n`])) });

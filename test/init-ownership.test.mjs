@@ -108,6 +108,46 @@ test('tệp trong harness/ đã bị sửa: dừng và nêu tên; bản cũ chư
   assert.match(text, /harness\/check\.mjs.*git diff/);
 });
 
+test('bản cũ chưa có mã, chưa commit hay đang bị .gitignore: không nói là đã bị sửa; làm đúng lời in thì hết kẹt', async () => {
+  for (const ignored of [false, true]) {
+    const root = target(ignored ? { ...TS, '.gitignore': 'harness/\n' } : TS);
+    const kit = fakeKit();
+    await install(root, kit);
+    forgetHashes(root);
+    write(kit, { 'core/check.mjs': '// check bản mới\n' });
+    const text = await stops(root, kit, /harness\/check\.mjs[^\n]*chưa biết có ai sửa/);
+    assert.doesNotMatch(text, /đã bị sửa so với/);
+    assert.match(text, /git add -f harness[\s\S]*git commit/);
+    assert.equal(runFile('git', ['add', '-f', 'harness'], { cwd: root }).code, 0);
+    assert.equal(runFile('git', ['commit', '-q', '--no-verify', '-m', 'lưu'], { cwd: root }).code, 0);
+    assert.equal((await install(root, kit)).exitCode, 0, `bị bỏ qua: ${ignored}`);
+    assert.equal(read(root, 'harness/check.mjs'), '// check bản mới\n');
+  }
+});
+
+test('tệp đã bị sửa thật: làm đúng lời in thì hết kẹt; nhắc loại harness/ khỏi Prettier', async () => {
+  const root = target(TS);
+  const kit = fakeKit();
+  await install(root, kit);
+  write(root, { 'harness/check.mjs': '// của tôi\n' });
+  const text = await stops(root, kit, /harness\/check\.mjs[^\n]*đã bị sửa[^\n]*xóa/);
+  assert.match(text, /\.prettierignore/);
+  fs.unlinkSync(path.join(root, 'harness/check.mjs'));
+  assert.equal((await install(root, kit)).exitCode, 0);
+});
+
+test('gỡ ra khi bản cũ chưa có mã và chưa commit: nói chưa biết, không nói bạn đã sửa', async () => {
+  const root = target(TS);
+  const kit = fakeKit();
+  await install(root, kit);
+  forgetHashes(root);
+  write(kit, { 'core/check.mjs': '// check bản mới\n' });
+  const { text } = await install(root, kit, { remove: true });
+  assert.ok(fs.existsSync(path.join(root, 'harness/check.mjs')));
+  assert.match(text, /chưa biết có ai sửa[^\n]*harness\/check\.mjs/);
+  assert.doesNotMatch(text, /mà bạn đã sửa/);
+});
+
 test('gỡ ra: tệp harness/ đã sửa thì giữ và nêu tên', async () => {
   const root = target(TS);
   const kit = fakeKit();

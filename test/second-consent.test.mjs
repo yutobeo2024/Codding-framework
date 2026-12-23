@@ -82,6 +82,39 @@ test('harness.json ở mốc hỏng hay không tính được mốc: từ chối
   await refused(lost, /nhánh chính "main"/);
 });
 
+test('chủ dự án đã tắt ở đầu nhánh chính sau khi nhánh này rẽ: từ chối, nhắc git fetch; luật cũng thôi đòi', async () => {
+  for (const [name, off] of [['tắt hẳn', CONFIG], ['tệp hỏng', '{ hỏng']]) {
+    const root = repo();
+    gitIn(root, 'switch', '-q', '-c', 'tam', 'main');
+    write(root, { 'harness.json': off });
+    commitAll(root);
+    gitIn(root, 'update-ref', 'refs/remotes/origin/main', 'tam');
+    gitIn(root, 'switch', '-q', 'feat/x');
+    await refused(root, /đầu nhánh chính/);
+    assert.equal((await runRule(rule, root)).status, name === 'tắt hẳn' ? 'not-applicable' : 'unchecked', name);
+  }
+  // Không có máy chủ: đầu nhánh chính là nhánh tại máy.
+  const local = repo();
+  gitIn(local, 'switch', '-q', 'main');
+  write(local, { 'harness.json': CONFIG });
+  commitAll(local);
+  gitIn(local, 'switch', '-q', 'feat/x');
+  await refused(local, /đầu nhánh chính/);
+});
+
+test('được phép: lời in nói bản nhánh chính là bản tại máy, có thể cũ', async () => {
+  const root = repo();
+  gitIn(root, 'update-ref', 'refs/remotes/origin/main', 'main');
+  assert.match((await runSecond(root, fakeCodex(clean))).text, /git fetch/);
+});
+
+test('máy chủ không tên origin: không biết đâu là bản đã gộp nên từ chối, chỉ cách đặt tên', async () => {
+  const root = repo();
+  gitIn(root, 'remote', 'add', 'github', tmpDir('may-chu'));
+  await refused(root, /origin[\s\S]*git remote rename github origin/);
+  assert.equal((await runRule(rule, root)).status, 'not-applicable', 'lệnh từ chối thì luật không được đòi');
+});
+
 test('trỏ mainBranches sang nhánh tự tạo có khai sẵn: từ chối', async () => {
   const root = repo({ config: {} });
   gitIn(root, 'switch', '-q', '-c', 'gia');

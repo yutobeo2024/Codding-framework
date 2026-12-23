@@ -16,7 +16,20 @@ const FILES = {
   'src/sms.php': `<?php $password = '${PW}';\n`,
 };
 
-test('gói gửi đi: giá trị bị che ở mọi ngôn ngữ, code quanh nó còn nguyên, kết quả nói đã che mấy chỗ ở tệp nào', async () => {
+test('chỉ giá trị bị che đổi: Codex được báo đúng dòng, vì hai bên trông giống nhau', async () => {
+  const [a, b] = [PW, ['Khac', 'Hoan', '99'].join('')];
+  const root = repo({ after: { 'src/mail.ts': `export const host = "x";\nexport const mail = { pass: "${a}" };\nexport const cong = 1;\n` } });
+  gitIn(root, 'branch', '-f', 'main');
+  write(root, { 'src/mail.ts': `export const host = "x";\nexport const mail = { pass: "${b}" };\nexport const cong = 2;\n` });
+  commitAll(root);
+  const codex = fakeCodex(clean);
+  await runSecond(root, codex);
+  const { input } = codex.call();
+  assert.ok(!input.includes(a) && !input.includes(b));
+  assert.match(input, /MASKED VALUE CHANGED[^\n]*---\n2\n/);
+});
+
+test('gói gửi đi: giá trị bị che ở vài ngôn ngữ, code quanh nó còn nguyên, kết quả nói đã che mấy chỗ ở tệp nào', async () => {
   const root = repo({ after: { ...FILES, 'src/dung.ts': `login("${PW}");\nexport const role = "quan-tri";\n` } });
   const codex = fakeCodex(clean);
   const r = await runSecond(root, codex);

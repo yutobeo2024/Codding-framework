@@ -34,7 +34,10 @@ export function planRemove(root, kit) {
     };
     const edited = [...own].filter(isMine);
     for (const p of own) if (!edited.includes(p)) drop(p, 'máy kiểm');
-    if (edited.length) plan.notes.push(`Giữ lại tệp của bộ khung mà bạn đã sửa: ${edited.join(', ')}. Không cần nữa thì tự xóa.`);
+    const known = edited.filter((p) => harnessState(root, record, p) === 'edited');
+    const unknown = edited.filter((p) => !known.includes(p));
+    if (known.length) plan.notes.push(`Giữ lại tệp của bộ khung mà bạn đã sửa: ${known.join(', ')}. Không cần nữa thì tự xóa.`);
+    if (unknown.length) plan.notes.push(`Giữ lại tệp của bộ khung chưa nằm trong git, bản cài đó chưa lưu mã nên chưa biết có ai sửa không: ${unknown.join(', ')}. Không cần nữa thì tự xóa; muốn cài lại thì cũng xóa chúng trước.`);
     drop('harness.json', 'repo tự khai');
     const left = files.filter((f) => f.startsWith('harness/') && !own.has(f));
     if (left.length) plan.notes.push(`Giữ lại tệp không phải của bộ khung: ${left.join(', ')}.`);
