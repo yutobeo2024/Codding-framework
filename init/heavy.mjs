@@ -27,6 +27,13 @@ export function reportAdvice(root, config) {
   return ['.gitignore: đang bỏ qua soat/, nơi lưu báo cáo soát của việc Nặng. Bỏ dòng đó, không thì CI không thấy báo cáo và đỏ mãi'];
 }
 
+/** Lưu ý về người soát. init không biết kho có công khai không nên nói cho cả hai trường hợp. */
+export function reviewNotes({ heavy, secondReview }) {
+  return heavy || secondReview
+    ? ['Kho công khai: tệp trong soat/ ai cũng đọc được, nên có thể công bố lỗ hổng chưa vá. Sửa xong mới commit báo cáo của bản cuối; cách làm nằm ở /sdlc:review.']
+    : [];
+}
+
 /** Chỉ chép khi đã chép tính năng mẫu. Trả { files, config, reason }. */
 export function chooseHeavy(root, facts, { heavy }) {
   const reason = cannotCopy(root, facts, heavy, 'tệp mẫu của mức Nặng');

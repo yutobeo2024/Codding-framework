@@ -34,6 +34,8 @@ Báo cáo:
 3. **Đã thử gì mà không hỏng**, và phần nào chưa thử được.
 4. Một câu: "Con người nên xem kỹ nhất: …".
 
+**Kho công khai** (đề bài nói vậy, hoặc không rõ): trả hai bản, ghi rõ bản nào là bản nào. Bản đủ như trên, chỉ để đọc, không lưu vào kho. **Bản công khai** cũng do bạn viết, để lưu nguyên văn: giữ đủ các phần máy đọc bên dưới. Lỗi chưa vá thì chỉ ghi "Còn lỗi chưa vá, đã báo riêng cho chủ dự án"; không ghi tệp, dòng, cách tái hiện hay cách khai thác, kể cả trong ô lý do và ô "Đã thử gì". Không đổi kết luận cho nhẹ đi: `có hại` và `tái hiện được` vẫn ghi đúng như vậy, ô lời ghi "đã báo riêng cho chủ dự án", ô "Dòng quyết định" ghi `-`.
+
 Việc Nặng thì thêm các phần dưới đây, đúng từng chữ và từ đầu dòng, không đặt trong khối code: máy đọc chúng. Mã nội dung chép từ dòng thứ hai của kết quả `check --full`. Không có chỗ nào phải phân xử thì bỏ mục "Phân xử"; không có nghi ngờ nào của người soát thứ hai thì bỏ mục cuối.
 
 ```

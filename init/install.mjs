@@ -9,7 +9,7 @@ import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from '
 import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
 import { chooseEvidence, evidenceNotes, resultDir, sampleTask, specs, tsconfigAdvice } from './evidence.mjs';
-import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, setupDir } from './heavy.mjs';
+import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, reviewNotes, setupDir } from './heavy.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 
 export const RECORD = 'harness/installed.json';
@@ -174,6 +174,7 @@ export async function planInstall(root, kit) {
   const common = { config: plan.config, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] };
   plan.notes.push(...evidenceNotes({ ...common, evidence: kit.evidence, reason: evidence.reason }));
   plan.notes.push(...heavyNotes({ ...common, root, facts, heavy: kit.heavy, reason: heavy.reason }));
+  plan.notes.push(...reviewNotes(plan.config));
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);

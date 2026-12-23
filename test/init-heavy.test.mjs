@@ -201,6 +201,15 @@ test('.gitignore đang bỏ qua soat/ mà heavy đã khai thì nhắc, vì CI s�
   assert.doesNotMatch(await run('soat/\n', RUNNING), /soat/, 'chưa khai heavy thì chưa cần');
 });
 
+test('đã khai heavy hay secondReview: nhắc kho công khai là báo cáo soát có thể lộ lỗ hổng chưa vá; chưa khai thì không', async () => {
+  const PUBLIC = /Lưu ý:[\s\S]*Kho công khai: .*soat\/.*chưa vá.*[\s\S]*Giới hạn cần biết:/;
+  assert.match((await install(target(READY), fakeKit())).text, PUBLIC);
+  const root = target(RUNNING);
+  assert.doesNotMatch((await install(root, fakeKit())).text, /Kho công khai: .*soat\//);
+  write(root, { 'harness.json': { ...config(root), secondReview: { tool: 'codex' } } });
+  assert.match((await install(root, fakeKit())).text, PUBLIC);
+});
+
 test('kho bộ khung thiếu tệp mẫu của mức Nặng thì báo đúng tệp', async () => {
   const { text, exitCode } = await install(target(READY), fakeKit({ omit: ['examples/typescript/quyen/dung.ts'] }));
   assert.equal(exitCode, 1);
