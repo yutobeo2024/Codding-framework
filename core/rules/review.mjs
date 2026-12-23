@@ -1,5 +1,7 @@
 // Việc Nặng phải có báo cáo soát của đúng bản này, và mọi chỗ máy không tự kết luận được đã có người phân xử.
 // Máy chỉ biết có báo cáo và báo cáo còn mới; người soát có độc lập thật hay không thì máy không biết, và nói đúng như vậy.
+import { createHash } from 'node:crypto';
+
 import { git } from '../lib/git.mjs';
 import { declaredBefore, wholeHeavy } from '../lib/heavy.mjs';
 import { launchSigns } from '../lib/review-alarms.mjs';
@@ -78,6 +80,9 @@ export default {
       )));
     }
     const reason = findings.length ? undefined : `có ${active.map((r) => r.file).join(', ')} đúng mã ${id}; máy không biết người soát có độc lập hay không`;
-    return { status: findings.length ? 'fail' : 'ok', reason, findings, notes };
+    const severe = signs.flatMap((s) => s.severe).sort();
+    // Mã mà lời bỏ qua luật này phải ghi. Gồm cả điều người soát còn nêu: bỏ qua lúc chưa ai soát không phải là chấp nhận lỗi tìm ra sau đó.
+    const skipId = severe.length ? createHash('sha256').update(JSON.stringify([id, ...severe])).digest('hex').slice(0, 16) : id;
+    return { status: findings.length ? 'fail' : 'ok', reason, findings, notes, ...(ctx.launch && { skipId }) };
   },
 };

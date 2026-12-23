@@ -35,19 +35,27 @@ function rulesIn(cell) {
   return list === null ? null : (list ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-/** Lời bỏ qua kiem-du phải kể đúng tên luật: không kể thì một lời cũ che mọi lỗi về sau. */
+/** Luật mà lời bỏ qua phải kèm mã của nội dung lúc ghi, "review@<mã>": không thì lời cũ che luôn lỗi của code viết sau này. */
+export const BOUND_RULES = ['review', 'migration-safety'];
+
+/** Lời bỏ qua kiem-du phải kể đúng tên luật: không kể thì một lời cũ che mọi lỗi về sau. Thiếu mã thì mục kiem-du báo, vì ở đó mới biết mã. */
 function ruleProblem(named, rules) {
   if (!named.length) return `bỏ qua "${FULL}" phải ghi tên từng luật đang đỏ, ví dụ "${FULL}: commands, max-lines"`;
-  const locked = named.find((r) => LOCKED_RULES.includes(r));
-  if (locked) return `luật "${locked}" không được bỏ qua`;
-  const strange = named.find((r) => !rules.includes(r));
-  return strange ? `luật "${strange}" không có thật` : null;
+  const list = named.map((n) => { const [rule, ...code] = n.split('@'); return { rule, code: code.length ? code.join('@') : null }; });
+  const locked = list.find((n) => LOCKED_RULES.includes(n.rule));
+  if (locked) return `luật "${locked.rule}" không được bỏ qua`;
+  const strange = list.find((n) => !rules.includes(n.rule));
+  if (strange) return `luật "${strange.rule}" không có thật`;
+  const extra = list.find((n) => n.code !== null && !BOUND_RULES.includes(n.rule));
+  if (extra) return `luật "${extra.rule}" không dùng mã, chỉ ghi tên`;
+  const wrong = list.find((n) => n.code !== null && !/^[0-9a-f]{16}$/.test(n.code));
+  return wrong ? `mã "${wrong.code}" sai dạng, chép đúng 16 chữ số máy đưa` : null;
 }
 
 /**
  * own: mã các việc chủ dự án tự làm. items: mọi mã mục. locked: mã mục không được bỏ qua. rules: mã mọi luật của --full.
  * Trả { done, rotated, approved, skipped, rules, problems }: ba phần đầu là Map(mã → ngày), skipped là Map(mã → { reason, date }),
- * rules là Map(mã luật → { reason, date }) lấy từ các dòng "kiem-du: …", problems là [{ line, message }], những dòng không có tác dụng.
+ * rules là Map(mã luật, có khi kèm "@<mã nội dung>" → { reason, date }) lấy từ các dòng "kiem-du: …", problems là [{ line, message }], những dòng không có tác dụng.
  */
 export function readWords(text, { own, items, locked, rules = [], now }) {
   const out = { done: new Map(), rotated: new Map(), approved: new Map(), skipped: new Map(), rules: new Map(), problems: [] };

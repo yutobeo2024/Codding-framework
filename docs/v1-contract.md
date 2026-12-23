@@ -462,9 +462,11 @@ Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp can
 | `Mã`, `Việc`, `Ngày` | Việc tự làm. Ngày trống là chưa làm |
 | `Mã chỗ lộ`, `Ngày` | Khóa đã đổi. Mã tính từ commit, tệp, dòng, loại, do `--launch` in ra |
 | `Mã nội dung`, `Ngày` | Bảng dữ liệu cá nhân đã duyệt. Mã tính từ nội dung cả tệp đó, nên sửa là phải duyệt lại |
-| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua. Riêng `kiem-du` phải viết `kiem-du: <mã luật>, <mã luật>` và chỉ che đúng những luật đó; luật khác đỏ hay chưa kiểm được thì mục lại chặn. `secrets` và `permissions` không bỏ qua được. Không ghi tên luật nào thì dòng không có tác dụng |
+| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua. Riêng `kiem-du` phải viết `kiem-du: <mã luật>, <mã luật>` và chỉ che đúng những luật đó; luật khác đỏ hay chưa kiểm được thì mục lại chặn. `secrets` và `permissions` không bỏ qua được. Không ghi tên luật nào thì dòng không có tác dụng. `review` và `migration-safety` phải kèm mã, `review@<mã>`: nội dung đổi là hết hiệu lực |
 
 Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
+- Bỏ qua `kiem-du` thì trang và chữ in ra kể nội dung lỗi đang bị che, mỗi luật tối đa 10 lỗi; điều người soát còn nêu thì kể hết.
+- Mã đi kèm của `review` là mã toàn bộ phần Nặng, cộng cả các dấu hiệu nặng trong báo cáo nếu có. Của `migration-safety` là mã của các tệp SQL đang bị nêu, nên code khác đổi thì lời bỏ qua vẫn còn. Thiếu mã hay mã cũ thì mục `kiem-du` in lỗi đang có và đúng dòng phải ghi. Phép kiểm không chạy trọn thì không bỏ qua được.
 - Ngày quá 180 ngày ở việc tự làm, bảng dữ liệu cá nhân và mục bỏ qua: ghi chú ngay cạnh, không chặn. Khóa đã đổi thì không nhắc, vì việc đó làm một lần là xong.
 - `ra-mat.md` chưa commit, hay còn tệp nào sửa dở, thì chữ in ra cũng nói, không chỉ trên trang.
 

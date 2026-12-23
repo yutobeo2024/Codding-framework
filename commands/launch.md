@@ -13,7 +13,8 @@ Nguyên tắc: **máy chấm phần máy, chủ dự án khai phần của họ,
    - **Năm mục test:** viết test thật cho hành vi đó, khai tên đầy đủ trong `launch.tests` của `harness.json`.
    - **`du-lieu-ca-nhan`:** soạn bảng, để trống điều bạn không biết (giữ bao lâu, ai xem) và hỏi. Họ đọc và đồng ý thì mới ghi mã nội dung kèm ngày.
    - **Phần chủ dự án tự làm:** giải thích vì sao quan trọng bằng một câu đời thường, rồi hỏi đã làm chưa. "Để lát nữa" là chưa.
-   - Họ muốn bỏ qua một mục: nói rõ hậu quả bằng lời thường, ghi đúng lý do của họ.
+   - **Người soát còn nêu lỗi nặng** (trong `kiem-du`): đọc từng lỗi cho chủ dự án bằng lời thường, sửa, rồi giao người soát mới. Không tự sửa báo cáo.
+   - Họ muốn bỏ qua một mục: nói rõ hậu quả bằng lời thường, ghi đúng lý do của họ. Bỏ qua `review` hay `migration-safety` thì ghi `kiem-du: review@<mã>` như máy in ra, sau khi đọc cho họ nghe các lỗi đang bị che. Mã hết hiệu lực thì hỏi lại, không tự thay mã.
 4. Đọc `CHECKLIST-RA-MAT.md`: phần "Mọi dự án", và phần chatbot, agent nếu cấp dự án (đầu `SECURITY-REPORT.md`) có. Bạn đưa bằng chứng, họ tick. `/sdlc:audit` quá 7 ngày hoặc còn CHƯA ĐƯỢC RA MẮT thì đề nghị chạy lại trước.
 5. Chạy lại `--launch` rồi kết luận bằng lời thường: còn bao nhiêu mục, ba việc nên làm trước, và câu: **"Chưa qua cổng thì chưa có người dùng thật, chưa có dữ liệu thật."** Trang không thay tư vấn pháp lý.
 6. Nhắc mục "Sau khi ra mắt" ở cuối checklist. Commit `ra-mat.md` và checklist, không commit `ra-mat.html`. Bạn không triển khai; chủ dự án tự bấm.
