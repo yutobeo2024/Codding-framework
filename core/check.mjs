@@ -101,12 +101,12 @@ export function buildContext({ root, mode, task = null, staged = false, launch =
     const abs = path.join(root, p);
     return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
   };
+  const read = memo((p) => (staged ? showFile(root, '', p) : readDisk(p)));
   return {
-    root, mode, task, staged, launch, ci, config, base, changes,
-    level: heavyLevel({ changes, config }),
+    root, mode, task, staged, launch, ci, config, base, changes, read,
+    level: heavyLevel({ changes, config, read }),
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),
-    read: memo((p) => (staged ? showFile(root, '', p) : readDisk(p))),
     readBase: memo((p) => (base.sha ? showFile(root, base.sha, p) : null)),
   };
 }

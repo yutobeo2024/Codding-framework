@@ -2,6 +2,7 @@
 // agent không tự khai và không tự hạ. Trên CI, config là bản của nhánh gốc.
 import { createHash } from 'node:crypto';
 import { matchAny } from './glob.mjs';
+import { linkedFiles } from './linked.mjs';
 
 /** Tệp khai trong heavy mà nội dung của nó quyết định kết quả kiểm. heavy có thể là bản thô chưa kiểm hình dạng. */
 export const declaredFiles = (heavy) => [heavy?.permissions?.table, heavy?.permissions?.setup, heavy?.personalData]
@@ -46,11 +47,12 @@ function kindOf(file, { heavy, migrations, protectedTests }) {
 }
 
 /**
- * Trả { heavy, reasons: [{ kind, file }], files }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
- * thì tính cả hai tên, để dời đi không phải là cách hạ mức.
+ * Trả { heavy, reasons: [{ kind, file }], files, linked }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
+ * thì tính cả hai tên, để dời đi không phải là cách hạ mức. linked là tệp mới ngoài paths mà code Nặng trong thay đổi này
+ * dùng tới: cũng nằm trong files, vì dời kèm viết lại thì git không nhận ra là đổi tên.
  */
-export function heavyLevel({ changes, config }) {
-  if (!config.heavy) return { heavy: false, reasons: [], files: [] };
+export function heavyLevel({ changes, config, read }) {
+  if (!config.heavy) return { heavy: false, reasons: [], files: [], linked: [] };
   const reasons = [];
   const files = new Set();
   for (const c of changes) {
@@ -60,7 +62,9 @@ export function heavyLevel({ changes, config }) {
     reasons.push(found.at(-1));
     for (const n of names) if (!isReport(n)) files.add(n);
   }
-  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files].sort(byName) };
+  const fresh = changes.filter((c) => c.status === 'A' && !files.has(c.path) && !isReport(c.path) && !matchAny(c.path, config.protectedTests)).map((c) => c.path);
+  const linked = linkedFiles({ starts: files, candidates: fresh, read }).sort(byName);
+  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files, ...linked].sort(byName), linked };
 }
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');

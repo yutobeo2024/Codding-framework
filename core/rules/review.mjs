@@ -36,7 +36,8 @@ export default {
     const { heavy } = ctx.config;
     if (!heavy) return { status: 'not-applicable', reason: 'harness.json không khai heavy' };
     const exempt = ctx.launch ? null : exemption(ctx);
-    if (exempt) return exempt;
+    const notes = ctx.level.linked.map((file) => ({ file, message: 'tệp mới nằm ngoài heavy.paths mà code Nặng vừa đổi dùng tới; nên thêm vào heavy.paths. Lần này người soát phải đọc cả tệp này, nhưng gộp xong thì không ai canh nó nữa' }));
+    if (exempt) return exempt.status === 'not-applicable' ? exempt : { ...exempt, notes };
 
     const { id, reports, active } = readReports(ctx);
     if (!id) return { status: 'ok', reason: 'repo không có tệp Nặng nào' };
@@ -64,6 +65,6 @@ export default {
       )));
     }
     const reason = findings.length ? undefined : `có ${active.map((r) => r.file).join(', ')} đúng mã ${id}; máy không biết người soát có độc lập hay không`;
-    return { status: findings.length ? 'fail' : 'ok', reason, findings };
+    return { status: findings.length ? 'fail' : 'ok', reason, findings, notes };
   },
 };
