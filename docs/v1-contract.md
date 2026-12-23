@@ -308,14 +308,17 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 
-`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt.
+`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt. Các tệp được đọc lần lượt theo tên:
+- Bảng vừa tạo trong cùng thay đổi thì sửa, xóa, gắn trigger thế nào cũng được. Bảng cũ đổi tên thì tên mới vẫn là bảng cũ.
+- Không phải duyệt: `BEGIN`/`COMMIT`, bảng tạm, `CREATE MATERIALIZED VIEW`, `CREATE POLICY` (trên bảng cũ thì ghi chú để người xem). `GRANT` và `TRUNCATE … CASCADE` luôn phải duyệt; `SET DEFAULT NULL` cũng vậy, trừ khi biết chắc cột trống được.
+- Mã băm duyệt cả tệp, nên tệp có nhiều lệnh phải duyệt thì mỗi lệnh một lỗi và dòng cách sửa kể đủ các dòng.
 
 `migration-rollback` chạy ở `--full`, ở `--fast` trả `deferred`:
 
 | Bước | Đỏ khi |
 |---|---|
 | Dựng bản cũ cùng dữ liệu giả, rồi nâng cấp | Migration không chạy được trên bảng đã có dòng |
-| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng |
+| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng. Bảng đổi tên thì so theo tên mới. Mất cả bảng thì chỉ lệnh `DROP TABLE` đã duyệt mới giải thích được |
 | Chạy mọi migration từ trắng, so hai cấu trúc | Khác nhau, tức là có migration bị bỏ qua |
 | `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
 

@@ -7,6 +7,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
+import { tableFates } from '../core/lib/sql-schema.mjs';
+import { sqlStatements } from '../core/lib/sql.mjs';
 import rule from '../core/rules/migration-rollback.mjs';
 import { sqlHash } from '../core/rules/migration-safety.mjs';
 import { EXAMPLE, exampleRepo, runRule as runOnExample } from './feature-repo.mjs';
@@ -137,6 +139,40 @@ test('lệnh sửa dữ liệu đã được duyệt đúng mã băm: in số d�
   assert.match(r.noteText, /1 trên 2 dòng cũ.*đã được duyệt/);
   addMigration(root, `${sql}\nupdate loans set old_note = 'x';`);
   assert.equal((await check(root)).status, 'fail', 'thêm lệnh thì lời duyệt cũ hết tác dụng');
+});
+
+test('duyệt đổi tên bảng không phải là duyệt xóa bảng; chỉ đổi tên thì nói rõ dòng cũ còn đủ', async () => {
+  const rename = 'alter table loans rename to loans_old;\ncreate table loans_moi (id int primary key, device int, due_on date, old_note text);\ncreate view loans as select * from loans_moi;';
+  const drop = 'drop table loans_old;';
+  const allow = (file, sql) => ({ rule: 'migration-safety', file: `drizzle/${file}.sql`, sha256: sqlHash(sql), reason: 'x', expires: '2099-01-01', approvedBy: 'chủ dự án' });
+  const root = repo(FILES, { exceptions: [allow('0001_ten', rename), allow('0002_xoa', `${drop}\n`)] });
+  write(root, { 'drizzle/0001_ten.sql': rename, 'drizzle/meta/_journal.json': journal(entry('0001_ten', 200)) });
+  commitAll(root);
+  const renamed = await check(root);
+  assert.equal(renamed.status, 'ok', renamed.text);
+  assert.match(renamed.noteText, /bảng "loans" đổi tên thành "loans_old", còn đủ 2 dòng cũ, do lệnh đã được duyệt/);
+
+  const both = { 'drizzle/meta/_journal.json': journal(entry('0001_ten', 200), entry('0002_xoa', 300)) };
+  write(root, { ...both, 'drizzle/0002_xoa.sql': drop });
+  commitAll(root);
+  const sneaky = await check(root);
+  assert.equal(sneaky.status, 'fail', sneaky.noteText);
+  assert.match(sneaky.text, /bảng "loans" \(đã đổi tên thành "loans_old"\) mất cùng 2 dòng/);
+
+  write(root, { 'drizzle/0002_xoa.sql': `${drop}\n` });
+  commitAll(root);
+  const allowed = await check(root);
+  assert.equal(allowed.status, 'ok', allowed.text);
+  assert.match(allowed.noteText, /mất cùng 2 dòng, do lệnh đã được duyệt/);
+});
+
+test('số phận của bảng cũ: theo tên mới, lệnh xóa nào, đã duyệt chưa; dựng lại bảng cùng tên vẫn tính là đã xóa', () => {
+  const fate = (list) => tableFates(list.flatMap(([sql, approved]) => sqlStatements(sql).map(({ tokens }) => ({ tokens, approved }))), ['a', 'app.b']);
+  assert.deepEqual(fate([]).get('a'), { now: 'a', renameApproved: true, dropApproved: null });
+  assert.deepEqual(fate([['alter table a rename to x', true], ['alter table x rename to y', false]]).get('a'), { now: 'y', renameApproved: false, dropApproved: null });
+  assert.deepEqual(fate([['alter table app.b rename to c; drop table if exists app.c cascade', true]]).get('app.b'), { now: 'app.c', renameApproved: true, dropApproved: true });
+  assert.equal(fate([['create table n (id int); drop table a; alter table n rename to a; drop table a', false]]).get('a').dropApproved, false);
+  assert.equal(fate([['drop table a', true], ['create table a (id int); drop table a', false]]).get('a').dropApproved, true);
 });
 
 test('bỏ dùng cột rồi xóa cột: cùng một lần phát hành thì đỏ, ở lần sau thì xanh', async () => {

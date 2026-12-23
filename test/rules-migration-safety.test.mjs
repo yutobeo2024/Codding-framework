@@ -67,6 +67,70 @@ DROP TABLE rooms;
   assert.match(r.reason, /1 migration mới/);
 });
 
+test('đổi tên bảng cũ rồi xóa: tên mới vẫn là bảng đã có, lời báo kể cả hai lệnh', async () => {
+  const both = await run('ALTER TABLE loans RENAME TO loans_old;\nDROP TABLE loans_old;\n');
+  assert.deepEqual(both.findings.map((f) => f.line), [1, 2], messages(both.findings));
+  assert.match(messages(both.findings), /x\.sql:1 đổi tên[\s\S]*x\.sql:2 xóa bảng đã có "loans_old"/);
+  for (const f of both.findings) assert.match(f.fix, /cả 2 lệnh/, 'duyệt mã băm là duyệt cả tệp, phải nói ra');
+
+  const chain = { '0001_a.sql': 'ALTER TABLE public.loans RENAME TO b;', '0002_b.sql': 'ALTER TABLE b RENAME TO c;\nALTER TABLE c DROP COLUMN due_on;', '0003_c.sql': 'DROP TABLE c;' };
+  const files = await compare(rule, { 'drizzle/0000_init.sql': INIT, 'src/a.ts': 'a\n' }, Object.fromEntries(Object.entries(chain).map(([n, sql]) => [`drizzle/${n}`, sql])), { config });
+  assert.match(messages(files.findings), /0002_b\.sql:2 xóa cột[\s\S]*0003_c\.sql:1 xóa bảng đã có "c"/);
+  // Tạo lại đúng tên cũ sau khi đổi tên: bảng cũ nằm ở tên mới.
+  assert.match(messages((await run('ALTER TABLE loans RENAME TO cu;\nCREATE TABLE loans (id int);\nDROP TABLE cu;\n')).findings), /:3 xóa bảng đã có "cu"/);
+  // Đổi tên cột rồi xóa cột tên mới.
+  assert.match(messages((await run('ALTER TABLE loans RENAME COLUMN due_on TO han_cu;\nALTER TABLE loans DROP COLUMN han_cu;\n')).findings), /:1 đổi tên[\s\S]*:2 xóa cột/);
+  // Bảng vừa tạo thì đổi tên xong vẫn là mới.
+  const fresh = await run('CREATE TABLE tam (id int);\nALTER TABLE tam RENAME TO phi;\nALTER TABLE phi DROP COLUMN id;\nDROP TABLE phi;\n');
+  assert.equal(fresh.status, 'ok', messages(fresh.findings));
+});
+
+test('lệnh lành không phải xin duyệt', async () => {
+  const sql = `BEGIN;
+CREATE TEMP TABLE tam (id int);
+CREATE TABLE fees (id int, amount int);
+INSERT INTO fees VALUES (1, 2) ON CONFLICT DO UPDATE SET amount = 3;
+UPDATE ONLY "fees" SET amount = 0;
+DELETE FROM public.fees WHERE id = 1;
+TRUNCATE TABLE fees, tam;
+CREATE TRIGGER t BEFORE UPDATE OF amount ON fees FOR EACH ROW EXECUTE FUNCTION f();
+ALTER TABLE fees ENABLE ROW LEVEL SECURITY;
+CREATE POLICY p ON fees USING (true);
+CREATE MATERIALIZED VIEW m AS SELECT 1;
+COMMIT;
+START TRANSACTION;
+END;
+`;
+  const r = await run(sql);
+  assert.equal(r.status, 'ok', messages(r.findings));
+  assert.deepEqual(r.notes, []);
+});
+
+test('lệnh giống lệnh lành mà chạm đồ cũ hay quyền: vẫn đỏ', async () => {
+  for (const [sql, pattern] of [
+    ['CREATE TABLE fees (id int);\nGRANT SELECT ON fees TO app;', /:2 GRANT: .*quyền/],
+    ['CREATE TABLE fees (id int);\nTRUNCATE fees CASCADE;', /:2 TRUNCATE/],
+    ['CREATE TABLE fees (id int);\nTRUNCATE fees, loans;', /:2 TRUNCATE/],
+    ['CREATE TEMP TABLE loans (id int);\nDELETE FROM loans;', /:2 DELETE/],
+    ['CREATE TRIGGER t BEFORE UPDATE ON loans FOR EACH ROW EXECUTE FUNCTION f();', /:1 CREATE TRIGGER/],
+    ['UPDATE fees SET id = 1;\nCREATE TABLE fees (id int);', /:1 UPDATE/],
+    ['ROLLBACK;', /:1 ROLLBACK/],
+    ['ALTER TABLE loans ALTER COLUMN due_on SET DEFAULT NULL;', /:1 gỡ mặc định của cột "due_on"/],
+    ['ALTER TABLE loans ADD COLUMN fee int NOT NULL DEFAULT 0;\nALTER TABLE loans ALTER fee SET DEFAULT NULL;', /:2 gỡ mặc định của cột "fee"/],
+  ]) assert.match(messages((await run(sql)).findings), pattern, sql);
+});
+
+test('đặt mặc định trống cho cột vốn trống được: không đỏ', async () => {
+  const r = await run('ALTER TABLE devices ALTER COLUMN name SET DEFAULT NULL;\nALTER TABLE loans ADD COLUMN note text;\nALTER TABLE loans ALTER note SET DEFAULT NULL;\n');
+  assert.equal(r.status, 'ok', messages(r.findings));
+});
+
+test('chính sách mới trên bảng đã có: không phải xin duyệt, nhưng nêu để người xem', async () => {
+  const r = await run('CREATE POLICY "p" ON "loans" FOR SELECT USING (true);');
+  assert.equal(r.status, 'ok', messages(r.findings));
+  assert.match(messages(r.notes), /x\.sql:1 .*"loans".*ai xem được/);
+});
+
 test('CREATE TABLE IF NOT EXISTS bảng cũ rồi xóa: vẫn là bảng đã có', async () => {
   assert.match(messages((await run('CREATE TABLE IF NOT EXISTS loans (id int);\nDROP TABLE loans;\n')).findings), /x\.sql:2 xóa bảng đã có/);
 });

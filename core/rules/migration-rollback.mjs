@@ -12,7 +12,8 @@ import { copyVersion, dropCopy, leftoverCopies, pickOldVersion } from '../lib/ol
 import { maskSecrets, outputExcerpt, packageDir } from '../lib/packages.mjs';
 import { changedRows, loadPg, readSchema, readTables, tempDatabases, urlProblem } from '../lib/pg-temp.mjs';
 import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
-import { addedMigrations, reviewMigrations, sqlHash } from './migration-safety.mjs';
+import { renamedTable, tableFates } from '../lib/sql-schema.mjs';
+import { addedMigrations, byRunOrder, reviewMigrations, sqlHash } from './migration-safety.mjs';
 
 const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_SHOWN = 6;
@@ -32,14 +33,39 @@ async function execute({ root, command, cwd, databaseUrl, timeoutMs }) {
   return [`lệnh "${maskSecrets(command)}" ${r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}`}`, ...outputExcerpt(r.output)].join('\n') + blockedHint(r.output);
 }
 
-/** Tên xuất hiện trong các lệnh sửa dữ liệu đã được duyệt: đã gộp từ trước, hoặc có ngoại lệ đúng mã băm còn hạn. */
-function approvedNames(ctx, oldFiles, isSql) {
+/**
+ * Dòng cũ của mọi bảng sau khi nâng cấp: mất, đổi, hay chỉ sang tên bảng mới. Trả [{ message, approved }].
+ * Lệnh coi là đã duyệt khi tệp đã gộp từ trước, hoặc có ngoại lệ đúng mã băm còn hạn. Mất cả bảng thì chỉ lệnh xóa bảng
+ * đã duyệt mới giải thích được: duyệt đổi tên không phải là duyệt xóa.
+ */
+function rowChanges({ ctx, oldFiles, isSql, filled, after }) {
   const fresh = new Set(addedMigrations(ctx));
   const files = ctx.files().filter((f) => isSql(f) && !oldFiles.includes(f));
-  const before = oldFiles.filter(isSql).map((f) => ctx.read(f) ?? '');
-  const approved = ({ file, sha256 }) => !fresh.has(file) || ctx.config.exceptions.some((e) => e.rule === 'migration-safety' && matchGlob(file, e.file) && e.sha256 === sha256 && !isExpired(e, new Date()));
-  return new Set(reviewMigrations(files.map((file) => ({ file, text: ctx.read(file) ?? '' })), before).filter(approved)
-    .flatMap((m) => m.risks.flatMap((r) => r.tokens.map((t) => t.value))));
+  const before = oldFiles.filter(isSql).sort(byRunOrder).map((f) => ctx.read(f) ?? '');
+  const isApproved = ({ file, sha256 }) => !fresh.has(file) || ctx.config.exceptions.some((e) => e.rule === 'migration-safety' && matchGlob(file, e.file) && e.sha256 === sha256 && !isExpired(e, new Date()));
+  const reviewed = reviewMigrations(files.map((file) => ({ file, text: ctx.read(file) ?? '' })), before).map((m) => ({ ...m, approved: isApproved(m) }));
+  const names = new Set(reviewed.filter((m) => m.approved).flatMap((m) => m.risks.filter((r) => !renamedTable(r.tokens)).flatMap((r) => r.tokens.map((t) => t.value))));
+  const fates = tableFates(reviewed.flatMap((m) => m.statements.map(({ tokens }) => ({ tokens, approved: m.approved }))), [...filled.keys()]);
+
+  // Bảng bị xóa rồi dựng lại cùng tên thì so với bảng dựng lại; chỉ đổi tên thì so với tên mới.
+  const place = (table, { now, dropApproved }) => (dropApproved === null ? now : table);
+  const moved = new Map([...fates].map(([table, fate]) => [table, after.get(place(table, fate))]).filter(([, rows]) => rows));
+  const changes = changedRows(filled, moved);
+  const out = changes.map(({ table, changed, gone }) => {
+    const { now, dropApproved } = fates.get(table);
+    const named = `bảng "${table}"${now === table ? '' : ` (đã đổi tên thành "${now}")`}`;
+    const bare = (name) => name.split('.').at(-1);
+    return {
+      message: gone ? `${named} mất cùng ${changed} dòng` : `${named}: ${changed} trên ${filled.get(table).rows.length} dòng cũ bị mất hoặc bị sửa nội dung`,
+      approved: gone || dropApproved !== null ? dropApproved === true : names.has(bare(table)) || names.has(bare(now)),
+    };
+  });
+  for (const [table, { now, renameApproved, dropApproved }] of fates) {
+    if (now === table || dropApproved !== null || !moved.has(table)) continue;
+    const intact = !changes.some((c) => c.table === table);
+    out.push({ message: `bảng "${table}" đổi tên thành "${now}"${intact ? `, còn đủ ${filled.get(table).rows.length} dòng cũ` : ''}`, approved: renameApproved });
+  }
+  return out;
 }
 
 const shortList = (list) => [...list.slice(0, MAX_SHOWN), ...(list.length > MAX_SHOWN ? [`… còn ${list.length - MAX_SHOWN} chỗ nữa`] : [])].map((l) => `    ${l}`).join('\n');
@@ -69,11 +95,9 @@ async function trial({ ctx, pg, old, id, databases, add, note, timeoutMs }) {
   const upgrade = await run(apply, root, used);
   if (upgrade) add(`migration không chạy được trên bảng đã có dữ liệu: ${upgrade}`, 'Thêm cột trống được hoặc có mặc định, dọn dữ liệu cũ vi phạm trước rồi mới thêm ràng buộc.');
   else {
-    const approved = approvedNames(ctx, listFilesAt(root, old.sha), isSql);
-    for (const { table, changed, gone } of changedRows(filled, await readTables(pg, used))) {
-      const what = gone ? `bảng "${table}" mất cùng ${changed} dòng` : `bảng "${table}": ${changed} trên ${filled.get(table).rows.length} dòng cũ bị mất hoặc bị sửa nội dung`;
-      if (approved.has(table.split('.').at(-1))) note(`${what}, do lệnh đã được duyệt`);
-      else add(`${what} sau khi nâng cấp`, 'Giữ nguyên dữ liệu cũ: ghi vào cột mới thay vì sửa cột cũ.');
+    for (const { message, approved } of rowChanges({ ctx, oldFiles: listFilesAt(root, old.sha), isSql, filled, after: await readTables(pg, used) })) {
+      if (approved) note(`${message}, do lệnh đã được duyệt`);
+      else add(`${message} sau khi nâng cấp`, 'Giữ nguyên bảng và dữ liệu cũ: ghi vào chỗ mới, lần phát hành sau mới bỏ chỗ cũ.');
     }
   }
 
