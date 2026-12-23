@@ -6,10 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { runTree } from '../lib/evidence-run.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
 import { cellNotes, judgeCells, middlewareNotes, routeProblems } from '../lib/permission-judge.mjs';
 import { ALLOWED_ALL, compareTables, parseTable } from '../lib/permission-table.mjs';
-import { runShell } from '../lib/run.mjs';
+import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 
 const RUNNER = fileURLToPath(new URL('../permissions/run.mjs', import.meta.url));
 const TIMEOUT_MS = 10 * 60 * 1000;
@@ -22,21 +23,21 @@ function readResult(file, run) {
 }
 
 /** Chạy bộ ghi bằng lệnh của repo. Trả { data } hoặc { problem }. */
-function record(root, { table, setup, command }) {
+async function record(root, { table, setup, command }, timeoutMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-quyen-'));
   const out = path.join(dir, 'ket-qua.json');
   const run = randomBytes(8).toString('hex');
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
-  Object.assign(env, {
+  const env = {
+    ...repoEnv([root]),
     HARNESS_PERMISSIONS_RUN: run, HARNESS_PERMISSIONS_OUT: out,
     HARNESS_PERMISSIONS_SETUP: path.join(root, setup), HARNESS_PERMISSIONS_TABLE: path.join(root, table),
-  });
+  };
   try {
-    const r = runShell(`${command} "${RUNNER}"`, { cwd: root, env, timeoutMs: TIMEOUT_MS });
+    const r = await runTree(`${command} "${RUNNER}"`, { cwd: root, env, timeoutMs });
     const data = readResult(out, run);
-    if (data && r.code === 0) return { data };
-    const why = r.timedOut ? `chạy quá ${TIMEOUT_MS / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}, không có kết quả của lần chạy này`;
-    return { problem: [`lệnh "${maskSecrets(command)}" ${why}`, ...outputExcerpt(r.stdout), ...outputExcerpt(r.stderr)].join('\n') };
+    if (data && r.code === 0 && !r.timedOut) return { data };
+    const why = r.timedOut ? `chạy quá ${timeoutMs / 60000} phút` : `thoát mã ${r.code ?? r.error?.code}, không có kết quả của lần chạy này`;
+    return { problem: [`lệnh "${maskSecrets(command)}" ${why}`, ...outputExcerpt(r.output)].join('\n') };
   } finally {
     if (fs.existsSync(out)) fs.unlinkSync(out);
     fs.rmdirSync(dir);
@@ -58,7 +59,8 @@ export default {
   id: 'permissions',
   title: 'Ai thấy gì',
   modes: ['fast', 'full'],
-  async run(ctx) {
+  /** timeoutMs chỉ để test; lõi luôn gọi với một tham số. */
+  async run(ctx, { timeoutMs = TIMEOUT_MS } = {}) {
     const permissions = ctx.config.heavy?.permissions;
     if (!permissions) return { status: 'not-applicable', reason: 'harness.json không khai heavy.permissions' };
     const file = permissions.table;
@@ -70,9 +72,9 @@ export default {
     const notes = notesFor(ctx, file, table);
     if (ctx.mode === 'fast') return { status: 'deferred', reason: `${table.rows.length} đường chờ thử trên app thật`, notes };
 
-    const { data, problem } = record(ctx.root, permissions);
+    const { data, problem } = await record(ctx.root, permissions, timeoutMs);
     const broken = problem ?? (data.errors.length ? maskSecrets(data.errors.join('; ')) : null);
-    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.` }]), notes };
+    if (broken) return { ...fail([{ file: permissions.setup, message: `không thử được bảng quyền: ${broken}`, fix: `Chạy được tệp này trước: sửa ${permissions.setup} hoặc heavy.permissions.command.${blockedHint(broken)}` }]), notes };
     notes.push(...[...cellNotes(table, data.calls), ...middlewareNotes(data)].map((n) => ({ file, ...n })));
     const findings = [...routeProblems(table.rows, data), ...judgeCells(table, data.calls)];
     return { ...(findings.length ? fail(findings) : { status: 'ok', reason: `${data.calls.length} ô đã thử` }), notes };

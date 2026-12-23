@@ -10,10 +10,15 @@ function hunks(ctx, { status, path, oldPath }) {
   if (status === 'A') return [{ before: [], after: range(1, toLines(ctx.read(path) ?? '').length) }];
   if (status === 'D') return [{ before: range(1, toLines(ctx.readBase(path) ?? '').length), after: [] }];
   const names = [...new Set([oldPath ?? path, path])];
-  const r = git(ctx.root, ['diff', '-U0', '-M', '-l5000', '--no-color', '--no-ext-diff', '--ignore-cr-at-eol', ctx.base.sha, '--', ...names]);
+  // --text: một ký tự NUL hay dòng "-diff" trong .gitattributes là git coi tệp là nhị phân và không in đoạn nào.
+  const r = git(ctx.root, ['diff', '-U0', '-M', '-l5000', '--text', '--no-textconv', '--no-color', '--no-ext-diff', '--ignore-cr-at-eol', ctx.base.sha, '--', ...names]);
   if (r.code !== 0) throw new Error(`git diff lỗi: ${r.stderr.trim()}`);
-  return [...r.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
+  const found = [...r.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)]
     .map(([, a, b, c, d]) => ({ before: range(Number(a), Number(b ?? 1)), after: range(Number(c), Number(d ?? 1)) }));
+  if (found.length) return found;
+  // Hai bên khác nhau mà không đọc được đoạn nào thì không biết dòng nào đổi: coi như đổi cả tệp, không im lặng.
+  const [before, after] = [toLines(ctx.readBase(oldPath ?? path) ?? ''), toLines(ctx.read(path) ?? '')];
+  return before.join('\n') === after.join('\n') ? [] : [{ before: range(1, before.length), after: range(1, after.length) }];
 }
 
 const words = (line) => line.match(/[\p{L}\p{N}_$]+/gu) ?? [];

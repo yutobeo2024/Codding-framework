@@ -17,20 +17,24 @@ function configAt(root, sha) {
  * Chọn bản cũ để so. Trả { sha, config, name, note } hoặc { reason } khi không có bản nào dùng được.
  * Phải là thẻ phát hành chứ không chỉ là nhánh chính: PR trước bỏ code dùng cột, PR này xóa cột, cả hai cùng nằm
  * trong một lần phát hành thì so với nhánh chính vẫn xanh trong khi bản đang chạy hỏng.
+ * added: các migration đang xét. Thẻ đã chứa một trong số đó thì không phải bản cũ: so với nó là so bản mới với chính nó.
  */
-export function pickOldVersion(root, baseSha, released) {
-  const tags = git(root, ['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)', `refs/tags/${released}`]);
-  const tag = tags.stdout.split('\n')[0].trim();
-  const why = [];
+export function pickOldVersion(root, baseSha, released, added = []) {
+  const tags = git(root, ['for-each-ref', '--sort=-creatordate', '--format=%(refname:short)', `refs/tags/${released}`]).stdout.split('\n').map((t) => t.trim()).filter(Boolean);
+  const commitOf = (tag) => git(root, ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).stdout.trim();
+  const at = tags.findIndex((tag) => { const sha = commitOf(tag); return !added.some((file) => showFile(root, sha, file) !== null); });
+  const tag = tags[at];
+  const skipped = at < 0 ? tags : tags.slice(0, at);
+  const why = skipped.length ? [`bỏ qua thẻ ${skipped.join(', ')} vì đã chứa migration đang xét`] : [];
   if (tag) {
-    const sha = git(root, ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).stdout.trim();
+    const sha = commitOf(tag);
     const config = configAt(root, sha);
-    if (config?.heavy?.migrate) return { sha, config, name: `bản phát hành ${tag}`, note: null };
+    if (config?.heavy?.migrate) return { sha, config, name: `bản phát hành ${tag}`, note: why[0] ?? null };
     why.push(`bản phát hành ${tag} chưa khai heavy.migrate nên không có lệnh dựng dữ liệu cũ`);
-  } else why.push(`chưa có thẻ phát hành nào khớp "${released}"`);
+  } else why.push(`chưa có thẻ phát hành nào ${skipped.length ? 'trước đó' : `khớp "${released}"`}`);
   const config = configAt(root, baseSha);
-  if (config?.heavy?.migrate) return { sha: baseSha, config, name: 'bản ở nhánh chính', note: `${why[0]}; chỉ chứng minh được là lùi được một PR` };
-  return { reason: `${why[0]}; bản ở nhánh chính cũng chưa khai heavy.migrate` };
+  if (config?.heavy?.migrate) return { sha: baseSha, config, name: 'bản ở nhánh chính', note: `${why.join('; ')}; chỉ chứng minh được là lùi được một PR` };
+  return { reason: `${why.join('; ')}; bản ở nhánh chính cũng chưa khai heavy.migrate` };
 }
 
 /** Các bản chép còn sót từ lần bị ngắt. */

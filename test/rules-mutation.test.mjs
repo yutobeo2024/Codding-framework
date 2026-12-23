@@ -4,10 +4,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { buildContext } from '../core/check.mjs';
 import rule from '../core/rules/mutation.mjs';
-import { toRanges } from '../core/lib/changed-lines.mjs';
+import { changedLines, toRanges } from '../core/lib/changed-lines.mjs';
+import { parseConfig } from '../core/lib/config.mjs';
+import { resolveBase } from '../core/lib/git.mjs';
+import { contentId } from '../core/lib/heavy.mjs';
 import { commitAll, gitIn, write } from './helpers.mjs';
 import { branchRepo, messages, runRule } from './run-rule.mjs';
+
+function contextOf(root) {
+  const { config } = parseConfig(fs.readFileSync(path.join(root, 'harness.json'), 'utf8'));
+  return buildContext({ root, mode: 'full', ci: false, config, base: resolveBase(root, { mode: 'full', mainBranches: ['main'] }) });
+}
 
 const TOOL = `import fs from 'node:fs';
 fs.writeFileSync('duoc-giao.txt', process.env.HARNESS_MUTATE + '\\n' + Boolean(process.env.DATABASE_URL_TEST ?? process.env.DATABASE_URL));
@@ -39,7 +48,7 @@ async function check(now, mutants, { before = { 'src/a.ts': OLD }, source = now,
   if (mutants) write(root, { 'bao-cao.json': { schemaVersion: '1.0', files: source === null ? {} : { 'src/a.ts': { language: 'typescript', source, mutants } } } });
   const r = await runRule(rule, root, { mode });
   const given = path.join(root, 'duoc-giao.txt');
-  return { ...r, text: messages(r.findings), noteText: messages(r.notes), given: fs.existsSync(given) ? fs.readFileSync(given, 'utf8') : null };
+  return { ...r, root, text: messages(r.findings), noteText: messages(r.notes), given: fs.existsSync(given) ? fs.readFileSync(given, 'utf8') : null };
 }
 
 const STRICTER = OLD.replace('days > MAX', 'days > MAX || days < 0');
@@ -171,6 +180,56 @@ test('mốc chưa khai heavy.mutation (vừa cài hoặc vừa bật): chưa áp
     assert.match(r.reason, /bản trước chưa khai heavy\.mutation/);
   }
   for (const old of [{ version: '1.0.0', ...CONFIG }, '{ hỏng']) assert.equal((await from(old)).status, 'fail');
+});
+
+test('git coi tệp là nhị phân: vẫn đo đúng dòng đổi', async () => {
+  const nul = (text) => `const SEP = '\0';\n${text}`;
+  const inside = await check(nul(STRICTER), [mutant(nul(STRICTER), 4, 'days < 0', 'false', 'Survived')], { before: { 'src/a.ts': nul(OLD) } });
+  assert.equal(inside.given, 'src/a.ts:4-4\nfalse');
+  assert.match(inside.text, /src\/a\.ts:4 đổi "days < 0"/);
+  const byAttribute = await check(STRICTER, [mutant(STRICTER, 3, 'days < 0', 'false', 'Survived')], { before: { 'src/a.ts': OLD, '.gitattributes': '*.ts -diff\n' } });
+  assert.match(byAttribute.text, /src\/a\.ts:3 đổi "days < 0"/);
+});
+
+test('tệp đổi mà không đọc được đoạn nào: coi như đổi cả tệp; chỉ đổi kiểu xuống dòng thì không', () => {
+  const change = { status: 'M', path: 'a.ts' };
+  // Kho không có tệp này nên git không trả đoạn nào, dù hai bên khác nhau.
+  const lines = (now, before) => changedLines({ root: process.cwd(), base: { sha: 'HEAD' }, read: () => now, readBase: () => before }, change);
+  assert.deepEqual(lines('let a = 1;\nlet b = 2;\n', 'xoa(moi);\n'), { after: [1, 2], removed: [1] });
+  assert.deepEqual(lines('let a = 1;\r\n', 'let a = 1;\n'), { after: [], removed: [] });
+});
+
+test('đường dẫn có ký tự đặc biệt của mẫu: giao cả tệp bằng mẫu khớp đúng nó, vẫn chỉ chấm dòng đổi', async () => {
+  const files = ['src/app/[id]/a.ts', 'src/app/{ma}/b.ts', 'src/app/(nhom)/c.ts', 'src/app/[...duong]/+(x).ts'];
+  const root = branchRepo({ '.gitignore': IGNORED, 'cong-cu.mjs': TOOL, ...Object.fromEntries(files.map((f) => [f, OLD])) }, CONFIG);
+  write(root, Object.fromEntries(files.map((f) => [f, STRICTER])));
+  commitAll(root);
+  const mutants = [mutant(STRICTER, 3, 'days < 0', 'false', 'Survived'), mutant(STRICTER, 4, 'role', '""', 'Survived')];
+  write(root, { 'bao-cao.json': { schemaVersion: '1.0', files: Object.fromEntries(files.map((f) => [f, { language: 'typescript', source: STRICTER, mutants }])) } });
+  const r = await runRule(rule, root);
+  const given = fs.readFileSync(path.join(root, 'duoc-giao.txt'), 'utf8').split('\n').slice(0, -1);
+  assert.deepEqual(given.sort(), ['src/app/(nhom)/c.ts:3-3', 'src/app/?...duong?/??x?.ts', 'src/app/?id?/a.ts', 'src/app/?ma?/b.ts'].sort());
+  assert.equal(r.findings.length, 4, messages(r.findings));
+});
+
+test('repo có test tranh nhau: chỗ không test nhanh nào chạy qua thì người soát phân xử được, chưa phân xử thì còn chờ', async () => {
+  const none = [mutant(STRICTER, 3, 'days < 0', 'false', 'NoCoverage')];
+  const more = { 'src/a.pg.test.ts': 'x' };
+  const r = await check(STRICTER, none, { more });
+  assert.equal(r.status, 'ok', r.text);
+  assert.equal(r.notes.length, 1);
+  assert.match(r.noteText, /src\/a\.ts:3 không test nhanh nào chạy qua chỗ này: đổi "days < 0" thành "false" thì chưa biết test nào bắt được\. Người soát phân xử \[mã/);
+  assert.match(r.notes[0].site, /^[0-9a-f]{10}$/, 'còn site thì luật review còn chặn');
+  assert.match(r.reason, /1 chỗ chờ người soát/);
+
+  const root = r.root;
+  const id = contentId(contextOf(root));
+  write(root, { 'soat/a.md': `Mã nội dung: ${id}\n\n## Tệp Nặng chưa xem\nKhông có\n\n## Phân xử\n| Mã | Kết luận | Dòng quyết định | Lý do |\n|---|---|---|---|\n| ${r.notes[0].site} | vô hại | src/a.ts:3 | test Postgres giữ |\n` });
+  commitAll(root);
+  const judged = await runRule(rule, root);
+  assert.equal(judged.status, 'ok');
+  assert.equal(judged.notes[0].site, undefined, messages(judged.notes));
+  assert.match(judged.reason, /1 chỗ người soát ghi vô hại/);
 });
 
 test('gộp dòng liền nhau thành dải', () => {

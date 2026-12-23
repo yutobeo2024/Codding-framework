@@ -6,11 +6,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { pickOldVersion } from '../core/lib/old-version.mjs';
 import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
+import { tableFates } from '../core/lib/sql-schema.mjs';
+import { sqlStatements } from '../core/lib/sql.mjs';
 import rule from '../core/rules/migration-rollback.mjs';
 import { sqlHash } from '../core/rules/migration-safety.mjs';
 import { EXAMPLE, exampleRepo, runRule as runOnExample } from './feature-repo.mjs';
-import { CONFIG, commitAll, gitIn, makeRepo, write } from './helpers.mjs';
+import { CONFIG, commitAll, gitIn, gone, makeRepo, tmpDir, write } from './helpers.mjs';
 import { messages, runRule } from './run-rule.mjs';
 
 const URL_TEST = process.env.DATABASE_URL_TEST;
@@ -139,6 +142,40 @@ test('lệnh sửa dữ liệu đã được duyệt đúng mã băm: in số d�
   assert.equal((await check(root)).status, 'fail', 'thêm lệnh thì lời duyệt cũ hết tác dụng');
 });
 
+test('duyệt đổi tên bảng không phải là duyệt xóa bảng; chỉ đổi tên thì nói rõ dòng cũ còn đủ', async () => {
+  const rename = 'alter table loans rename to loans_old;\ncreate table loans_moi (id int primary key, device int, due_on date, old_note text);\ncreate view loans as select * from loans_moi;';
+  const drop = 'drop table loans_old;';
+  const allow = (file, sql) => ({ rule: 'migration-safety', file: `drizzle/${file}.sql`, sha256: sqlHash(sql), reason: 'x', expires: '2099-01-01', approvedBy: 'chủ dự án' });
+  const root = repo(FILES, { exceptions: [allow('0001_ten', rename), allow('0002_xoa', `${drop}\n`)] });
+  write(root, { 'drizzle/0001_ten.sql': rename, 'drizzle/meta/_journal.json': journal(entry('0001_ten', 200)) });
+  commitAll(root);
+  const renamed = await check(root);
+  assert.equal(renamed.status, 'ok', renamed.text);
+  assert.match(renamed.noteText, /bảng "loans" đổi tên thành "loans_old", còn đủ 2 dòng cũ, do lệnh đã được duyệt/);
+
+  const both = { 'drizzle/meta/_journal.json': journal(entry('0001_ten', 200), entry('0002_xoa', 300)) };
+  write(root, { ...both, 'drizzle/0002_xoa.sql': drop });
+  commitAll(root);
+  const sneaky = await check(root);
+  assert.equal(sneaky.status, 'fail', sneaky.noteText);
+  assert.match(sneaky.text, /bảng "loans" \(đã đổi tên thành "loans_old"\) mất cùng 2 dòng/);
+
+  write(root, { 'drizzle/0002_xoa.sql': `${drop}\n` });
+  commitAll(root);
+  const allowed = await check(root);
+  assert.equal(allowed.status, 'ok', allowed.text);
+  assert.match(allowed.noteText, /mất cùng 2 dòng, do lệnh đã được duyệt/);
+});
+
+test('số phận của bảng cũ: theo tên mới, lệnh xóa nào, đã duyệt chưa; dựng lại bảng cùng tên vẫn tính là đã xóa', () => {
+  const fate = (list) => tableFates(list.flatMap(([sql, approved]) => sqlStatements(sql).map(({ tokens }) => ({ tokens, approved }))), ['a', 'app.b']);
+  assert.deepEqual(fate([]).get('a'), { now: 'a', renameApproved: true, dropApproved: null });
+  assert.deepEqual(fate([['alter table a rename to x', true], ['alter table x rename to y', false]]).get('a'), { now: 'y', renameApproved: false, dropApproved: null });
+  assert.deepEqual(fate([['alter table app.b rename to c; drop table if exists app.c cascade', true]]).get('app.b'), { now: 'app.c', renameApproved: true, dropApproved: true });
+  assert.equal(fate([['create table n (id int); drop table a; alter table n rename to a; drop table a', false]]).get('a').dropApproved, false);
+  assert.equal(fate([['drop table a', true], ['create table a (id int); drop table a', false]]).get('a').dropApproved, true);
+});
+
 test('bỏ dùng cột rồi xóa cột: cùng một lần phát hành thì đỏ, ở lần sau thì xanh', async () => {
   const root = repo();
   gitIn(root, 'tag', 'v1');
@@ -156,6 +193,45 @@ test('bỏ dùng cột rồi xóa cột: cùng một lần phát hành thì đ�
   const next = await check(root);
   assert.equal(next.status, 'ok', next.text);
   assert.match(next.reason, /bản phát hành v2/);
+});
+
+test('thẻ phát hành đã chứa chính migration đang xét: bỏ qua, so với thẻ trước đó và nói ra', async () => {
+  const root = repo();
+  gitIn(root, 'tag', 'v1.0.0');
+  addMigration(root, 'alter table loans rename column old_note to note;');
+  // Bản mới tự sửa theo cột mới, nên so nó với chính nó thì lúc nào cũng xanh.
+  write(root, { 'db/use.mjs': USE('note') });
+  commitAll(root);
+  process.env.GIT_COMMITTER_DATE = '2099-01-01T00:00:00Z';
+  try { gitIn(root, '-c', 'tag.gpgSign=false', 'tag', '-a', '-m', 'v1.1.0', 'v1.1.0'); } finally { delete process.env.GIT_COMMITTER_DATE; }
+  const r = await check(root);
+  assert.match(r.text, /bản phát hành v1\.0\.0 chạy sai trên cấu trúc mới/, r.reason);
+  assert.match(r.noteText, /bỏ qua thẻ v1\.1\.0 vì đã chứa migration đang xét/);
+
+  gitIn(root, 'tag', '-d', 'v1.0.0');
+  assert.match(pickOldVersion(root, gitIn(root, 'rev-parse', 'main'), 'v*', ['drizzle/0001_moi.sql']).note, /bỏ qua thẻ v1\.1\.0.*chỉ chứng minh được là lùi được một PR/);
+});
+
+test('test của bản cũ hỏng sẵn, không do migration: chưa kiểm được kèm lý do, không đổ cho migration', async () => {
+  // Tệp sinh ra bị git bỏ qua nên bản chép không có, như mã do Prisma sinh.
+  const ignored = { '.gitignore': 'node_modules\nsinh-ra.mjs\n' };
+  const fast = repo({ ...FILES, ...ignored, 'db/fast.mjs': "await import('../sinh-ra.mjs');\nprocess.exit(0);\n" });
+  write(fast, { 'sinh-ra.mjs': 'export {};\n' });
+  addMigration(fast, 'alter table loans add column note text;');
+  const a = await check(fast);
+  assert.equal(a.status, 'unchecked', a.text);
+  assert.match(a.reason, /test nhanh của bản ở nhánh chính hỏng sẵn trên cấu trúc cũ/);
+  assert.match(a.noteText, /sinh-ra\.mjs/);
+  assert.ok(!fs.existsSync(path.join(fast, '.harness-moc')), 'bản chép đối chứng cũng phải được dọn');
+
+  // Test Postgres hỏng sẵn, mà test nhanh lại hỏng thật vì migration: vẫn đỏ, và nói cả phần chưa kiểm được.
+  const both = repo({ ...FILES, 'db/pg-test.mjs': "throw new Error('hỏng từ trước');\n" });
+  addMigration(both, 'alter table loans rename column old_note to note;');
+  const b = await check(both);
+  assert.equal(b.status, 'fail');
+  assert.match(b.text, /test nhanh của nó/);
+  assert.doesNotMatch(b.text, /test Postgres của nó/);
+  assert.match(b.noteText, /test Postgres của bản ở nhánh chính hỏng sẵn trên cấu trúc cũ[\s\S]*hỏng từ trước/);
 });
 
 test('còn sót từ lần bị ngắt: nêu tên, không tự xóa', async () => {
@@ -183,6 +259,34 @@ test('chưa thử được thì không bao giờ là đạt', async () => {
   const far = await withUrl('postgres://u:mat-khau-that@db.example.invalid/app');
   assert.match(far.text, /trỏ sang máy khác/);
   assert.doesNotMatch(far.text, /mat-khau-that|example\.invalid/);
+});
+
+test('.env ở gốc repo có địa chỉ thật: mọi lệnh vẫn chỉ nối tới cơ sở dữ liệu thử, dù code ưu tiên DATABASE_URL', async () => {
+  const log = path.join(tmpDir('nhat-ky'), 'da-noi.txt');
+  // Địa chỉ giả, không tồn tại. Gặp nó thì lệnh chỉ ghi lại rồi thoát, không nối.
+  const head = `import { appendFileSync } from 'node:fs';
+try { process.loadEnvFile('.env'); } catch { /* bản chép không có tệp này */ }
+const url = process.env.DATABASE_URL ?? process.env.DATABASE_URL_TEST;
+appendFileSync(${JSON.stringify(log)}, new URL(url).pathname.replace(/_[0-9a-f]{8}$/, '') + '\\n');
+if (url.includes('CSDL-THAT')) process.exit(0);
+`;
+  const useUrl = (file) => head + FILES[file].replace('process.env.DATABASE_URL_TEST', 'url');
+  const root = repo({ ...FILES, '.gitignore': 'node_modules\n.env\n', 'db/migrate.mjs': useUrl('db/migrate.mjs'), 'db/seed.mjs': useUrl('db/seed.mjs'), 'db/pg-test.mjs': useUrl('db/pg-test.mjs') });
+  write(root, { '.env': 'DATABASE_URL=postgres://gia@127.0.0.1:1/CSDL-THAT\n' });
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await check(root);
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cu', 'cu', 'cu', 'trang', 'trang'].map((n) => `/harness_thu_${n}`));
+  assert.equal(r.status, 'ok', r.text);
+});
+
+test('lệnh treo: hết giờ thì dọn cả tiến trình con, không để nó giữ cơ sở dữ liệu thử', async () => {
+  const pid = path.join(tmpDir('nhat-ky'), 'ma.txt');
+  const child = `require("fs").writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setTimeout(() => {}, 30000)`;
+  const root = repo({ ...FILES, 'db/seed.mjs': `import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['-e', ${JSON.stringify(child)}]);\n` });
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await runRule({ ...rule, run: (ctx) => rule.run(ctx, { timeoutMs: 6000 }) }, root);
+  assert.match(messages(r.findings), /seed\.mjs" chạy quá/);
+  assert.ok(await gone(Number(fs.readFileSync(pid, 'utf8'))), 'tiến trình con vẫn chạy tiếp');
 });
 
 test('không có gì để thử thì nói đúng như vậy', async () => {

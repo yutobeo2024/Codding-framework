@@ -12,6 +12,7 @@ import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib
 import { codeVersion, git } from '../lib/git.mjs';
 import { declaredBefore, isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { blockedHint } from '../lib/repo-env.mjs';
 import { alarmsOf, isOutdated } from '../lib/review-alarms.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 import { parseResult } from '../lib/second-report.mjs';
@@ -123,7 +124,7 @@ function reuseFindings(files, read, dir) {
 function runFindings({ data, problem, result, command }) {
   const tail = outputExcerpt(result.output).join('\n');
   const shown = maskSecrets(command);
-  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix }];
+  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix: fix + blockedHint(result.output) }];
   if (result.timedOut) return finding(`lệnh chạy quá lâu nên đã bị dừng: ${shown}\n${tail}`, 'Chạy lại lệnh này để xem nó kẹt ở đâu.');
   if (problem) {
     return finding(`${problem}. Lệnh "${shown}" thoát mã ${result.code ?? result.error?.code}\n${tail}`,

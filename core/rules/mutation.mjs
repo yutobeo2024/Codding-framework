@@ -8,7 +8,8 @@ import { changedLines, toLines, toRanges } from '../lib/changed-lines.mjs';
 import { runTree } from '../lib/evidence-run.mjs';
 import { declaredBefore } from '../lib/heavy.mjs';
 import { judgeFile, reportProblem, sameSource } from '../lib/mutation-judge.mjs';
-import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { concurrentTestFiles, maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { blockedHint, repoEnv } from '../lib/repo-env.mjs';
 import { verdictBook } from '../lib/review-report.mjs';
 import { lineSite } from '../lib/site-id.mjs';
 import { isJs } from '../lib/source.mjs';
@@ -29,13 +30,22 @@ function heavyCode(ctx) {
     .filter((f) => f.after.length || f.removed.length);
 }
 
+/**
+ * Các mục giao cho công cụ: "src/a.ts:3-5". StrykerJS từ chối cả lượt đo khi một tên có ký tự của mẫu đi kèm dải dòng,
+ * mà Next.js, SvelteKit, Astro đều đặt tên đường như [id]. Tệp đó thì giao cả tệp, mỗi ký tự đặc biệt thay bằng "?":
+ * dấu \ không dùng được để thoát ký tự trên Windows. Luật vốn chỉ chấm các dòng vừa đổi nên giao thừa chỉ tốn giờ.
+ */
+function toMutate({ file, after }) {
+  if (/[*?[\]{}]|[!+@]\(/.test(file)) return [file.replace(/[*?[\]{}()!+@]/g, '?')];
+  return toRanges(after).map(([a, b]) => `${file}:${a}-${b}`);
+}
+
 /** Chạy công cụ của repo. Trả { report }, { timedOut } hoặc { problem }. */
 async function runTool(root, command, mutate, timeoutMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-test-'));
   const out = path.join(dir, 'ket-qua.json');
   // Nhiều lượt test chạy song song nên không đưa Postgres dùng chung vào: chúng sẽ giẫm lên nhau.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|DATABASE_URL_TEST|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
-  Object.assign(env, { HARNESS_MUTATE: mutate.join('\n'), HARNESS_MUTATION_OUT: out });
+  const env = { ...repoEnv([root], { test: 'hide' }), HARNESS_MUTATE: mutate.join('\n'), HARNESS_MUTATION_OUT: out };
   try {
     const r = await runTree(command, { cwd: root, env, timeoutMs });
     if (r.timedOut) return { timedOut: true };
@@ -82,9 +92,9 @@ export default {
 
     const code = targets.filter((t) => isJs(t.file) && t.after.length);
     const minutes = ctx.ci ? MINUTES.ci : MINUTES.local;
-    const mutate = code.flatMap((t) => toRanges(t.after).map(([a, b]) => `${t.file}:${a}-${b}`));
+    const mutate = code.flatMap(toMutate);
     const { report, timedOut, problem } = code.length ? await runTool(ctx.root, mutation.command, mutate, timeoutMs ?? minutes * 60_000) : { report: { files: {} } };
-    const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: 'Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.' }] });
+    const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: `Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.${blockedHint(message)}` }] });
     if (problem) return broken(code[0].file, `không thử được độ mạnh của test: ${problem}`);
     if (timedOut) {
       // Cùng loại mã với dòng không có cách làm sai, để lời phân xử ở máy còn dùng được khi CI chạy đủ giờ.
@@ -94,6 +104,7 @@ export default {
     }
 
     const entries = new Map(Object.entries(report.files).map(([f, e]) => [f.replaceAll('\\', '/'), e]));
+    const slowTests = concurrentTestFiles(ctx).length > 0;
     let caught = 0;
     for (const t of targets) {
       const source = ctx.read(t.file);
@@ -103,6 +114,8 @@ export default {
       const r = judgeFile({ file: t.file, source, lines: t.after, entry, errorClasses: mutation.errorClasses });
       caught += r.caught;
       for (const m of r.weak) {
+        // Test Postgres không chạy trong lượt đo này, nên "không test nào chạy qua" có thể là oan: để người soát phân xử.
+        if (m.status === 'NoCoverage' && slowTests) { ask(t.file, m.line, m.site, `không test nhanh nào chạy qua chỗ này: đổi ${quote(m.from)} thành ${quote(m.to)} thì chưa biết test nào bắt được`); continue; }
         const what = m.status === 'NoCoverage' ? 'không test nào chạy qua chỗ này' : `đổi ${quote(m.from)} thành ${quote(m.to)} mà test vẫn xanh`;
         // Không test nào chạy qua thì chưa có gì để phân xử: phải có test.
         const verdict = m.status === 'Survived' ? verdictOf(m.site) : null;

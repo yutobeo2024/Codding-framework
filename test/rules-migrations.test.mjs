@@ -57,6 +57,22 @@ test('mục lục: sửa, bớt, chèn giữa, xóa tệp, hỏng JSON đều đ
   await red({ version: '7' });
 });
 
+test('mục mới có thời điểm không sau mọi mục cũ: đỏ, vì bản đã chạy các mục cũ sẽ bỏ qua nó', async () => {
+  const add = (...entries) => run({ 'drizzle/0002_c.sql': "INSERT INTO orders VALUES (1);\n", [J]: journal(entry(0, '0000_a'), entry(1, '0001_b'), ...entries) });
+  for (const when of [entry(1).when, entry(0).when - 5]) {
+    const r = await add({ ...entry(2, '0002_c'), when });
+    assert.equal(r.status, 'fail', String(when));
+    assert.match(messages(r.findings), /"0002_c".*bỏ qua/);
+    assert.match(r.findings[0].fix, /tạo lại/);
+  }
+  // Hai mục cùng mới, lộn thứ tự với nhau: nâng cấp một lượt thì cả hai vẫn chạy, nên chỉ nêu.
+  const swapped = await add({ ...entry(2, '0002_c'), when: entry(9).when }, { ...entry(3, '0003_d'), when: entry(5).when });
+  assert.equal(swapped.status, 'ok', messages(swapped.findings));
+  assert.match(messages(swapped.notes), /"0003_d".*"0002_c"/);
+  // Mục lục không ghi thời điểm, hay các mục cũ vốn đã lộn xộn: không suy đoán.
+  assert.equal((await add({ idx: 2, tag: '0002_c' })).status, 'ok');
+});
+
 test('mục lục: chỉ đổi thứ tự trường, khoảng trắng hay phần đầu tệp thì không đỏ', async () => {
   const flip = (e) => Object.fromEntries(Object.entries(e).reverse());
   assert.equal((await run({ [J]: JSON.stringify(journal(flip(entry(0, '0000_a')), entry(1, '0001_b'))) })).status, 'ok');

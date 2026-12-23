@@ -263,12 +263,12 @@ Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cộ
 - **App chặt hơn bảng** (bị từ chối ở ô được phép, hay trả rỗng) vẫn là đỏ, nhưng cách sửa không bao giờ bảo nới quyền trong code: có thể chính bảng ghi sai, phải hỏi chủ dự án.
 - Đường đọc phải trả ra dấu hiệu của chủ, hoặc `shared`, cho người đối chứng. Không thấy dấu hiệu nào thì đỏ: khi đó "không lộ" không chứng minh được gì.
 
-Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Lệnh không nhận `DATABASE_URL`.
+Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Cơ sở dữ liệu: xem "Lệnh của repo và cơ sở dữ liệu".
 
 ### Độ mạnh của test (`mutation`)
 | Biến môi trường | Nghĩa |
 |---|---|
-| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu |
+| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu. Tên có ký tự đặc biệt của mẫu (`[id]`, `{}`, `@(…)`…) thì giao cả tệp, ký tự đó thành `?`: `src/?id?/a.ts`. StrykerJS không nhận mẫu kèm dải dòng **[đo]** |
 | `HARNESS_MUTATION_OUT` | Tệp JSON phải ghi, theo định dạng báo cáo mutation-testing (`schemaVersion`, `files[].source`, `files[].mutants[]`) |
 
 Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate` và `jsonReporter.fileName` trong `stryker.config.mjs`.
@@ -276,7 +276,8 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 | `status` của một chỗ | Nghĩa |
 |---|---|
 | `Killed`, `Timeout` | Test bắt được |
-| `NoCoverage`, `Survived` | Đỏ; `Survived` gỡ được bằng lời phân xử của người soát |
+| `Survived` | Đỏ; gỡ được bằng lời phân xử của người soát |
+| `NoCoverage` | Đỏ, phải có test. Repo có tệp khớp `concurrentTests` thì phải phân xử: lượt đo không chạy test Postgres, nên máy chỉ biết "không test nhanh nào chạy qua" |
 | `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
 | `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
 
@@ -285,9 +286,10 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 - Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
 - `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nhưng cũng chỉ trên phần vừa đổi so với mốc; mục `kiem-du` nói thẳng điều đó trên trang và chữ in ra.
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
+- Tệp mà git coi là nhị phân (có ký tự NUL, hoặc `.gitattributes` ghi `-diff`) vẫn so theo dòng. Hai bản khác nhau mà không đọc được đoạn nào thì coi như đổi cả tệp.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
-- Lệnh không nhận `DATABASE_URL` lẫn `DATABASE_URL_TEST`: nhiều lượt test chạy song song sẽ giẫm lên nhau.
+- `DATABASE_URL_TEST` của lệnh là chuỗi rỗng, để test chờ Postgres tự bỏ qua: nhiều lượt test chạy song song sẽ giẫm lên nhau.
 - Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
 - Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
 
@@ -308,31 +310,37 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - **`--launch` không theo mốc.** Phần phải soát là **mọi tệp Nặng đang có**, và phải có một báo cáo ghi `wholeId(ctx)`: mã tính cùng cách trên toàn bộ phần đó. Vừa bật mức Nặng, đã gộp, hay repo chỉ có một commit đều không được miễn. Báo cáo commit từ lúc nào cũng được, còn hiệu lực tới khi một tệp Nặng đổi. Thiếu thì đỏ, lời báo in mã phải ghi, tên tệp và cách làm. Báo cáo của riêng thay đổi đang xét không đủ, nhưng lời phân xử trong đó vẫn dùng được cho `mutation`. `--launch` in mã toàn bộ ở đầu kết quả, không in mã của phần vừa đổi.
 - `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
 - Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
-- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì không bao giờ. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
+- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì chỉ khi repo có tệp khớp `concurrentTests`. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
 - **`review` đọc kết quả của `mutation`** qua `ctx.results` (kết quả các luật đã chạy trước, do `check.mjs` gán), mỗi ghi chú còn `site` thành một lỗi. Khai `heavy.mutation` mà không thấy kết quả đó là đỏ.
 - **Đã gộp** thì `review` trả `ok`: CI đang ở nhánh `mainBranches[0]`, hoặc máy đang ở nhánh đó không còn commit chưa đẩy (`base.kind` là `parent`) và phần Nặng không có tệp nào đang sửa dở. Repo không có `origin` thì máy không biết commit ở nhánh chính đã qua PR hay chưa, nên coi là đã gộp và nói rõ là có thể chưa ai soát. Có `origin` thì cũng chỉ nói báo cáo được đòi ở PR, không nói là đã kiểm. Khi đó `mutation` nhận lời phân xử của mọi báo cáo trong thay đổi, vì một lần đẩy có thể gồm nhiều PR.
 - Không nhận ngoại lệ: một dòng sẽ miễn cả việc soát. Khai ngoại lệ cho `review` là `harness.json` sai.
 - Máy chỉ biết có báo cáo và báo cáo còn mới. Người soát có độc lập thật hay không thì máy không biết, và kết quả nói đúng như vậy.
 
 ### Migration có đường lùi (`migrate`)
-- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
+- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL`, và mọi biến trong `.env` là địa chỉ Postgres, cũng trỏ về đó. Test nhanh của bản cũ không nhận cơ sở dữ liệu nào. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
 - Repo có package ngoài gốc thì phép thử lùi không chạy. Thay đổi nào vừa thêm package như vậy thì `guard-files` nói thẳng là phép thử này bị tắt.
-- **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
+- **Bản cũ** là thẻ phát hành mới nhất khớp `released` mà chưa chứa migration đang xét; thẻ bị bỏ qua được nêu tên. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
+- Luật `migrations` (mọi repo có `journal`, cả ở `--fast`) đỏ khi mục mới trong mục lục ghi thời điểm không sau mọi mục cũ: Drizzle sẽ bỏ qua nó mà không báo **[đọc code]**, và migration chỉ có dữ liệu thì so cấu trúc không thấy. Các mục cùng mới mà lộn thứ tự với nhau thì chỉ ghi chú, vì chúng chạy chung một lượt.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 
-`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt.
+`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt. Các tệp được đọc lần lượt theo tên:
+- Bảng vừa tạo trong cùng thay đổi thì sửa, xóa, gắn trigger thế nào cũng được. Bảng cũ đổi tên thì tên mới vẫn là bảng cũ.
+- Không phải duyệt: `BEGIN`/`COMMIT`, bảng tạm, `CREATE MATERIALIZED VIEW`, `CREATE POLICY` (trên bảng cũ thì ghi chú để người xem). `GRANT` và `TRUNCATE … CASCADE` luôn phải duyệt; `SET DEFAULT NULL` cũng vậy, trừ khi biết chắc cột trống được.
+- Mã băm duyệt cả tệp, nên tệp có nhiều lệnh phải duyệt thì mỗi lệnh một lỗi và dòng cách sửa kể đủ các dòng.
 
 `migration-rollback` chạy ở `--full`, ở `--fast` trả `deferred`:
 
 | Bước | Đỏ khi |
 |---|---|
 | Dựng bản cũ cùng dữ liệu giả, rồi nâng cấp | Migration không chạy được trên bảng đã có dòng |
-| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng |
+| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng. Bảng đổi tên thì so theo tên mới. Mất cả bảng thì chỉ lệnh `DROP TABLE` đã duyệt mới giải thích được |
 | Chạy mọi migration từ trắng, so hai cấu trúc | Khác nhau, tức là có migration bị bỏ qua |
 | `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
 
+- Test bản cũ đỏ thì chạy lại đúng lệnh đó trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn: `unchecked` kèm lý do, không tính là lỗi của migration. Lệnh test phải tự chạy được từ bản chép sạch của git, nên bước sinh mã phải nằm trong lệnh.
 - Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
+- Mỗi lệnh có trần 10 phút, như ở `permissions`: quá giờ là đỏ, và cả cây tiến trình của lệnh bị dừng.
 - Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
@@ -438,7 +446,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 
 ### `harness.json`
 `"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
-- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không nhận `DATABASE_URL`.
+- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không thấy cơ sở dữ liệu trong `.env`.
 - Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
 
 ### `ra-mat.md`
@@ -459,6 +467,19 @@ Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý 
 `| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
 - Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
 - Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
+
+## Lệnh của repo và cơ sở dữ liệu
+Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`, `permissions`, `mutation`, `migration-rollback`, và lệnh test của `--launch`) lấy môi trường từ `repoEnv` trong `core/lib/repo-env.mjs`. Hàm này **đặt đè** chứ không gỡ: biến trống thì thư viện nạp `.env` điền ngay địa chỉ thật vào.
+
+| Biến | Lệnh nhận được |
+|---|---|
+| `DATABASE_URL` | `postgres://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Ở migration là đúng cơ sở dữ liệu thử |
+| Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
+| `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
+| `DATABASE_URL_TEST` | Giữ của người gọi; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
+
+- Lệnh hỏng vì gặp địa chỉ chặn thì dòng cách sửa nói ra. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
+- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

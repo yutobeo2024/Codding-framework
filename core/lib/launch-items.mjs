@@ -14,6 +14,7 @@ import { fullItem } from './launch-full.mjs';
 import { ageNote } from './launch-words.mjs';
 import { maskSecrets, outputExcerpt } from './packages.mjs';
 import { comparePersonalData, parsePersonalData, readSchema } from './personal-data.mjs';
+import { repoEnv } from './repo-env.mjs';
 import { runFile, runShell } from './run.mjs';
 
 const TEST_ITEMS = {
@@ -170,7 +171,7 @@ async function runTests({ root, launch }) {
   const quoted = `"${out.replaceAll('\\', '/')}"`;
   const command = launch.command.replaceAll('"{out}"', quoted).replaceAll('{out}', quoted);
   // Không đưa địa chỉ cơ sở dữ liệu thật cho test.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|GIT_(DIR|INDEX_FILE|WORK_TREE|PREFIX))$/i.test(k)));
+  const env = repoEnv([root]);
   try {
     const r = await runTree(command, { cwd: root, env, timeoutMs: 15 * 60 * 1000 });
     const shown = maskSecrets(launch.command);
