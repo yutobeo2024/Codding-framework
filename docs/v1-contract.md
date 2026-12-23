@@ -256,11 +256,11 @@ Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cộ
 - Hàm trong `requests` **không được biết đang gọi bằng vai nào**: biết thì có thể đưa mã sai cho riêng "Người dùng khác" và ô `không` đạt giả.
 - Người làm đối chứng là `Chủ của dữ liệu` nếu ô của họ được phép, không thì vai được phép đầu tiên. Không vai nào được phép thì không có đối chứng: đỏ.
 - Lời gọi bị từ chối: so đường đọc lại **của người làm đối chứng** trước và sau, phải y như nhau; cùng lời gọi đó do người đối chứng gọi thì ít nhất một đường đọc lại phải đổi. Vì vậy đồng hồ trong dữ liệu giả phải cố định.
-- Đường ghi mà **vai khác chủ** được gọi: bộ ghi đọc lại `readBack` thêm một lượt **bằng chủ của dữ liệu**, trước và sau, vì người khác đọc lại chỉ thấy dữ liệu của chính họ. Lời đáp có `shared` mà không có dấu hiệu nào của chủ thì không tính là dữ liệu của chủ.
+- Đường ghi mà **vai khác chủ** được gọi: bộ ghi đọc lại `readBack` thêm một lượt **bằng chủ của dữ liệu**, trước và sau, vì người khác đọc lại chỉ thấy dữ liệu của chính họ. Lời đáp có `shared` mà không có dấu hiệu nào của chủ thì không tính là dữ liệu của chủ; ở ô `chỉ của mình` mà chỗ đó có đổi thì ghi chú "Cần anh xem" kể tên.
 
 | Ô của vai khác chủ, đường ghi | Đạt khi |
 |---|---|
-| `chỉ của mình` | Bị từ chối (401, 403, 404) hay thành công đều được, miễn dữ liệu của chủ y nguyên. Dữ liệu của chủ đổi là đỏ. Chủ không đọc lại được thì đỏ, vì không biết có đổi không |
+| `chỉ của mình` | Bị từ chối (401, 403, 404) hay thành công đều được, miễn dữ liệu của chủ y nguyên. Dữ liệu của chủ đổi là đỏ. Chủ không đọc lại được, hoặc không đường đọc lại nào có dấu hiệu của chủ, thì đỏ là chưa thử được. Trường tự đổi mỗi lần đọc cũng gây đỏ, dòng cách sửa có nhắc |
 | `được` | Thành công. Dữ liệu của chủ đổi thì không đỏ, nhưng có ghi chú "Cần anh xem" ở mọi lần `--full` |
 | `được, gồm dữ liệu của người khác` | Thành công; bảng đã nói rõ nên không ghi chú thêm |
 
@@ -327,7 +327,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
 - Repo có package ngoài gốc thì phép thử lùi không chạy. Thay đổi nào vừa thêm package như vậy thì `guard-files` nói thẳng là phép thử này bị tắt.
 - **Bản cũ** là thẻ phát hành mới nhất khớp `released` mà chưa chứa migration đang xét; thẻ bị bỏ qua được nêu tên. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
-- Luật `migrations` (mọi repo có `journal`, cả ở `--fast`) đỏ khi mục mới trong mục lục ghi thời điểm không sau mọi mục cũ: Drizzle sẽ bỏ qua nó mà không báo **[đọc code]**, và migration chỉ có dữ liệu thì so cấu trúc không thấy. Các mục cùng mới mà lộn thứ tự với nhau thì chỉ ghi chú, vì chúng chạy chung một lượt.
+- Luật `migrations` (mọi repo có `journal`, cả ở `--fast`) đỏ khi mục mới trong mục lục ghi thời điểm không sau mọi mục cũ: Drizzle sẽ bỏ qua nó mà không báo **[đọc code]**, và migration chỉ có dữ liệu thì so cấu trúc không thấy. Các mục cùng mới mà lộn thứ tự với nhau thì chỉ ghi chú, vì chúng chạy chung một lượt. Mục cũ ghi thời điểm ở tương lai thì tạo lại không hết đỏ: cách sửa nói rõ số phải ghi vào `when` của mục mới.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 
 `migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt. Các tệp được đọc lần lượt theo tên:
@@ -344,10 +344,10 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 | Chạy mọi migration từ trắng, so hai cấu trúc | Khác nhau, tức là có migration bị bỏ qua |
 | `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
 
-- Test bản cũ đỏ thì chạy lại đúng lệnh đó trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn: `unchecked` kèm lý do, không tính là lỗi của migration. Lệnh test phải tự chạy được từ bản chép sạch của git, nên bước sinh mã phải nằm trong lệnh.
+- Test bản cũ đỏ thì chạy lại đúng lệnh đó trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn: `unchecked` kèm lý do, không tính là lỗi của migration. Lệnh test phải tự chạy được từ bản chép sạch của git, nên bước sinh mã phải nằm trong lệnh. Lối ra duy nhất là phát hành riêng bản vá test trước (so với nhánh chính thì gộp trước), rồi mới thêm migration; ngoại lệ không che được ca này.
 - Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
 - Mỗi lệnh có trần 10 phút, như ở `permissions`: quá giờ là đỏ, và cả cây tiến trình của lệnh bị dừng.
-- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ sót từ lần bị ngắt chỉ được nêu tên.
+- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ có từ trước chỉ được nêu tên: có thể là của lần kiểm khác đang chạy.
 - Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
 - Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
 
@@ -481,13 +481,14 @@ Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`,
 
 | Biến | Lệnh nhận được |
 |---|---|
-| `DATABASE_URL` | `postgres://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Ở migration là đúng cơ sở dữ liệu thử |
+| `DATABASE_URL` | `<giao thức>://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Giao thức lấy theo giá trị do môi trường đặt, rồi tới `.env`, rồi tới tệp mẫu (`.env.example`); không biết thì `postgres`. SQLite (`file:`, `sqlite:`, đường dẫn tệp) thì là một tệp tạm trống, mỗi lệnh một tệp, dọn khi `check` thoát; `:memory:` để nguyên. Ở migration là đúng cơ sở dữ liệu thử |
 | Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
 | `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
-| `DATABASE_URL_TEST` | Giữ của người gọi; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
+| `DATABASE_URL_TEST` | Giữ của người gọi. Ở `postgres-tests` là một cơ sở dữ liệu trống vừa tạo; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
 
-- Lệnh hỏng vì gặp địa chỉ chặn thì dòng cách sửa nói ra. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
-- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được.
+- `postgres-tests` tạo cho mỗi package một cơ sở dữ liệu `harness_pgtest_<mã>` rồi bỏ đi, cả khi hỏng hay quá giờ. Test phải tự dựng cấu trúc, và tài khoản trong `DATABASE_URL_TEST` cần quyền tạo cơ sở dữ liệu. Repo không cài `pg`, hay địa chỉ không phải Postgres ở máy này, thì chạy thẳng như trước và có ghi chú.
+- Lệnh hỏng mà có biến đã bị đặt đè thì dòng cách sửa luôn nói ra: tên biến, và nó đến từ môi trường hay từ tệp nào. Test dùng SQLite thì lệnh phải tự chạy migration trước. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
+- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được. Cũng lọt nguyên giá trị thật, trừ tên `DATABASE_URL`: biến khác (`POSTGRES_URL`, `DIRECT_URL`) có sẵn trong môi trường mà không ghi trong `.env`; tên tình cờ có chữ `TEST` (`LATEST_DATABASE_URL`); giá trị ghép từ biến khác (`"${E}"`); giao thức lạ như `prisma+postgres://`, `jdbc:postgresql://`.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

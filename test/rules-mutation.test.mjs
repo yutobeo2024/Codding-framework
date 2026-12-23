@@ -241,6 +241,13 @@ test('tệp test tranh nhau rỗng, chỉ có chú thích, hay có chữ mà kh�
   }
 });
 
+test('công cụ hỏng mà .env có địa chỉ đã bị đặt đè: cách sửa nói ra tên biến, không in giá trị', async () => {
+  const r = await check(STRICTER, null, { more: { '.env': 'DATABASE_URL=mysql://may-that.invalid/kho\n' } });
+  assert.equal(r.status, 'fail');
+  assert.match(r.findings[0].fix, /đã đặt đè DATABASE_URL \(trong \.env\)/);
+  assert.doesNotMatch(JSON.stringify(r.findings), /may-that/);
+});
+
 test('gộp dòng liền nhau thành dải', () => {
   assert.deepEqual(toRanges([3, 4, 5, 9]), [[3, 5], [9, 9]]);
   assert.deepEqual(toRanges([]), []);

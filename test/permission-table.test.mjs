@@ -147,6 +147,32 @@ test('đường ghi, ô "chỉ của mình": dữ liệu của chủ đổi là 
   assert.match(judged(OWN_WRITE, ownWrite(reply(200), free)), /DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI/, 'chưa khai là dùng chung thì phải đỏ');
 });
 
+test('ô "chỉ của mình" mà đường đọc lại chỉ có dữ liệu dùng chung: chưa thử được; có đổi mà bỏ qua vì shared thì nêu tên', () => {
+  const table = parseTable(`${HEAD}${OWN_WRITE}`);
+  const device = { before: [reply(200, 'KINH đang mượn')], after: [reply(200, 'KINH rảnh')] };
+  const still = { ...device, after: device.before };
+  const shared = { shared: ['KINH'] };
+  for (const [owner, name] of [[device, 'máy đổi tình trạng'], [still, 'máy y nguyên']]) {
+    for (const code of [200, 404]) assert.match(judged(OWN_WRITE, ownWrite(reply(code), owner, shared)), /Người dùng khác: .*chưa thử được.*dấu hiệu của chủ/, `${name}, mã ${code}`);
+  }
+  // Thêm đường có tên chủ nhưng không chứa thứ bị đổi: máy không kết luận được nên phải đưa cho người xem.
+  const withMe = { before: [...device.before, ...kept.before], after: [...device.after, ...kept.after] };
+  assert.equal(judged(OWN_WRITE, ownWrite(reply(200), withMe, shared)), '');
+  const [note, ...rest] = cellNotes(table, ownWrite(reply(200), withMe, shared));
+  assert.match(note.message, /^Cần anh xem: Sửa hồ sơ .*"Người dùng khác".*"KINH".*shared/);
+  assert.deepEqual([note.line, rest], [3, []]);
+  assert.deepEqual(cellNotes(table, ownWrite(reply(404), { before: withMe.before, after: withMe.before }, shared)), [], 'không đổi gì thì không nêu');
+});
+
+test('dữ liệu đọc lại đã đổi: cách sửa nhắc khả năng trường tự đổi mỗi lần đọc', () => {
+  const fixOf = (rows, calls) => judgeCells(parseTable(`${HEAD}${rows}`), calls).map((f) => f.fix).join('\n');
+  for (const text of [fixOf(OWN_WRITE, ownWrite(reply(404), lost)), fixOf(GIVE, swap(goodWrite, OTHER, { after: closed }))]) {
+    assert.match(text, /tự đổi mỗi lần đọc/);
+    assert.match(text, /readBack/);
+  }
+  assert.doesNotMatch(fixOf(LIST, swap(goodRead, GUEST, { reply: reply(401, 'MAY-CUA-AN') })), /tự đổi/);
+});
+
 test('ô "được" ở đường ghi mà dữ liệu của chủ đổi: không đỏ, nhưng nêu cho chủ dự án xem', () => {
   const table = parseTable(`${HEAD}${OWN_WRITE.replace('| chỉ của mình |\n', '| được |\n')}`);
   assert.deepEqual(judgeCells(table, ownWrite(reply(200), lost)), []);

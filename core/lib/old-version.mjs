@@ -14,7 +14,7 @@ function configAt(root, sha) {
 }
 
 /**
- * Chọn bản cũ để so. Trả { sha, config, name, note } hoặc { reason } khi không có bản nào dùng được.
+ * Chọn bản cũ để so. Trả { sha, config, tag, name, note }, không có tag khi so với nhánh chính, hoặc { reason } khi không có bản nào dùng được.
  * Phải là thẻ phát hành chứ không chỉ là nhánh chính: PR trước bỏ code dùng cột, PR này xóa cột, cả hai cùng nằm
  * trong một lần phát hành thì so với nhánh chính vẫn xanh trong khi bản đang chạy hỏng.
  * added: các migration đang xét. Thẻ đã chứa một trong số đó thì không phải bản cũ: so với nó là so bản mới với chính nó.
@@ -29,7 +29,7 @@ export function pickOldVersion(root, baseSha, released, added = []) {
   if (tag) {
     const sha = commitOf(tag);
     const config = configAt(root, sha);
-    if (config?.heavy?.migrate) return { sha, config, name: `bản phát hành ${tag}`, note: why[0] ?? null };
+    if (config?.heavy?.migrate) return { sha, config, tag, name: `bản phát hành ${tag}`, note: why[0] ?? null };
     why.push(`bản phát hành ${tag} chưa khai heavy.migrate nên không có lệnh dựng dữ liệu cũ`);
   } else why.push(`chưa có thẻ phát hành nào ${skipped.length ? 'trước đó' : `khớp "${released}"`}`);
   const config = configAt(root, baseSha);

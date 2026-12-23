@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { pickOldVersion } from '../core/lib/old-version.mjs';
-import { changedRows, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
+import { changedRows, leftoverMessage, loadPg, urlProblem } from '../core/lib/pg-temp.mjs';
 import { tableFates } from '../core/lib/sql-schema.mjs';
 import { sqlStatements } from '../core/lib/sql.mjs';
 import rule from '../core/rules/migration-rollback.mjs';
@@ -232,6 +232,33 @@ test('test của bản cũ hỏng sẵn, không do migration: chưa kiểm đư�
   assert.match(b.text, /test nhanh của nó/);
   assert.doesNotMatch(b.text, /test Postgres của nó/);
   assert.match(b.noteText, /test Postgres của bản ở nhánh chính hỏng sẵn trên cấu trúc cũ[\s\S]*hỏng từ trước/);
+});
+
+test('test ở bản phát hành hỏng sẵn: nói thẳng phải phát hành bản vá test trước, và làm đúng vậy thì đạt', async () => {
+  const root = makeRepo({ ...FILES, 'db/fast.mjs': "throw new Error('test này hỏng từ khi phát hành');\n" }, config());
+  fs.symlinkSync(path.join(EXAMPLE, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  gitIn(root, 'tag', 'v1.0.0');
+  gitIn(root, 'switch', '-q', '-c', 'feat/x');
+  write(root, { 'db/fast.mjs': FILES['db/fast.mjs'] });
+  addMigration(root, 'alter table loans add column note text;');
+  const stuck = await check(root);
+  assert.equal(stuck.status, 'unchecked', stuck.text);
+  for (const text of [stuck.reason, stuck.noteText]) assert.match(text, /phát hành riêng bản vá test trước.*thẻ mới.*rồi mới thêm migration/);
+  assert.match(stuck.noteText, /sửa test ở nhánh này không có tác dụng/);
+
+  gitIn(root, 'switch', '-q', 'main');
+  write(root, { 'db/fast.mjs': FILES['db/fast.mjs'] });
+  commitAll(root);
+  gitIn(root, 'tag', 'v1.0.1');
+  gitIn(root, 'switch', '-q', '-c', 'feat/y');
+  addMigration(root, 'alter table loans add column note text;');
+  const r = await check(root);
+  assert.equal(r.status, 'ok', `${r.text}\n${r.noteText}`);
+  assert.match(r.reason, /v1\.0\.1/);
+});
+
+test('đồ thử có từ trước: nói có thể của lần kiểm đang chạy, không xui xóa', () => {
+  assert.match(leftoverMessage(['a', 'b']), /có thể của lần kiểm đang chạy.*máy không tự xóa: a, b$/);
 });
 
 test('còn sót từ lần bị ngắt: nêu tên, không tự xóa', async () => {

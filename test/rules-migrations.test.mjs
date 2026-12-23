@@ -73,6 +73,18 @@ test('mục mới có thời điểm không sau mọi mục cũ: đỏ, vì bả
   assert.equal((await add({ idx: 2, tag: '0002_c' })).status, 'ok');
 });
 
+test('mục cũ ghi thời điểm ở tương lai: chỉ rõ phải ghi when sau mục đó, vì tạo lại không hết đỏ; ghi đúng vậy thì xanh', async () => {
+  const future = Date.now() + 90 * 86_400_000;
+  const old = [entry(0, '0000_a'), { ...entry(1, '0001_b'), when: future }];
+  const add = (when) => compare(rule, { ...before, [J]: journal(...old) }, { 'drizzle/0002_c.sql': 'SELECT 1;\n', [J]: journal(...old, { ...entry(2, '0002_c'), when }) }, { config });
+  const { fix, message } = (await add(Date.now())).findings[0];
+  assert.match(message, /tương lai/);
+  assert.match(fix, new RegExp(`when.*"0002_c".*${future + 1}`));
+  assert.match(fix, /không sửa mục "0001_b"/i);
+  assert.doesNotMatch(fix, /rồi tạo lại để/);
+  assert.equal((await add(future + 1)).status, 'ok');
+});
+
 test('mục lục: chỉ đổi thứ tự trường, khoảng trắng hay phần đầu tệp thì không đỏ', async () => {
   const flip = (e) => Object.fromEntries(Object.entries(e).reverse());
   assert.equal((await run({ [J]: JSON.stringify(journal(flip(entry(0, '0000_a')), entry(1, '0001_b'))) })).status, 'ok');

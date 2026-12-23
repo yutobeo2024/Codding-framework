@@ -95,7 +95,7 @@ export default {
     const minutes = ctx.ci ? MINUTES.ci : MINUTES.local;
     const mutate = code.flatMap(toMutate);
     const { report, timedOut, problem } = code.length ? await runTool(ctx.root, mutation.command, mutate, timeoutMs ?? minutes * 60_000) : { report: { files: {} } };
-    const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: `Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.${blockedHint(message)}` }] });
+    const broken = (file, message) => ({ status: 'fail', notes, findings: [{ file, message, fix: `Chạy được lệnh heavy.mutation.command trước; test phải xanh khi chưa làm sai gì.${blockedHint(message, [ctx.root])}` }] });
     if (problem) return broken(code[0].file, `không thử được độ mạnh của test: ${problem}`);
     if (timedOut) {
       // Cùng loại mã với dòng không có cách làm sai, để lời phân xử ở máy còn dùng được khi CI chạy đủ giờ.
