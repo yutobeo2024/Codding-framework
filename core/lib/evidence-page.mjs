@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 import { FRAME, imagePath } from './evidence-judge.mjs';
 import { cutOff, forbiddenOutside, missingOnScreen } from './examples.mjs';
+import { STATE } from './second-report.mjs';
 
 export const VERDICT = { pass: 'ĐẠT', fail: 'KHÔNG ĐẠT', missing: 'CHƯA ĐỦ BẰNG CHỨNG' };
 const SCREEN_NAME = { 'may-tinh': 'Máy tính', 'dien-thoai': 'Điện thoại' };
@@ -144,8 +145,33 @@ function reviewLine({ heavyId, reviews }) {
 
 const reviewSection = ({ reviews }) => (reviews.length ? `<div id="${REVIEW}">${section('Báo cáo của người soát', reviews.map((r) => `<h3><code>${esc(r.file)}</code>${r.old ? ` ${tag('missing', 'soát bản cũ')}` : ''}</h3><div class="text">${esc(r.text)}</div>`))}</div>` : '');
 
+const SECOND = 'nguoi-soat-thu-hai';
+const secondSays = ({ problem, state, reason, findings }) => {
+  if (problem) return `tệp kết quả hỏng nên không đọc được (${problem})`;
+  if (state === STATE.unread) return `chưa soát được: ${reason}`;
+  return findings.length ? `${findings.length} nghi ngờ` : 'đã đọc và không nêu gì';
+};
+const secondLine = ({ second }) => (second ? `<p class="meta"><a href="#${SECOND}">Người soát thứ hai</a> (Codex, một máy khác): ${esc(secondSays(second))}. Lời của máy, chưa kiểm chứng, không ảnh hưởng tới kết luận ở trên.</p>` : '');
+
+/** Lời của Codex là dữ liệu chưa tin: chữ nào cũng qua esc, không dựng liên kết từ đó. */
+function secondSection({ second }) {
+  if (!second) return '';
+  const { file, stale, findings = [], unsent = [], remarks = [] } = second;
+  const say = (text) => `<p class="note">${esc(text)}</p>`;
+  return `<div id="${SECOND}">${section('Người soát thứ hai (Codex)', [
+    `<p><code>${esc(file)}</code>: ${esc(secondSays(second))}.</p>`,
+    '<p>Đây là góp ý của máy, chưa kiểm chứng, không ảnh hưởng tới kết luận của trang. Nó không thay được người soát.</p>',
+    ...(second.state === STATE.clean ? ['<p>Không nêu gì không có nghĩa là không còn lỗi.</p>'] : []),
+    ...(stale ? [say('Có tệp code đã đổi sau khi Codex đọc.')] : []),
+    ...findings.map((f) => `<div class="example"><h3>Nghi ngờ mức ${esc(f.severity)} <span class="meta">[mã ${esc(f.code)}]</span></h3><p class="meta">Ở ${esc(f.place)}</p><div class="text">${esc(f.what)}</div></div>`),
+    ...unsent.map((u) => say(`Chưa đưa cho Codex: ${u}`)),
+    ...remarks.map((r) => say(`Lưu ý: ${r}`)),
+  ])}</div>`;
+}
+
 /**
- * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, heavyId, reviews, out, run: { at, commit, dirty, command, ms, tool } }.
+ * second: kết quả của người soát thứ hai cho đúng bản này, { file, stale, ...parseResult().result } hoặc { file, problem }; không có thì null.
+ * model: { name, title, screens, examples, items, problems, notes, changes, isNew, oldName, heavyId, reviews, second, out, run: { at, commit, dirty, command, ms, tool } }.
  * heavyId: mã nội dung khi thay đổi này phải có báo cáo soát, không thì null. reviews: [{ file, text, old }], old là báo cáo của bản khác.
  * problems là lỗi của việc này, kể cả lỗi chung (example null). Trả { html, verdict, passed }.
  */
@@ -160,6 +186,7 @@ export function taskPage(model) {
     `<div class="verdict ${verdict}">${VERDICT[verdict]}: ${passed} trên ${model.examples.length} ví dụ đạt</div>`,
     verdict === 'pass' ? '<p>Chỉ tính các ví dụ đã viết. Điều chưa có ví dụ thì máy chưa kiểm.</p>' : '',
     reviewLine(model),
+    secondLine(model),
     `<p class="meta">Chạy lúc ${esc(when(at))}, ${esc(version)}. ${dirty ? `<strong>Có ${dirty} tệp sửa dở chưa lưu vào bản code này.</strong>` : 'Không có tệp sửa dở.'}</p>`,
     ...general,
     attention(model),
@@ -167,6 +194,7 @@ export function taskPage(model) {
     section('Điều không được xảy ra', model.examples.filter((e) => e.id[0] === 'K').map((e) => example(model, e))),
     ...model.screens.slice(1).map((s) => otherScreen(model, s)),
     reviewSection(model),
+    secondSection(model),
     section('Cho kỹ sư', [`<p class="meta">Lệnh: <code>${esc(command ?? 'chưa chạy')}</code><br>Thời gian: ${ms === null ? 'không đo được' : seconds(ms)}<br>Công cụ: ${esc(tool ?? 'không rõ')}<br>Việc: <code>${esc(model.name)}</code></p>`]),
   ];
   return { html: shell(`${VERDICT[verdict]}: ${model.title}`, body.filter(Boolean).join('\n')), verdict, passed };
