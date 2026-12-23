@@ -59,7 +59,7 @@ export default {
     const mutation = ctx.config.heavy?.mutation;
     if (!mutation) return { status: 'not-applicable', reason: 'harness.json không khai heavy.mutation' };
     if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có dòng nào là vừa đổi' };
-    if (!declaredBefore(ctx, 'mutation')) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy.mutation; đo từ thay đổi kế tiếp' };
+    if (!ctx.launch && !declaredBefore(ctx, 'mutation')) return { status: 'not-applicable', reason: 'bản trước chưa khai heavy.mutation; đo từ thay đổi kế tiếp' };
     const targets = heavyCode(ctx);
     if (!targets.length) return { status: 'ok', reason: 'không có dòng code Nặng nào đổi' };
     const count = targets.reduce((n, t) => n + t.after.length + t.removed.length, 0);

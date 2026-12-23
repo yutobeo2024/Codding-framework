@@ -112,6 +112,34 @@ test('nhánh vừa bật mức Nặng: --full chưa đòi báo cáo soát, nhưn
   assert.equal(r.of['kiem-du'].state, 'missing');
 });
 
+test('vừa bật heavy.mutation: --full chưa đo, --launch vẫn đo, và nói vì sao lần đầu có thể đỏ nhiều; khai từ trước thì không nói', async () => {
+  const WHY = /vừa được bật[\s\S]*--full chưa[\s\S]*--launch vẫn[\s\S]*lần đầu có thể đỏ nhiều chỗ/;
+  const heavy = { ...SETTINGS.heavy, mutation: { command: 'node khong-co.mjs' } };
+  const rulesDir = rules();
+  fs.writeFileSync(path.join(rulesDir, 'mutation.mjs'), `export { default } from '${new URL('../core/rules/mutation.mjs', import.meta.url).href}';\n`);
+  const from = (before) => {
+    const root = repo({}, { heavy: before });
+    gitIn(root, 'switch', '-q', '-c', 'feat/x');
+    write(root, { 'harness.json': { ...CONFIG, ...SETTINGS, heavy }, 'src/tien.ts': 'export const FEE = 2;\n' });
+    commitAll(root);
+    return root;
+  };
+  for (const before of [null, SETTINGS.heavy]) {
+    const root = from(before);
+    const full = await runCheck({ root, mode: 'full', rulesDir });
+    assert.equal(full.exitCode, 0, full.text);
+    assert.doesNotMatch(full.text, WHY);
+    const r = await launch(root, { rulesDir });
+    assert.match(r.text, /LỖI \[mutation\] src\/tien\.ts: không thử được độ mạnh của test/);
+    assert.match(r.of['kiem-du'].reasons.join('\n'), WHY);
+    assert.match(r.html, WHY);
+    assert.doesNotMatch((await launch(root)).of['kiem-du'].reasons.join('\n'), WHY, 'không đỏ thì không cần giải thích');
+  }
+  const old = await launch(from(heavy), { rulesDir });
+  assert.equal(old.of['kiem-du'].state, 'missing');
+  assert.doesNotMatch(old.text, WHY);
+});
+
 test('không có ra-mat.md: mọi mục phần anh là thiếu; --full đỏ hay chưa kiểm thì mục kiem-du theo đó', async () => {
   const root = repo();
   const r = await launch(root);

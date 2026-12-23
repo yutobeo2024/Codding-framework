@@ -9,6 +9,7 @@ import { scan } from '../rules/secrets.mjs';
 import { runTree } from './evidence-run.mjs';
 import { git } from './git.mjs';
 import { matchGlob } from './glob.mjs';
+import { NEW_HEAVY } from './heavy.mjs';
 import { parseJUnit, testProblem } from './junit.mjs';
 import { maskSecrets, outputExcerpt } from './packages.mjs';
 import { comparePersonalData, parsePersonalData, readSchema } from './personal-data.mjs';
@@ -50,10 +51,16 @@ const sha = (value, size) => createHash('sha256').update(value).digest('hex').sl
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const at = (f, line) => `${f}${line ? `:${line}` : ''}`;
 
+const FIRST_LAUNCH = 'Mức Nặng (hoặc phần đo độ mạnh của test) vừa được bật, nên --full chưa xét code có sẵn. '
+  + '--launch vẫn xét, vì sau bước này là người dùng thật: phần Nặng phải có test giữ và có người soát. Vì vậy lần đầu có thể đỏ nhiều chỗ, kể cả ở code mẫu vừa cài. '
+  + 'Làm theo dòng "Cách sửa" của từng lỗi: thêm test, hoặc để người soát phân xử qua /sdlc:review.';
+
 function full({ exitCode, results }) {
   const names = (status) => results.filter((r) => r.status === status).map((r) => r.title).join(', ');
   if (exitCode === 0) return ok('--full xanh');
-  return names('fail') ? missing(`đang đỏ: ${names('fail')}`) : unchecked(`chưa kiểm được: ${names('unchecked')}`);
+  const stricter = results.some((r) => r.id === NEW_HEAVY) && results.some((r) => ['mutation', 'review'].includes(r.id) && ['fail', 'unchecked'].includes(r.status));
+  const why = stricter ? [FIRST_LAUNCH] : [];
+  return names('fail') ? missing(`đang đỏ: ${names('fail')}`, ...why) : unchecked(`chưa kiểm được: ${names('unchecked')}`, ...why);
 }
 
 function permissions({ results }) {

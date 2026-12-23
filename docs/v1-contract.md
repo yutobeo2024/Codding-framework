@@ -270,7 +270,7 @@ Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate
 `errorClasses`: bỏ qua đúng những chuỗi là tham số trực tiếp của `new <Lớp>(…)`. Chuỗi khác vẫn tính, kể cả chuỗi nằm sâu hơn trong tham số. Dòng chỉ còn chuỗi bị bỏ qua thì coi như chưa thử, vì mã lỗi trên dòng đó không ai làm sai.
 
 - Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
-- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo.
+- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nên lần ra mắt đầu có thể đỏ nhiều chỗ ở code có sẵn.
 - **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
 - Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
 - Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
@@ -398,7 +398,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 
 | Mã mục | Đạt khi |
 |---|---|
-| `kiem-du` | `--full` thoát 0 |
+| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng |
 | `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
 | `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
 | `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |

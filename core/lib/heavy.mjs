@@ -20,6 +20,9 @@ export function declaredBefore({ readBase }, part = null) {
   } catch { return true; }
 }
 
+/** Mục check.mjs thêm vào kết quả của --launch khi mức Nặng, hay phần đo test của nó, vừa bật: để giải thích vì sao đỏ. */
+export const NEW_HEAVY = 'heavy-new';
+
 const KINDS = {
   paths: 'chạm code về tiền, quyền hay dữ liệu khách',
   migration: 'đổi cấu trúc cơ sở dữ liệu',
