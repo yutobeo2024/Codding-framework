@@ -14,24 +14,6 @@ const SERIOUS_HEADING = /^#{1,6}\s+(?:\d+[.)]\s*)?\**(?:Quan trọng|Chặn gộ
 const NOTHING = /^[\s|:*·–—-]*(?:không (?:có|thấy|còn)|chưa thấy|0(?!\d))/i;
 const isFixed = (line) => /đã (?:sửa|vá)/i.test(line) && !/chưa (?:sửa|vá)|còn (?:lỗi|sót|hở)|một (?:nửa|phần)/i.test(line);
 
-/** Số phát hiện nặng chưa ghi là đã sửa. Dưới tiêu đề "Quan trọng" thì mỗi mục là một phát hiện, không có mục nào thì cả đoạn là một. */
-function seriousCount(text) {
-  let total = 0;
-  let group = null; // đang ở dưới tiêu đề: { items, words }
-  const close = () => { if (group) total += group.items || (group.words ? 1 : 0); group = null; };
-  for (const line of text.split(/\r?\n/)) {
-    if (/^#{1,6}\s/.test(line)) { close(); if (SERIOUS_HEADING.test(line)) group = { items: 0, words: 0 }; continue; }
-    if (!line.trim() || isFixed(line)) continue;
-    const mark = SERIOUS.exec(line);
-    if (group) {
-      if (NOTHING.test(line)) continue;
-      if (mark || /^(?:[-*+]|\d+[.)])\s/.test(line)) group.items++; else group.words++;
-    } else if (mark && !NOTHING.test(line.slice(mark.index + mark[0].length))) total++;
-  }
-  close();
-  return total;
-}
-
 /** "Không thấy chỗ nào còn lỗi chưa vá" là ổn; "Không push vì còn lỗi chưa vá" thì không. */
 const hasUnpatched = (text) => text.split(/[.!\n]/).some((s) => /chưa vá.*KHÔNG push/i.test(s) || (/còn lỗi chưa vá/i.test(s) && !/không (?:(?:thấy|có|phát hiện)\b.*)?\s*còn lỗi chưa vá/i.test(s)));
 
@@ -43,7 +25,7 @@ export function alarmsOf(text) {
   return [
     ...count(said('có hại'), 'chỗ có hại'),
     ...count(answers.filter((a) => a.said === 'tái hiện được').length, 'nghi ngờ tái hiện được'),
-    ...count(seriousCount(flat), 'phát hiện quan trọng'),
+    ...count(openFindings(flat).length, 'phát hiện quan trọng'),
     ...(hasUnpatched(flat) ? ['còn lỗi chưa vá'] : []),
     ...count(said('chưa rõ'), 'chỗ chưa rõ'),
     ...count(unread?.length ?? 0, 'tệp Nặng chưa xem'),
@@ -71,14 +53,21 @@ function under(lines, i) {
 }
 
 /**
- * Các phát hiện nặng chưa sửa, mỗi cái một câu. Chặt hơn seriousCount vì ở đây nó chặn việc ra mắt: nhận cả mức ghi ở tiêu đề
- * ("### 1. … · Quan trọng") và tiêu đề con dưới "## Quan trọng"; bù lại, nhận chữ "đã sửa" ở dòng dưới và ở tiêu đề bao ngoài.
+ * Các phát hiện nặng chưa sửa, mỗi cái một câu. Mức có thể ghi ở từng dòng, ở cuối tiêu đề ("### 1. … · Quan trọng"), hay ở
+ * tiêu đề nhóm "## Quan trọng": khi đó mỗi mục hay tiêu đề con là một phát hiện, không có mục nào thì cả đoạn là một.
+ * Chữ "đã sửa" nhận ở chính dòng đó, ở dòng riêng ngay dưới, và ở tiêu đề bao ngoài.
  */
 function openFindings(text) {
   const lines = text.split(/\r?\n/);
   const out = [];
-  const stack = []; // các tiêu đề đang bao dòng hiện tại: { level, fixed, group }
-  const close = (h) => { if (h.group && !h.group.items && h.group.first && !h.fixed) out.push(h.group.first); };
+  // Các tiêu đề đang bao dòng hiện tại: { level, fixed, group, item }. item: tiêu đề tự nó là một phát hiện; marks là các dòng
+  // bên trong lại ghi mức. Một dòng thì là nói lại chính nó, từ hai dòng thì mỗi dòng mới là một phát hiện.
+  const stack = [];
+  const close = ({ group, item, fixed }) => {
+    if (group && !group.items && group.first && !fixed) out.push(group.first);
+    if (item && !fixed) out.push(...(item.marks.length > 1 ? item.marks : [item.text]));
+  };
+  const report = (line) => { (stack.findLast((h) => h.item)?.item.marks ?? out).push(plain(line)); };
   lines.forEach((line, i) => {
     const level = headingLevel(line);
     const mark = SERIOUS.exec(line);
@@ -86,15 +75,18 @@ function openFindings(text) {
     if (level) {
       while (stack.length && stack.at(-1).level >= level) close(stack.pop());
       const parent = stack.at(-1);
-      const fixed = Boolean(parent?.fixed) || isFixed(line) || fixedIn(under(lines, i));
-      const isGroup = SERIOUS_HEADING.test(line);
-      const nothing = NOTHING.test(line.replace(/^#+/, ''));
-      if (!isGroup && !nothing && (marked || parent?.group)) {
-        if (parent?.group) parent.group.items++;
-        if (!fixed) out.push(plain(line));
+      const fixed = Boolean(parent?.fixed) || isFixed(line);
+      if (SERIOUS_HEADING.test(line)) {
+        // Trong một nhóm, từng mục tự ghi đã sửa hay chưa; một dòng "đã sửa" không được che cả nhóm.
+        stack.push({ level, fixed, group: { items: 0, first: null } });
+        return;
       }
-      // Trong một nhóm, từng mục tự ghi đã sửa hay chưa; một dòng "đã sửa" không được che cả nhóm.
-      stack.push(isGroup ? { level, fixed: Boolean(parent?.fixed) || isFixed(line), group: { items: 0, first: null } } : { level, fixed, group: null });
+      const isItem = !NOTHING.test(line.replace(/^#+/, '')) && (marked || Boolean(parent?.group));
+      if (isItem && parent?.group) parent.group.items++;
+      // Dòng thụt vào là của riêng mục chứa nó, không nói cho cả tiêu đề.
+      const settled = fixed || fixedIn(under(lines, i).filter((l) => !indentOf(l)));
+      if (isItem && !settled && stack.some((h) => h.item)) report(line);
+      stack.push({ level, fixed: settled, item: isItem && !stack.some((h) => h.item) ? { text: plain(line), marks: [] } : null });
       return;
     }
     const top = stack.at(-1);
@@ -103,7 +95,7 @@ function openFindings(text) {
     if (top?.group && NOTHING.test(line)) return;
     if (marked || (top?.group && isItem)) {
       if (top?.group) top.group.items++;
-      if (!fixedIn(under(lines, i))) out.push(plain(line));
+      if (!fixedIn(under(lines, i))) report(line);
     } else if (top?.group) top.group.first ??= plain(line);
   });
   while (stack.length) close(stack.pop());

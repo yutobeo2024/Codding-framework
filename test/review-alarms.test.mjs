@@ -19,6 +19,19 @@ test('phát hiện quan trọng viết khác mẫu: vẫn kêu, đếm đúng', 
   ]) assert.ok(alarmsOf(text).includes(`${n} phát hiện quan trọng`), `${text}→ ${JSON.stringify(alarmsOf(text))}`);
 });
 
+test('mức ghi ở tiêu đề, hay tiêu đề con dưới "Quan trọng": đếm đủ, không đếm hai lần; đã ghi sửa thì thôi', () => {
+  for (const [text, n] of [
+    ['### 1. Lộ phí · Quan trọng\nMở là thấy.\n\n### 2. Trả hộ · Chặn gộp\nx\n\n### 3. Chữ · Vặt\n', 2],
+    ['### 1. Lộ phí · Quan trọng\n- **Mức:** Quan trọng\n- `src/a.ts:3`\n', 1],
+    ['### 1. Lộ phí · Quan trọng\n#### Chỗ\n- `src/a.ts:3` · Quan trọng · lộ phí\n', 1],
+    ['### Tiền · Quan trọng\n- `src/a.ts:3` · Quan trọng · lộ phí\n- `src/b.ts:3` · Quan trọng · trả hộ\n', 2],
+    ['### Tiền · Quan trọng\n- `src/a.ts:3` · Quan trọng · lộ phí\n  - Đã sửa.\n- `src/b.ts:3` · Quan trọng · trả hộ\n', 1],
+    ['## Quan trọng\n### 1. Lộ phí · Quan trọng\nx\n### 2. Trả hộ\nx\n', 2],
+    ['### 1. Lộ phí · Quan trọng · đã sửa\n\n### 2. Trả hộ · Quan trọng\nĐã sửa.\n\n### 3. Quên hạn · Quan trọng\nChưa sửa.\n', 1],
+  ]) assert.ok(alarmsOf(text).includes(`${n} phát hiện quan trọng`), `${text}→ ${JSON.stringify(alarmsOf(text))}`);
+  assert.deepEqual(alarmsOf('### 1. Lộ phí · Quan trọng · đã sửa ở bản này\nThử lại không còn.\n'), []);
+});
+
 test('còn lỗi chưa vá: câu dặn của kho công khai cũng là kêu', () => {
   for (const text of ['Còn lỗi chưa vá, đã báo riêng.\n', 'Không push vì còn lỗi chưa vá.\n', 'Kho công khai mà còn `có hại` hoặc `tái hiện được` chưa vá thì KHÔNG push gì\n']) assert.ok(alarmsOf(text).includes('còn lỗi chưa vá'), text);
 });
