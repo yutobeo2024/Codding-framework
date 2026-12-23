@@ -70,7 +70,7 @@
       "stryker.config.mjs"
     ],
     "config": {
-      "paths": ["src/features/*/api/**", "src/features/*/data/**", "src/server/auth.ts"],
+      "paths": ["src/features/*/api/**", "src/features/*/data/**", "src/server/app.ts", "src/server/auth.ts"],
       "permissions": { "table": "quyen/bang.md", "setup": "quyen/dung.ts", "command": "node" },
       "mutation": { "command": "stryker run", "errorClasses": ["AppError"] },
       "migrate": { "apply": "node src/server/db/migrate.ts", "seed": "node src/server/db/seed-old.ts", "pgTest": "vitest run pg.test", "released": "v*" },

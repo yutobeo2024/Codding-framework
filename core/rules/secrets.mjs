@@ -2,6 +2,7 @@
 // --staged: phần đang git add. fast: thư mục làm việc. full: thêm các commit từ mốc tới nay.
 import { git } from '../lib/git.mjs';
 import { runFile } from '../lib/run.mjs';
+import { newSecretUrls } from '../lib/secret-url.mjs';
 
 const LEAKS_FOUND = 10; // mã riêng, vì mặc định gitleaks dùng chung mã 1 cho "có bí mật" và "bị lỗi"
 const INSTALL = 'cài: Windows "winget install Gitleaks.Gitleaks", macOS "brew install gitleaks", Linux tải ở github.com/gitleaks/gitleaks/releases';
@@ -66,7 +67,8 @@ export default {
       leaks = [...(hasCommit ? scan(ctx.root, ['git', `--log-opts=${range}`]) : []), ...fresh];
       notes.push(...old.map((l) => ({ file: l.file, line: l.line, message: `nghi là bí mật có từ trước, loại ${l.type}; nếu là thật thì đổi khóa` })));
     }
-    const unique = [...new Map(leaks.map((l) => [`${l.file}:${l.line}:${l.type}`, l]).reverse()).values()].reverse();
+    leaks.push(...newSecretUrls(ctx).map((l) => ({ ...l, type: 'mật khẩu trong địa chỉ kết nối' })));
+    const unique =[...new Map(leaks.map((l) => [`${l.file}:${l.line}:${l.type}`, l]).reverse()).values()].reverse();
     return { status: unique.length ? 'fail' : 'ok', findings: unique.map(toFinding), notes };
   },
 };

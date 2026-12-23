@@ -160,6 +160,9 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 ### Cài đặt
 Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
 
+## Bí mật trong code (`secrets`)
+Ngoài gitleaks, luật tự tìm mật khẩu viết thẳng trong địa chỉ `scheme://tên:mật khẩu@máy` ở chỗ mới so với mốc, vì gitleaks không nhận ra kiểu này **[đo]**. Không tính: biến và chỗ để điền sau, chữ mẫu như `password`, máy ở `localhost`, tên máy không có dấu chấm, đuôi `.invalid`, `.test`. Mật khẩu kiểu này đã commit rồi gỡ trong cùng thay đổi thì luật không thấy.
+
 ## Mức Nặng (`heavy`)
 Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay cấu trúc cơ sở dữ liệu phải qua thêm các phép kiểm ở mục này. Máy nhận ra theo chỗ bị sửa; agent không tự khai và không tự hạ. Repo không khai `heavy` thì kết quả như trước.
 
@@ -176,13 +179,14 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 ### `harness.json`
 ```
 "heavy": {
-  "paths": ["src/features/*/data/**", "src/features/*/api/**", "src/server/auth.ts"],
+  "paths": ["src/features/*/data/**", "src/features/*/api/**", "src/server/app.ts", "src/server/auth.ts"],
   "permissions": { "table": "quyen/bang.md", "setup": "quyen/dung.ts", "command": "node" },
   "mutation": { "command": "pnpm exec stryker run", "errorClasses": ["AppError"] },
   "migrate": { "apply": "node src/server/db/migrate.ts", "seed": "node src/server/db/seed-old.ts", "pgTest": "vitest run pg.test", "released": "v*" },
   "personalData": "quyen/du-lieu-ca-nhan.md"
 }
 ```
+- Khai cả tệp mọi lời gọi đi qua (ở mẫu là `src/server/app.ts`): nó thấy mã phiên, lời lỗi và nhật ký của mọi người **[đo]**.
 - Chỉ `paths` là bắt buộc. Phần nào không khai (hay `null`) thì phép kiểm của nó trả `not-applicable` kèm lý do.
 - Mỗi mẫu trong `paths` phải khớp ít nhất một tệp. `table`, `setup`, `personalData` phải có thật, và mất tệp là đỏ ngay cả khi chính thay đổi đang xét xóa nó. Khai `migrate` thì phải khai cả `migrations`.
 - Trên CI, `harness.json` của nhánh gốc có hiệu lực, nên bật mức Nặng đi hai PR như `evidence`.
