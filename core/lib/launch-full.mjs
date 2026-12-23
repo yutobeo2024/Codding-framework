@@ -7,7 +7,7 @@ const FIRST_LAUNCH = 'Mức Nặng (hoặc phần đo độ mạnh của test) v
 const MUTATION_LIMIT = 'Độ mạnh của test chỉ đo trên dòng Nặng vừa đổi so với mốc, không đo code Nặng có từ trước. Phần có từ trước chỉ có người soát đọc.';
 
 const OPEN = ['fail', 'unchecked'];
-const titles = (results) => results.map((r) => r.title).join(', ');
+const titles = (results) => results.map((r) => `${r.title} [${r.id}]`).join(', ');
 
 /** Điều phải nói dù mục này đạt hay không, vì "--full xanh" dễ bị hiểu là mọi thứ đã được kiểm. */
 const limits = ({ config }) => (config.heavy?.mutation ? [MUTATION_LIMIT] : []);
@@ -19,11 +19,20 @@ function stricter(open, results) {
   return [...(review ? [`${review.message}. ${review.fix}`] : []), ...(isNew ? [FIRST_LAUNCH] : [])];
 }
 
-/** input: { exitCode, results, config }, results là kết quả từng luật của lượt --full. */
-export function fullItem({ exitCode, results, config }) {
-  const open = results.filter((r) => OPEN.includes(r.status));
+/**
+ * input: { exitCode, results, config, words }, results là kết quả từng luật của lượt --full.
+ * Lời bỏ qua chỉ che đúng luật đã ghi tên. Luật khác đỏ, hay lượt kiểm dừng trước khi tới các luật, thì mục này lại chặn.
+ * skips: tên các phép kiểm đã bỏ qua, để trang không nói là bỏ qua cả mục.
+ */
+export function fullItem({ exitCode, results, config, words }) {
   if (exitCode === 0) return { state: 'ok', reasons: ['--full xanh', ...limits({ config })] };
-  const why = [...stricter(open, results), ...limits({ config })];
+  const all = results.filter((r) => OPEN.includes(r.status));
+  const skipped = all.filter((r) => words.rules.has(r.id));
+  const open = all.filter((r) => !words.rules.has(r.id));
+  const said = skipped.map((r) => `chủ dự án bỏ qua ${r.title} [${r.id}] ngày ${words.rules.get(r.id).date}: ${words.rules.get(r.id).reason}`);
+  const why = [...said, ...stricter(open, results), ...limits({ config })];
+  if (!open.length) return { state: 'skipped', reasons: why, skips: skipped.map((r) => r.title) };
   const red = open.filter((r) => r.status === 'fail');
-  return red.length ? { state: 'missing', reasons: [`đang đỏ: ${titles(red)}`, ...why] } : { state: 'unchecked', reasons: [`chưa kiểm được: ${titles(open)}`, ...why] };
+  const waiting = open.filter((r) => r.status === 'unchecked');
+  return { state: red.length ? 'missing' : 'unchecked', reasons: [...(red.length ? [`đang đỏ: ${titles(red)}`] : []), ...(waiting.length ? [`chưa kiểm được: ${titles(waiting)}`] : []), ...why] };
 }

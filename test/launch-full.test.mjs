@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { commitAll, write } from './helpers.mjs';
-import { launch, repo, rules, SETTINGS } from './launch-helpers.mjs';
+import { launch, repo, rules, SETTINGS, words } from './launch-helpers.mjs';
 
 /** Bộ luật giả, riêng các luật trong names là luật thật. */
 export function withReal(names, overrides) {
@@ -26,6 +26,52 @@ test('chưa ai soát toàn bộ phần Nặng: kiem-du THIẾU, trang và chữ 
   for (const text of [reasonsOf(r), r.html]) assert.match(text, new RegExp(`toàn bộ phần Nặng[\\s\\S]*${id}[\\s\\S]*người soát mới`));
   write(root, { 'soat/ra-mat.md': `Mã nội dung: ${id}\n\n## Tệp Nặng chưa xem\nKhông có\n` });
   assert.equal((await launch(root, { rulesDir: withReal(['review']) })).of['kiem-du'].state, 'ok');
+});
+
+const RED = (message) => `{ status: 'fail', findings: [{ message: '${message}' }] }`;
+const skipped = (...rows) => ({ 'ra-mat.md': words({ skipped: rows }) });
+
+test('bỏ qua kiem-du chỉ che đúng những luật đã ghi tên; luật khác đỏ thì mục lại chặn', async () => {
+  const root = repo();
+  write(root, skipped(['kiem-du: commands, `max-lines`', 'lint còn một cảnh báo', '2026-12-20']));
+  const off = await launch(root, { rulesDir: rules({ commands: RED('lint') }) });
+  assert.equal(off.of['kiem-du'].state, 'skipped', off.text);
+  assert.match(reasonsOf(off), /bỏ qua.*\[commands\].*2026-12-20: lint còn một cảnh báo/);
+  assert.match(off.html, /Anh đã chấp nhận bỏ qua: commands\./, 'trang nói đúng tên luật, không nói là bỏ qua mọi phép kiểm');
+  const more = await launch(root, { rulesDir: rules({ commands: RED('lint'), review: RED('chưa soát') }) });
+  assert.equal(more.of['kiem-du'].state, 'missing');
+  assert.match(reasonsOf(more), /^đang đỏ: review \[review\]$/m);
+  const waiting = await launch(root, { rulesDir: rules({ commands: RED('lint'), 'postgres-tests': "{ status: 'unchecked', reason: 'x' }" }) });
+  assert.equal(waiting.of['kiem-du'].state, 'unchecked');
+});
+
+test('lỗi bí mật không bỏ qua được; lời bỏ qua kiem-du không ghi tên luật, hay ghi tên lạ, thì không có tác dụng', async () => {
+  const root = repo();
+  const red = rules({ secrets: RED('khóa'), commands: RED('lint') });
+  for (const [cell, pattern] of [
+    ['kiem-du', /phải ghi tên từng luật/], ['kiem-du:', /phải ghi tên từng luật/], ['kiem-du: secrets, commands', /"secrets" không được bỏ qua/],
+    ['kiem-du: permissions', /"permissions" không được bỏ qua/], ['kiem-du: comands', /"comands" không có thật/],
+  ]) {
+    write(root, skipped([cell, 'để sau', '2026-12-20']));
+    const r = await launch(root, { rulesDir: red });
+    assert.equal(r.of['kiem-du'].state, 'missing', cell);
+    assert.match(r.text, pattern);
+  }
+  write(root, skipped(['kiem-du: commands', 'để sau', '2026-12-20']));
+  const r = await launch(root, { rulesDir: red });
+  assert.equal(r.of['kiem-du'].state, 'missing');
+  assert.match(reasonsOf(r), /^đang đỏ: secrets \[secrets\]$/m);
+});
+
+test('có mục bỏ qua: trang và chữ in ra ghi "ĐỦ, trong đó bỏ qua N mục", không còn xanh trọn vẹn', async () => {
+  const root = repo({}, { launch: null });
+  const skips = ['loi-kin', 'dau-vao-lon', 'goi-don-dap', 'phien-het-han', 'tieu-de-bao-mat', 'du-lieu-ca-nhan'].map((id) => [id, 'chưa có khách', '2026-12-20']);
+  write(root, skipped(...skips));
+  const r = await launch(root);
+  assert.equal(r.exitCode, 0, r.text);
+  assert.match(r.text, /Phần máy kiểm: ĐỦ, trong đó bỏ qua 6 mục\nPhần anh tự làm: ĐỦ\nKẾT LUẬN: đủ điều kiện ra mắt, trong đó bỏ qua 6 mục/);
+  assert.match(r.html, /<div class="verdict missing">ĐỦ ĐIỀU KIỆN RA MẮT, trong đó bỏ qua 6 mục</);
+  assert.match(r.html, /<div class="verdict missing">Phần máy kiểm: ĐỦ, trong đó bỏ qua 6 mục<[\s\S]*<div class="verdict pass">Phần anh tự làm: ĐỦ</);
 });
 
 test('có đo độ mạnh của test: trang và chữ in ra nói thẳng là chỉ đo phần vừa đổi', async () => {

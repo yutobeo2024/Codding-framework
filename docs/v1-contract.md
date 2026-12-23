@@ -404,7 +404,7 @@ Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở m�
 | Đọc JUnit | `core/lib/junit.mjs` |
 | Cấu trúc bảng từ migration, bảng dữ liệu cá nhân | `core/lib/personal-data.mjs` |
 
-Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng chặn) hay `skipped` (chủ dự án bỏ qua, không chặn). Mục đã đạt mà có lời bỏ qua thì vẫn ghi là đạt.
+Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng chặn) hay `skipped` (chủ dự án bỏ qua, không chặn). Mục đã đạt mà có lời bỏ qua thì vẫn ghi là đạt. Phần nào đủ nhờ bỏ qua thì trang và chữ in ra ghi "ĐỦ, trong đó bỏ qua N mục", và trang không tô xanh kết luận đó.
 
 | Mã mục | Đạt khi |
 |---|---|
@@ -430,7 +430,7 @@ Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp can
 | `Mã`, `Việc`, `Ngày` | Việc tự làm. Ngày trống là chưa làm |
 | `Mã chỗ lộ`, `Ngày` | Khóa đã đổi. Mã tính từ commit, tệp, dòng, loại, do `--launch` in ra |
 | `Mã nội dung`, `Ngày` | Bảng dữ liệu cá nhân đã duyệt. Mã tính từ nội dung cả tệp đó, nên sửa là phải duyệt lại |
-| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua |
+| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua. Riêng `kiem-du` phải viết `kiem-du: <mã luật>, <mã luật>` và chỉ che đúng những luật đó; luật khác đỏ hay chưa kiểm được thì mục lại chặn. `secrets` và `permissions` không bỏ qua được. Không ghi tên luật nào thì dòng không có tác dụng |
 
 Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
 

@@ -28,6 +28,7 @@ Máy tìm thấy khóa trong lịch sử code thì đưa một mã chỗ lộ. �
 
 ## Mục bỏ qua
 Mục nào bạn chấp nhận ra mắt khi chưa có thì ghi lý do. Hai mục `quyen` và `bi-mat` không bỏ qua được.
+Mục `kiem-du` phải ghi tên từng phép kiểm đang đỏ, ví dụ `kiem-du: commands, max-lines` (tên nằm trong ngoặc vuông trên trang). Phép kiểm khác đỏ về sau thì mục này lại chặn. `secrets` và `permissions` không bỏ qua được.
 
 | Mã mục | Lý do | Ngày |
 |---|---|---|

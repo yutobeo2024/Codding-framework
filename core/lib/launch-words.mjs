@@ -21,13 +21,32 @@ function dateProblem(text, now) {
   return at > Math.floor((now.getTime() + AHEAD) / DAY) * DAY ? `ngày ${text} ở tương lai` : null;
 }
 
+const FULL = 'kiem-du';
+/** Lộ bí mật và lộ dữ liệu chéo thì không ai bỏ qua được, kể cả qua lời bỏ qua kiem-du. */
+const LOCKED_RULES = ['secrets', 'permissions'];
+
+/** "kiem-du: a, b" thành ['a', 'b'], "kiem-du" thành []; không phải mục này thì null. */
+function rulesIn(cell) {
+  const [, list] = /^kiem-du\s*(?::(.*))?$/.exec(cell) ?? [null, null];
+  return list === null ? null : (list ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** Lời bỏ qua kiem-du phải kể đúng tên luật: không kể thì một lời cũ che mọi lỗi về sau. */
+function ruleProblem(named, rules) {
+  if (!named.length) return `bỏ qua "${FULL}" phải ghi tên từng luật đang đỏ, ví dụ "${FULL}: commands, max-lines"`;
+  const locked = named.find((r) => LOCKED_RULES.includes(r));
+  if (locked) return `luật "${locked}" không được bỏ qua`;
+  const strange = named.find((r) => !rules.includes(r));
+  return strange ? `luật "${strange}" không có thật` : null;
+}
+
 /**
- * own: mã các việc chủ dự án tự làm. items: mọi mã mục. locked: mã mục không được bỏ qua.
- * Trả { done, rotated, approved, skipped, problems }: ba phần đầu là Map(mã → ngày), skipped là Map(mã → { reason, date }),
- * problems là [{ line, message }], những dòng không có tác dụng.
+ * own: mã các việc chủ dự án tự làm. items: mọi mã mục. locked: mã mục không được bỏ qua. rules: mã mọi luật của --full.
+ * Trả { done, rotated, approved, skipped, rules, problems }: ba phần đầu là Map(mã → ngày), skipped là Map(mã → { reason, date }),
+ * rules là Map(mã luật → { reason, date }) lấy từ các dòng "kiem-du: …", problems là [{ line, message }], những dòng không có tác dụng.
  */
-export function readWords(text, { own, items, locked, now }) {
-  const out = { done: new Map(), rotated: new Map(), approved: new Map(), skipped: new Map(), problems: [] };
+export function readWords(text, { own, items, locked, rules = [], now }) {
+  const out = { done: new Map(), rotated: new Map(), approved: new Map(), skipped: new Map(), rules: new Map(), problems: [] };
   const bad = (line, message) => out.problems.push({ line, message });
   for (const block of tableBlocks(text ?? '')) {
     const [head, ...body] = block;
@@ -37,7 +56,9 @@ export function readWords(text, { own, items, locked, now }) {
     for (const { line, raw } of body.filter((b) => !isRule(b.raw))) {
       const cells = cellsOf(raw);
       if (cells.length !== TABLES[kind].length) { bad(line, `có ${cells.length} ô, cần ${TABLES[kind].length}`); continue; }
-      const id = cells[0].replace(/^`(.*)`$/, '$1');
+      const cell = cells[0].replaceAll('`', '').trim();
+      const named = kind === 'skipped' ? rulesIn(cell) : null;
+      const id = named ? FULL : cell;
       const date = cells.at(-1);
       if (kind === 'done' && !date) continue; // dòng của mẫu, chưa làm
       if (cells.every((c) => !c)) continue;
@@ -45,8 +66,9 @@ export function readWords(text, { own, items, locked, now }) {
       const wrong = known && !known.includes(id) ? `mã "${id}" không có thật`
         : kind === 'skipped' && locked.includes(id) ? `mục "${id}" không được bỏ qua`
           : kind === 'skipped' && !cells[1] ? `bỏ qua "${id}" mà thiếu lý do`
-            : !id ? 'thiếu mã' : dateProblem(date, now);
+            : !id ? 'thiếu mã' : (named && ruleProblem(named, rules)) ?? dateProblem(date, now);
       if (wrong) bad(line, wrong);
+      else if (named) for (const rule of named) out.rules.set(rule, { reason: cells[1], date });
       else out[kind].set(id, kind === 'skipped' ? { reason: cells[1], date } : date);
     }
   }
