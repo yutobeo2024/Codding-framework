@@ -210,6 +210,19 @@ test('đã khai heavy hay secondReview: nhắc kho công khai là báo cáo soá
   assert.match((await install(root, fakeKit())).text, PUBLIC);
 });
 
+test('chưa khai secondReview: nhắc là bật được, nói rõ code gửi sang OpenAI và chủ dự án quyết; không tự khai; khai rồi thì thôi', async () => {
+  const HINT = /Người soát thứ hai.*"secondReview": \{ "tool": "codex" \}.*OpenAI.*chủ dự án/;
+  for (const files of [READY, RUNNING]) {
+    const root = target(files);
+    const { text } = await install(root, fakeKit());
+    assert.match(text, HINT);
+    assert.doesNotMatch(manual(text), /secondReview/, 'không phải việc bắt buộc');
+    assert.ok(!config(root).secondReview);
+    write(root, { 'harness.json': { ...config(root), secondReview: { tool: 'codex' } } });
+    assert.doesNotMatch((await install(root, fakeKit())).text, HINT);
+  }
+});
+
 test('kho bộ khung thiếu tệp mẫu của mức Nặng thì báo đúng tệp', async () => {
   const { text, exitCode } = await install(target(READY), fakeKit({ omit: ['examples/typescript/quyen/dung.ts'] }));
   assert.equal(exitCode, 1);

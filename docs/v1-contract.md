@@ -332,7 +332,7 @@ Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần c�
 - `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy.
 
 ## Người soát thứ hai (`secondReview`)
-Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI.
+Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI. Chưa khai thì `init` in một dòng nói bật được và bật nghĩa là gì; nó không tự khai, chủ dự án quyết.
 
 | Phần | Ở đâu |
 |---|---|
