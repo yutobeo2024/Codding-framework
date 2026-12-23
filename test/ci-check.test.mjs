@@ -33,30 +33,42 @@ function runBlocks(yaml) {
 
 const STEPS = runBlocks(CHECK);
 
-/** Chạy bước lấy bản gốc, rồi bước kiểm và bước --validate, trong bản checkout giả. */
-function runCi(root, env) {
+const FETCH = 'Lấy máy kiểm và harness.json của nhánh gốc';
+const KIEM = 'Kiểm code bằng bản của nhánh gốc';
+
+/** Biến mà một bước nhận từ output của bước khác, đọc từ khối "env:" của nó: { tên biến: [mã bước, tên output] }. */
+function outputEnv(yaml, name) {
+  const block = yaml.split(`- name: ${name}\n`)[1].split(/\n {6}- /)[0];
+  return Object.fromEntries([...block.matchAll(/^ {10}(\w+): \$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$/gm)].map(([, key, id, out]) => [key, [id, out]]));
+}
+
+/** Chạy bước lấy bản gốc, rồi bước kiểm và bước --validate, trong bản checkout giả. between(thư mục tạm) chạy giữa hai bước đầu. */
+function runCi(root, env, between = () => {}) {
   const temp = tmpDir('runner').replace(/\\/g, '/');
-  const envFile = `${temp}/github-env`;
-  fs.writeFileSync(envFile, '');
-  const base = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: root.replace(/\\/g, '/'), GITHUB_ENV: envFile, PUSH_BEFORE: '', GITHUB_BASE_REF: '', ...env };
+  const outFile = `${temp}/github-output`;
+  fs.writeFileSync(outFile, '');
+  // GITHUB_ENV trỏ vào chỗ không ghi được: máy kiểm mà đi qua đó thì mọi lệnh của repo đều thấy.
+  const base = { ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: root.replace(/\\/g, '/'), GITHUB_ENV: `${temp}/khong-co/env`, GITHUB_OUTPUT: outFile, PUSH_BEFORE: '', GITHUB_BASE_REF: '', ...env };
   const step = (name, extra = {}) => {
     const r = runFile(BASH, ['-e', '-c', STEPS[name]], { cwd: root, env: { ...base, ...extra } });
     return { code: r.code, out: r.stdout + r.stderr };
   };
-  const fetch = step('Lấy máy kiểm và harness.json của nhánh gốc');
-  const saved = Object.fromEntries(fs.readFileSync(envFile, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  const fetch = step(FETCH);
   if (fetch.code !== 0) return { fetch };
-  return {
-    fetch,
-    kiem: step('Kiểm code bằng bản của nhánh gốc', saved),
-    validate: step('Kiểm định dạng harness.json của chính thay đổi này', saved),
-  };
+  const outputs = Object.fromEntries(fs.readFileSync(outFile, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+  between(temp);
+  const given = Object.fromEntries(Object.entries(outputEnv(CHECK, KIEM)).map(([key, [id, out]]) => {
+    assert.match(CHECK, new RegExp(`- name: ${FETCH}\\n {8}id: ${id}\\n`));
+    assert.ok(out in outputs, `bước trước không ghi output ${out}`);
+    return [key, outputs[out]];
+  }));
+  return { fetch, kiem: step(KIEM, given), validate: step('Kiểm định dạng harness.json của chính thay đổi này') };
 }
 
 /** Repo đã cài bộ khung ở main, rồi nhánh PR với các thay đổi. Trả bản checkout giống GitHub: commit gộp, đầu rời. */
-function pullRequest(changes, { harness = true } = {}) {
+function pullRequest(changes, { harness = true, base = {}, between } = {}) {
   const origin = makeRepo();
-  if (harness) { installHarness(origin); commitAll(origin); } else { gitIn(origin, 'rm', '-q', 'harness.json'); commitAll(origin); }
+  if (harness) { installHarness(origin); write(origin, base); commitAll(origin); } else { gitIn(origin, 'rm', '-q', 'harness.json'); commitAll(origin); }
   gitIn(origin, 'switch', '-q', '-c', 'feat/x');
   changes(origin);
   commitAll(origin);
@@ -69,8 +81,43 @@ function pullRequest(changes, { harness = true } = {}) {
   gitIn(work, 'config', 'user.email', 'x@example.invalid');
   gitIn(work, 'checkout', '-q', '--detach', 'origin/main');
   gitIn(work, 'merge', '-q', '--no-ff', '-m', 'gộp thử', 'origin/feat/x');
-  return runCi(work, { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main' });
+  return runCi(work, { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main' }, between);
 }
+
+/** Luật giả ở nhánh gốc: chạy một lệnh của repo, như chạy test của PR. */
+const RUNS_REPO = { 'harness/rules/commands.mjs': `import { spawnSync } from 'node:child_process';
+export default { id: 'commands', title: 'x', modes: ['full'], async run(ctx) { spawnSync(process.execPath, ['lenh.mjs'], { cwd: ctx.root, stdio: 'inherit' }); return { status: 'ok' }; } };
+`, 'lenh.mjs': 'console.log("lành");\n' };
+
+test('lệnh của PR ghi đè, thêm hay xóa tệp trong máy kiểm của nhánh gốc: đỏ và nói vì sao, dù máy kiểm báo xanh', () => {
+  const attack = (body) => ({ 'lenh.mjs': `import fs from 'node:fs';
+const dir = process.env.RUNNER_TEMP + '/harness-goc';
+${body}
+` });
+  assert.equal(pullRequest((root) => write(root, { 'a.txt': 'x' }), { base: RUNS_REPO }).kiem.code, 0);
+  for (const body of [
+    "fs.writeFileSync(dir + '/harness/permissions/run.mjs', '');",
+    "fs.writeFileSync(dir + '/harness/them.mjs', '');",
+    "fs.unlinkSync(dir + '/harness.json');",
+  ]) {
+    const { kiem } = pullRequest((root) => write(root, attack(body)), { base: RUNS_REPO });
+    assert.match(kiem.out, /KẾT QUẢ: XANH/, body);
+    assert.notEqual(kiem.code, 0, body);
+    assert.match(kiem.out, /::error::.*máy kiểm của nhánh gốc đã bị sửa/, body);
+  }
+});
+
+test('máy kiểm bị sửa từ lúc cài thư viện: đỏ trước khi chạy', () => {
+  const { kiem } = pullRequest((root) => write(root, { 'a.txt': 'x' }), { between: (temp) => fs.writeFileSync(`${temp}/harness-goc/harness/check.mjs`, 'console.log("giả");') });
+  assert.notEqual(kiem.code, 0);
+  assert.match(kiem.out, /máy kiểm của nhánh gốc đã bị sửa/);
+  assert.doesNotMatch(kiem.out, /giả/);
+});
+
+test('lệnh của PR không được đưa sẵn chỗ đặt máy kiểm hay mã băm qua biến môi trường', () => {
+  const { kiem } = pullRequest((root) => write(root, { 'lenh.mjs': 'const all = Object.entries(process.env).filter(([, v]) => /harness-goc|^[0-9a-f]{64}$/.test(v ?? "")).map(([k]) => k);\nconsole.log("THẤY:" + all.filter((k) => k !== "GITLEAKS_SHA256").join(",") + ";");\n' }), { base: RUNS_REPO });
+  assert.match(kiem.out, /THẤY:;/);
+});
 
 test('PR lành: xanh, dùng máy kiểm của nhánh gốc', () => {
   const r = pullRequest((root) => write(root, { 'a.ts': lines(10) }));

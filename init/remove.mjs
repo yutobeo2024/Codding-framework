@@ -7,6 +7,7 @@ import { KNOWN } from './known.mjs';
 import { removalNotes } from './heavy.mjs';
 import { EVIDENCE_DIR } from '../core/lib/config.mjs';
 import { dropBlock, dropIgnore, dropReleaseAge, printJson, subtractJson } from './merge.mjs';
+import { digest, forBranch, harnessState, unsavedHarness, workflowPath, workflowState } from './ownership.mjs';
 
 export function planRemove(root, kit) {
   const { files } = detectRepo(root);
@@ -24,7 +25,16 @@ export function planRemove(root, kit) {
   if (record || has('harness.json')) {
     const own = new Set([...(record?.files ?? kit.core.map((f) => f.path)), RECORD, KNOWN]);
     const config = readJson(root, 'harness.json');
-    for (const p of own) drop(p, 'máy kiểm');
+    const isUnsaved = record?.hashes ? () => false : unsavedHarness(root);
+    const kitText = new Map(kit.core.map((f) => [f.path, f.content]));
+    const isMine = (p) => {
+      if ([RECORD, KNOWN].includes(p) || (kitText.has(p) && has(p) && digest(kitText.get(p)) === digest(readText(root, p)))) return false;
+      const state = harnessState(root, record, p);
+      return state === 'edited' || (['unsure', 'foreign'].includes(state) && isUnsaved(p));
+    };
+    const edited = [...own].filter(isMine);
+    for (const p of own) if (!edited.includes(p)) drop(p, 'máy kiểm');
+    if (edited.length) plan.notes.push(`Giữ lại tệp của bộ khung mà bạn đã sửa: ${edited.join(', ')}. Không cần nữa thì tự xóa.`);
     drop('harness.json', 'repo tự khai');
     const left = files.filter((f) => f.startsWith('harness/') && !own.has(f));
     if (left.length) plan.notes.push(`Giữ lại tệp không phải của bộ khung: ${left.join(', ')}.`);
@@ -39,7 +49,13 @@ export function planRemove(root, kit) {
       const rest = subtractJson(readJson(root, SETTINGS), record ? record.settings : kit.settings);
       keepRest(SETTINGS, rest === undefined ? '' : printJson(rest, before), 'bỏ luật quyền và hook của bộ khung');
     }
-    for (const w of kit.workflows) drop(`.github/workflows/${w.name}`, 'CI của bộ khung');
+    const branch = config?.mainBranches?.[0] ?? 'main';
+    for (const w of kit.workflows) {
+      const file = workflowPath(w.name);
+      const same = has(file) && digest(readText(root, file)) === digest(forBranch(w.content, branch));
+      if (same || ['absent', 'ours'].includes(workflowState(root, record, w.name, branch))) drop(file, 'CI của bộ khung');
+      else plan.notes.push(`Giữ lại ${file}: nội dung khác bản init đã ghi nên có phần của bạn. Nếu nó gọi harness/ thì từ giờ sẽ đỏ; không cần thì tự xóa.`);
+    }
     plan.notes.push('Nếu đã khóa nhánh bằng phép kiểm "kiem" trên GitHub thì gỡ phép kiểm đó, không thì PR chờ mãi.');
   }
   keepRest('CLAUDE.md', dropBlock(readText(root, 'CLAUDE.md')), 'bỏ khối của bộ khung');

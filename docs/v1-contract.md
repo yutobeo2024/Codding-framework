@@ -152,6 +152,8 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 ### Trang của một việc
 - Ngay dưới kết luận: ĐẠT thì có câu "Chỉ tính các ví dụ đã viết"; rồi một dòng nói đã có người soát hay chưa, dẫn xuống nguyên văn báo cáo ở cuối trang.
 - Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Trang chỉ nói phải có báo cáo khi luật `review` đòi; không đòi mà chưa ai soát thì vẫn ghi "Chưa có người soát". Việc thường hiện `<dir>/<việc>/soat.md`.
+- `soat.md` không mang mã, nên máy so theo thứ tự: nó không nằm trong thay đổi này, hoặc có tệp code (theo phạm vi của người soát thứ hai) đổi sau nó, thì ghi là soát bản cũ. Báo cáo chưa commit thì so giờ sửa tệp, nên không thấy tệp code bị xóa sau đó.
+- Báo cáo đúng bản mà ghi `có hại`, `chưa rõ`, `tái hiện được`, phát hiện `· Quan trọng`, "còn lỗi chưa vá" hay còn tệp chưa xem (`core/lib/review-alarms.mjs`): ô kết luận kể ra ngay sau số ví dụ đạt và không để màu xanh, trang mục lục cũng kể. Kết quả của luật `evidence` không đổi.
 - Có `soat/codex-<mã>.md` cho đúng bản đang xem thì trang hiện trạng thái, từng nghi ngờ, tệp chưa đưa; tệp của bản khác thì không nhắc tới. Trang nói rõ đó là góp ý của máy, chưa kiểm chứng, không ảnh hưởng ĐẠT và không thay người soát; `chưa soát được` hay tệp hỏng thì ghi đúng như vậy. Mọi chữ đều thoát ký tự HTML.
 - Ảnh từng bước ở màn rộng xếp một cột để đọc được chữ; màn hẹp (rộng tối đa 600, hoặc tên `dien-thoai` khi không biết cỡ) xếp lưới. Trang không có script, không gọi mạng.
 
@@ -340,19 +342,30 @@ Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần c�
 
 - `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`. Repo chưa khai hai phần đó thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
 - `init` nhắc, không tự sửa: cấu hình ESLint chưa bỏ qua hai thư mục tạm; `.gitignore` đang bỏ qua `soat/`, vì khi đó CI không thấy báo cáo soát.
-- Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Khi đó người soát tự viết thêm một bản công khai và chỉ bản đó được lưu nguyên văn; cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
+- Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Ở đó còn `có hại` hoặc `tái hiện được` chưa vá thì không push gì cho tới khi vá xong; rút gọn báo cáo không đủ, vì từ mã chỗ ai chạy `check` cũng tìm ra dòng. Cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
 - `init` không tạo, không ghi, không xóa `ra-mat.md`. Mẫu của nó do `/sdlc:init` hay `/sdlc:launch` chép khi chưa có.
 - Gỡ bộ khung thì bỏ đúng các dòng đó trong `.gitignore`; tệp mẫu ở lại, thứ máy dựng còn sót thì nêu tên.
-- `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy.
+- `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy. Mã băm máy kiểm và `harness.json` của nhánh gốc giữ bằng output của bước, so lại trước và sau khi kiểm, khác thì đỏ. Không chặn được: PR sửa chính tệp này, lệnh của PR ghi đè rồi trả lại như cũ, hoặc đổi môi trường của bước sau.
+
+**`init` không làm mất phần của người dùng**, không chắc thì dừng trước khi ghi và nêu tên tệp (`init/ownership.mjs`):
+- `harness/installed.json` lưu mã băm từng tệp đã ghi: `hashes` song song với `files`, và `workflows: [{ name, hash }]`. Không tính kiểu xuống dòng.
+- CI trùng tên: chưa có thì tạo; đúng bản đã ghi, hay đúng một bản từng phát hành trước khi có mã, thì cập nhật; init ghi mà người dùng đã sửa thì giữ nguyên, nêu ở việc làm tay; còn lại thì dừng.
+- Tệp `harness/` đã sửa, hay tệp của người dùng trùng tên: dừng. Bản cài cũ chưa có mã: chỉ dừng khi phần khác biệt chưa vào git, còn lại thì nhắc xem `git diff`. Repo chưa cài mà có tệp trong `harness/`, kể cả đang bị `.gitignore`: dừng.
+- Phải sửa một tệp không phải UTF-8 (ANSI, UTF-16): dừng.
+- Gỡ ra thì giữ lại CI và tệp `harness/` đã bị sửa, và nêu tên.
 
 ## Người soát thứ hai (`secondReview`)
 Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI. Chưa khai thì `init` in một dòng nói bật được và bật nghĩa là gì; nó không tự khai, chủ dự án quyết.
+
+**Lời cho phép chỉ đọc từ `harness.json` ở nhánh chính.** Khai trong một PR riêng, gộp rồi thay đổi sau đó mới dùng được; ở chính PR đó luật là `not-applicable`. Lệnh từ chối `--config` và `--base`, từ chối khi có `origin` mà không thấy nhánh chính trên đó, khi `harness.json` ở mốc hỏng, hay khi nhánh này đổi `mainBranches`.
 
 | Phần | Ở đâu |
 |---|---|
 | Lệnh `check --second-review`, **chỗ duy nhất gửi code ra ngoài** | `core/second-review.mjs`. `check.mjs` đưa `buildContext` vào; tệp này không được import `check.mjs` |
 | Tệp nào phải soát, tệp nào không được gửi, mã | `core/lib/second-scope.mjs` |
 | Dựng gói chữ | `core/lib/second-packet.mjs` |
+| Che mật khẩu trong gói | `core/lib/second-mask.mjs`, `mask-words.mjs`, `mask-literal.mjs`, `mask-plain.mjs` |
+| Quét gói và lời trả bằng gitleaks | `core/lib/second-scan.mjs` |
 | Tìm, gọi Codex, đọc sự kiện | `core/lib/codex.mjs` |
 | Ghi và đọc tệp kết quả | `core/lib/second-report.mjs` |
 | Phương pháp, lớp tấn công, lược đồ trả lời, giấy phép | `core/second-review/`, nguồn ghi ở `NGUON.md` |
@@ -362,15 +375,17 @@ Chỉ chạy tại máy; có `--ci`, `CI` hay `GITHUB_ACTIONS` thì từ chối.
 
 1. Lấy thay đổi so với mốc như `--full`. Chỉ đổi tài liệu, ảnh, test, lockfile, hay đã gộp: bỏ qua, nói rõ, không ghi tệp. Tệp Nặng thì luôn phải soát, kể cả bảng viết bằng `.md`.
 2. Dựng gói tối đa 160.000 byte: phương pháp, lớp tấn công, rồi từng tệp gồm dòng bị xóa, phần đổi, cả nội dung kèm số dòng. Tệp Nặng vào trước. Khung của gói mang một mã ngẫu nhiên để chữ trong code không giả được.
-3. **Không gửi**, và nêu tên kèm lý do: `.env*`, khóa, tệp dữ liệu, `.sql` không khai trong `migrations`, `.json` không phải cấu hình quen thuộc, tệp git bỏ qua, lối tắt, tệp không phải chữ, loại tệp không nhận ra, tệp không vừa gói. Nằm trong `heavy.paths` không phải là được miễn.
-4. Quét chính gói đó bằng gitleaks, ngoài repo nên cấu hình nới của repo không có tác dụng. Có chỗ nghi là bí mật, hoặc thiếu gitleaks: không gửi gì.
-5. Gọi `codex exec` bằng danh sách tham số, không qua shell, trong một thư mục trống, mọi công cụ bị tắt, không đưa biến môi trường trông như mật khẩu. Chỉ lấy Codex trong `PATH`, bỏ mục tương đối và mục nằm trong repo. Quá 5 phút thì dừng cả cây tiến trình.
-6. Đọc lại sự kiện. Có chạy lệnh, sửa được tệp, gọi máy chủ MCP khác `codex`, loại việc lạ, hay có tệp trong thư mục trống: hàng rào đã hở, bỏ kết quả. Trả lời không đúng hẳn lược đồ: bỏ cả, không nhặt phần dùng được.
+3. **Không gửi**, và nêu tên kèm lý do: `.env*`, khóa, tệp dữ liệu, `.sql` không khai trong `migrations`, `.json` không phải cấu hình quen thuộc, tệp git bỏ qua, lối tắt, tệp không phải chữ, loại tệp không nhận ra, tệp không vừa gói. Nằm trong `heavy.paths` không phải là được miễn. Code tên như `reset-password.ts` vẫn gửi vì là chỗ cần soát nhất, giá trị trong đó đã che.
+4. Che giá trị, không bỏ cả tệp: mật khẩu trong địa chỉ `scheme://user:pass@`, và chuỗi gán cho tên kiểu `password`, `pwd`, `secret`, `token`, `api_key`, `mat_khau`, ở mọi ngôn ngữ, gồm cả dòng bị xóa. Chỗ che thành `<masked>`; kết quả nêu tệp và số chỗ, không in giá trị. Không che chắc được thì không gửi tệp đó. Rồi quét chính gói đó bằng gitleaks, ngoài repo và bỏ biến `GITLEAKS_*`, nên cấu hình nới của repo hay của máy không có tác dụng. Có chỗ nghi là bí mật, thiếu gitleaks, hay quét quá 60 giây: không gửi gì.
+   **Không lớp nào bắt hết:** mật khẩu đặt dưới tên không gợi ý, hay viết trong lời chú thích thường, vẫn có thể lọt. Bật mục này là chấp nhận điều đó; mật khẩu thật thì không để trong code.
+5. Gọi `codex exec` bằng danh sách tham số, không qua shell, trong một thư mục trống có đường dẫn không mang tên tài khoản, mọi công cụ bị tắt. Biến môi trường đưa theo danh sách cho phép. Chỉ lấy Codex trong `PATH`, bỏ mục tương đối và mục nằm trong repo. Quá 5 phút, hay người dùng bấm Ctrl+C, thì dừng cả cây tiến trình, dọn gói và ghi `chưa soát được`. Bản Codex khác bản đã đo (`MEASURED` trong `codex.mjs`) thì vẫn chạy, kèm lưu ý.
+6. Đọc lại **mọi** sự kiện, kể cả các sự kiện trùng `id`. Có chạy lệnh, sửa được tệp, gọi máy chủ MCP bất kỳ, `tool_call` có tên ngoài danh sách ngắn, loại việc lạ, hay có tệp trong thư mục trống: hàng rào đã hở, bỏ kết quả. Trả lời không đúng hẳn lược đồ: bỏ cả, không nhặt phần dùng được.
 7. Ghi `soat/codex-<mã>.md`, che bí mật trước khi ghi. Đã có kết quả cho đúng bản này thì không gọi lại; `chưa soát được` thì gọi lại được.
 
 | Trạng thái | Khi nào | Mã thoát |
 |---|---|---|
-| `không thấy gì` | Codex đọc hết mọi tệp phải soát và không nêu gì | 0 |
+| `không thấy gì` | Codex đọc hết mọi tệp phải soát, không nêu gì và không ghi chú gì | 0 |
+| `có ghi chú cần đọc` | Không nêu nghi ngờ mà có ghi chú, thường là chữ trong code gửi riêng cho máy soát. Màn hình, luật và trang đều hiện chữ đó. Tệp cũ ghi `không thấy gì` mà có ghi chú cũng đọc thành trạng thái này | 0 |
 | `có nghi ngờ` | Có ít nhất một nghi ngờ, mỗi cái một mã 10 chữ số hệ 16 | 0 |
 | `chưa soát được` | Mọi trường hợp hỏng, thiếu công cụ, chưa đăng nhập, hết hạn mức; hoặc không nêu gì trong khi còn tệp chưa đưa hay chưa đọc hết | 3 |
 
@@ -383,8 +398,9 @@ Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở m�
 
 | Tình huống | Kết quả |
 |---|---|
-| Không khai, hay repo chưa có mốc | `not-applicable` |
-| Chỉ đổi tài liệu, test, lockfile; đã gộp (như luật `review`, xét trên mọi tệp code đã đổi) | `ok` |
+| Không khai, repo chưa có mốc, hay nhánh chính chưa khai | `not-applicable` |
+| `harness.json` ở mốc hỏng | `unchecked` |
+| Chỉ đổi tài liệu, test, lockfile; đã gộp (như luật `review`, xét trên mọi tệp code đã đổi, và cũng không nói là đã kiểm) | `ok` |
 | `--fast` | `deferred` |
 | Chưa có tệp cho đúng mã, tệp hỏng, mã trong tệp khác tên tệp | đỏ, chỉ lệnh cần chạy |
 | `chưa soát được`, tệp chưa đưa | `ok`, kèm ghi chú |

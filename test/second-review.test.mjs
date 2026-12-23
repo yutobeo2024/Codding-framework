@@ -44,7 +44,8 @@ test('sạch: gọi đúng bộ cờ, gói có phương pháp, phần đổi, d�
   assert.deepEqual(pairs('-c'), ['approval_policy=never', 'web_search=disabled', 'project_doc_max_bytes=0']);
   assert.deepEqual(pairs('--disable'), ['shell_tool', 'apps', 'plugins', 'hooks', 'multi_agent', 'view_image', 'image_generation', 'goals', 'browser_use', 'browser_use_external', 'computer_use', 'tool_suggest', 'remote_plugin']);
   assert.ok(fs.existsSync(pairs('--output-schema')[0]));
-  assert.ok(path.relative(root, cwd).startsWith('..'), 'không chạy trong repo');
+  const away = path.relative(root, cwd); // khác ổ đĩa thì là đường tuyệt đối
+  assert.ok(away.startsWith('..') || path.isAbsolute(away), 'không chạy trong repo');
   assert.equal(args.at(-1), '-');
   for (const part of ['# Security review of one change', '# Attack Classes', JSON.stringify(FILE), '-  if (!userId)', '2|   if (!userId) throw', '3|   return db.tra({ id });']) assert.ok(input.includes(part), part);
   assert.ok(!input.includes('README'), 'tài liệu không gửi');
@@ -118,7 +119,7 @@ test('hàng rào hở: bỏ kết quả dù Codex nói sạch, và nói rõ', as
     assert.match(read(root).reason, /hàng rào/);
   }
   const root = repo();
-  const fine = [item('file_change', { status: 'in_progress' }, 'item.started'), item('file_change', { status: 'failed' }), item('mcp_tool_call', { server: 'codex', tool: 'list_mcp_resources' }), item('reasoning'), item('tool_call', { tool: 'wait' })];
+  const fine = [item('file_change', { status: 'in_progress' }, 'item.started'), item('file_change', { status: 'failed' }), item('reasoning'), item('tool_call', { tool: 'wait' })];
   await go(root, { lines: events(answer(), fine) });
   assert.equal(read(root).state, STATE.clean);
 });

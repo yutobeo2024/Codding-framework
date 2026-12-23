@@ -2,10 +2,10 @@
 // và tốn hạn mức, nên chỉ `check --second-review` làm, tại máy.
 import { isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { answerBook, isMerged } from '../lib/review-report.mjs';
-import { parseResult, STATE } from '../lib/second-report.mjs';
-import { secondScope } from '../lib/second-scope.mjs';
+import { KEEP, parseResult, STATE } from '../lib/second-report.mjs';
+import { consentProblem, mergedReason, secondScope } from '../lib/second-scope.mjs';
 
-const RUN = 'Chạy node harness/check.mjs --second-review tại máy rồi commit tệp nó ghi. Lệnh này gửi code vừa đổi sang OpenAI.';
+const RUN = `Chạy node harness/check.mjs --second-review tại máy, lệnh này gửi code vừa đổi sang OpenAI. ${KEEP}`;
 const SHORT = 200;
 const cut = (text) => (text.length > SHORT ? `${text.slice(0, SHORT)}…` : text.replace(/\.$/, ''));
 
@@ -19,10 +19,13 @@ export default {
   async run(ctx) {
     if (!ctx.config.secondReview) return { status: 'not-applicable', reason: 'harness.json không khai secondReview' };
     if (!ctx.base.sha) return { status: 'not-applicable', reason: 'repo chưa có mốc nên chưa có thay đổi nào để soát' };
+    // Lệnh từ chối gửi khi nhánh chính chưa cho phép, nên ở đây cũng không được đòi: đòi thì PR bật nó không bao giờ xanh.
+    const denied = consentProblem(ctx);
+    if (denied) return { status: denied.kind === 'broken' ? 'unchecked' : 'not-applicable', reason: `${denied.text}; cần từ thay đổi sau khi gộp bản khai đúng` };
     const scope = secondScope(ctx);
     if (!scope.names.length) return { status: 'ok', reason: 'chỉ đổi tài liệu, test hay lockfile' };
     if (ctx.mode === 'fast') return { status: 'deferred', reason: 'cần kết quả của người soát thứ hai cho đúng bản này' };
-    if (isMerged({ ...ctx, level: { files: scope.names } })) return { status: 'ok', reason: 'đã gộp, đã được kiểm trước khi gộp' };
+    if (isMerged({ ...ctx, level: { files: scope.names } })) return { status: 'ok', reason: mergedReason(ctx) };
 
     const file = secondFile(scope.id);
     const present = ctx.changes.filter((c) => c.status !== 'D' && isSecondFile(c.path)).map((c) => c.path);
@@ -34,6 +37,7 @@ export default {
 
     const notes = [
       ...(result.state === STATE.unread ? [{ message: `người soát thứ hai chưa soát được: ${result.reason}` }] : []),
+      ...result.notes.map((n) => ({ message: `Codex ghi chú, chưa kiểm chứng: ${cut(n)}` })),
       ...result.unsent.map((u) => ({ message: `chưa đưa cho người soát thứ hai: ${u}` })),
       ...result.remarks.map((r) => ({ message: `người soát thứ hai: ${r}` })),
       ...(result.codeId === scope.codeId ? [] : [{ message: 'có tệp code không Nặng đã đổi sau khi Codex đọc; chạy lại --second-review nếu muốn nó đọc bản mới' }]),
