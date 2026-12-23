@@ -365,7 +365,7 @@ Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần c�
 ## Người soát thứ hai (`secondReview`)
 Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI. Chưa khai thì `init` in một dòng nói bật được và bật nghĩa là gì; nó không tự khai, chủ dự án quyết.
 
-**Lời cho phép chỉ đọc từ `harness.json` ở nhánh chính.** Khai trong một PR riêng, gộp rồi thay đổi sau đó mới dùng được; ở chính PR đó luật là `not-applicable`. Lệnh từ chối `--config` và `--base`, từ chối khi có `origin` mà không thấy nhánh chính trên đó, khi `harness.json` ở mốc hỏng, hay khi nhánh này đổi `mainBranches`.
+**Lời cho phép chỉ đọc từ `harness.json` ở nhánh chính**, ở cả mốc rẽ nhánh lẫn đầu nhánh chính mà máy này biết (`origin/<nhánh chính>`, không có `origin` thì nhánh tại máy). Một bên không khai là từ chối, nên tắt ở nhánh chính thì nhánh rẽ từ trước cũng thôi gửi. Lệnh không tự `git fetch`; bản tại máy có thể cũ và lời in nhắc điều đó. Có máy chủ mà không cái nào tên `origin` thì từ chối. Khai trong một PR riêng, gộp rồi thay đổi sau đó mới dùng được; ở chính PR đó luật là `not-applicable`. Lệnh từ chối `--config` và `--base`, từ chối khi có `origin` mà không thấy nhánh chính trên đó, khi `harness.json` ở mốc hỏng, hay khi nhánh này đổi `mainBranches`.
 
 | Phần | Ở đâu |
 |---|---|

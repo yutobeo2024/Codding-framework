@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { git } from './git.mjs';
+import { git, showFile } from './git.mjs';
 import { matchAny } from './glob.mjs';
 import { contentId, declaredFiles, filesId, isReport } from './heavy.mjs';
 import { isMarkup, isSource } from './source.mjs';
@@ -37,15 +37,25 @@ const byName = (a, b) => (a < b ? -1 : 1);
 
 /**
  * Chủ dự án đã cho gửi code ở bản đang nằm trên nhánh chính chưa: null là rồi, không thì { kind, text }. Bản trên nhánh đang làm
- * không tính, vì ai viết code ở đó cũng tự khai được, mà code đã gửi đi thì không lấy lại được.
+ * không tính, vì ai viết code ở đó cũng tự khai được, mà code đã gửi đi thì không lấy lại được. Đòi ở cả mốc rẽ nhánh lẫn đầu nhánh chính
+ * mà máy này biết: tắt ở nhánh chính rồi thì nhánh rẽ từ trước cũng phải thôi gửi. Không tự fetch.
  */
-export function consentProblem({ readBase, config }) {
-  let before;
-  try { before = JSON.parse((readBase('harness.json') ?? '{}').replace(/^\uFEFF/, '')); } catch {
-    return { kind: 'broken', text: 'harness.json ở nhánh chính bị hỏng nên không biết chủ dự án đã cho gửi code hay chưa' };
+export function consentProblem({ root, readBase, config }) {
+  const [main] = config.mainBranches;
+  const remotes = git(root, ['remote']).stdout.trim().split(/\s+/).filter(Boolean);
+  if (remotes.length && !remotes.includes('origin')) {
+    return { kind: 'missing', text: `repo có máy chủ tên ${remotes.join(', ')} mà không có origin, nên không biết bản nào chủ dự án đã gộp; đặt lại tên bằng git remote rename ${remotes[0]} origin` };
   }
-  if (before?.secondReview?.tool !== config.secondReview.tool) return { kind: 'missing', text: 'harness.json ở nhánh chính chưa khai "secondReview"' };
-  if (before.mainBranches?.[0] !== config.mainBranches[0]) return { kind: 'missing', text: 'nhánh này đã đổi mainBranches trong harness.json nên không biết đâu là nhánh chính thật' };
+  const tip = [`refs/remotes/origin/${main}`, `refs/heads/${main}`].find((ref) => git(root, ['rev-parse', '--verify', '--quiet', ref]).code === 0);
+  const places = [['nhánh chính', () => readBase('harness.json')], ...(tip ? [[`đầu nhánh chính (${tip.replace(/^refs\/(?:remotes|heads)\//, '')})`, () => showFile(root, tip, 'harness.json')]] : [])];
+  for (const [where, read] of places) {
+    let before;
+    try { before = JSON.parse((read() ?? '{}').replace(/^\uFEFF/, '')); } catch {
+      return { kind: 'broken', text: `harness.json ở ${where} bị hỏng nên không biết chủ dự án đã cho gửi code hay chưa` };
+    }
+    if (before?.secondReview?.tool !== config.secondReview.tool) return { kind: 'missing', text: `harness.json ở ${where} ${where === 'nhánh chính' ? 'chưa khai' : 'không còn khai'} "secondReview"` };
+    if (before.mainBranches?.[0] !== main) return { kind: 'missing', text: 'nhánh này đã đổi mainBranches trong harness.json nên không biết đâu là nhánh chính thật' };
+  }
   return null;
 }
 

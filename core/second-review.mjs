@@ -181,5 +181,7 @@ export async function runSecondReview({ root, ci = false, config: configPath = n
   if (problem) throw new Error(`vừa ghi ${target} mà không đọc lại được: ${problem}`);
   // Lời lỗi gốc chỉ in ra màn hình, không vào tệp sẽ commit: nó có thể mang địa chỉ thư của tài khoản.
   const why = detail ? [`Lời gốc: ${maskSecrets(oneLine(detail, 300)).replace(EMAIL, '***')}`] : [];
-  return { text: [...show(target, result), ...why, ...(kept ? [kept] : [])].join('\n'), exitCode: result.state === STATE.unread ? EXIT.unchecked : EXIT.green };
+  const stale = has('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${main}`)
+    ? [`Lời cho phép đọc từ origin/${main} mà máy này đang có, bản đó có thể cũ. Chạy git fetch origin trước khi soát thì mới biết chủ dự án còn cho gửi không.`] : [];
+  return { text: [...show(target, result), ...stale, ...why, ...(kept ? [kept] : [])].join('\n'), exitCode: result.state === STATE.unread ? EXIT.unchecked : EXIT.green };
 }
