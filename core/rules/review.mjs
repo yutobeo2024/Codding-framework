@@ -49,6 +49,7 @@ export default {
     if (!heavy) return { status: 'not-applicable', reason: 'harness.json không khai heavy' };
     const exempt = ctx.launch ? null : exemption(ctx);
     const notes = ctx.level.linked.map((file) => ({ file, message: 'tệp mới nằm ngoài heavy.paths mà code Nặng vừa đổi dùng tới; nên thêm vào heavy.paths. Lần này người soát phải đọc cả tệp này, nhưng gộp xong thì không ai canh nó nữa' }));
+    notes.push(...ctx.level.nearby.map((file) => ({ file, message: 'Cần anh xem: tệp ngoài heavy.paths, đổi cùng lúc với code Nặng và được code Nặng dùng tới. Nếu vừa dời logic tiền, quyền hay dữ liệu khách sang đây thì phải thêm vào heavy.paths; máy không tính tệp này vào mã nội dung nên không đòi soát' })));
     if (exempt) return exempt.status === 'not-applicable' ? exempt : { ...exempt, notes };
 
     const { id, reports, active } = readReports(ctx);

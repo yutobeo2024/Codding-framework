@@ -47,12 +47,14 @@ function kindOf(file, { heavy, migrations, protectedTests }) {
 }
 
 /**
- * Trả { heavy, reasons: [{ kind, file }], files, linked }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
+ * Trả { heavy, reasons: [{ kind, file }], files, linked, nearby }. files là mọi tệp tính vào mã nội dung; tệp dời ra khỏi chỗ Nặng
  * thì tính cả hai tên, để dời đi không phải là cách hạ mức. linked là tệp mới ngoài paths mà code Nặng trong thay đổi này
  * dùng tới: cũng nằm trong files, vì dời kèm viết lại thì git không nhận ra là đổi tên.
+ * nearby là tệp có sẵn cũng được dùng tới như vậy, và tệp mới chỉ tới được qua chúng: không nằm trong files, chỉ để ghi chú,
+ * vì tệp dùng chung đổi vì việc khác là chuyện thường.
  */
 export function heavyLevel({ changes, config, read }) {
-  if (!config.heavy) return { heavy: false, reasons: [], files: [], linked: [] };
+  if (!config.heavy) return { heavy: false, reasons: [], files: [], linked: [], nearby: [] };
   const reasons = [];
   const files = new Set();
   for (const c of changes) {
@@ -62,9 +64,10 @@ export function heavyLevel({ changes, config, read }) {
     reasons.push(found.at(-1));
     for (const n of names) if (!isReport(n)) files.add(n);
   }
-  const fresh = changes.filter((c) => c.status === 'A' && !files.has(c.path) && !isReport(c.path) && !matchAny(c.path, config.protectedTests)).map((c) => c.path);
-  const linked = linkedFiles({ starts: files, candidates: fresh, read }).sort(byName);
-  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files, ...linked].sort(byName), linked };
+  const others = changes.filter((c) => c.status !== 'D' && !files.has(c.path) && !isReport(c.path) && !matchAny(c.path, config.protectedTests));
+  const linked = linkedFiles({ starts: files, candidates: others.filter((c) => c.status === 'A').map((c) => c.path), read }).sort(byName);
+  const nearby = linkedFiles({ starts: files, candidates: others.map((c) => c.path), read }).filter((f) => !linked.includes(f)).sort(byName);
+  return { heavy: reasons.length > 0, reasons: reasons.sort((a, b) => byName(a.file, b.file)), files: [...files, ...linked].sort(byName), linked, nearby };
 }
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');

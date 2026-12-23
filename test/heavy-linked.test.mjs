@@ -8,7 +8,7 @@ import { resolveBase } from '../core/lib/git.mjs';
 import { contentId } from '../core/lib/heavy.mjs';
 import review from '../core/rules/review.mjs';
 import { CONFIG, commitAll, write } from './helpers.mjs';
-import { branchRepo, messages } from './run-rule.mjs';
+import { branchRepo, compare, messages } from './run-rule.mjs';
 
 const HEAVY = { protectedTests: ['**/*.test.ts'], heavy: { paths: ['src/money/**'] } };
 const OLD = { 'src/money/fee.ts': 'export const fee = (n) => n * 2;\n', 'lib/cu.ts': 'export const cu = 1;\n' };
@@ -35,6 +35,24 @@ test('tệp mới ngoài paths mà code Nặng vừa đổi import tới: tính 
     const { notes = [] } = await review.run(context(root, mode));
     assert.match(messages(notes), /^lib\/tien\.ts .*thêm vào heavy\.paths/, mode);
   }
+});
+
+test('tệp có sẵn ngoài paths, đổi cùng lúc và được code Nặng dùng tới: chỉ ghi chú, không đỏ, không vào mã', async () => {
+  const moved = { 'src/money/fee.ts': "export * from '../../lib/cu.ts';\n", 'lib/cu.ts': 'export const cu = 1;\nexport const fee = (n) => n * 3;\n' };
+  const through = { ...moved, 'lib/cu.ts': "export * from './moi.ts';\n", 'lib/moi.ts': 'export const fee = (n) => n * 3;\n' };
+  for (const [after, names] of [[moved, ['lib/cu.ts']], [through, ['lib/cu.ts', 'lib/moi.ts']]]) {
+    const root = start(after);
+    assert.deepEqual(context(root).level.files, ['src/money/fee.ts']);
+    for (const mode of ['fast', 'full']) {
+      const { notes } = await review.run(context(root, mode));
+      assert.deepEqual(notes.map((n) => n.file), names, mode);
+      for (const n of notes) assert.match(n.message, /^Cần anh xem: .*heavy\.paths/);
+    }
+  }
+  const quiet = async (after) => (await review.run(context(start(after)))).notes ?? [];
+  assert.deepEqual(await quiet({ 'src/money/fee.ts': 'x\n', 'lib/cu.ts': 'export const cu = 2;\n' }), [], 'code Nặng không dùng tới');
+  assert.deepEqual((await compare(review, OLD, { 'src/money/fee.ts': "import '../../lib/cu.ts';\n", 'lib/cu.ts': null }, { config: HEAVY })).notes, [], 'tệp đã xóa');
+  assert.deepEqual(await quiet({ 'src/money/fee.ts': "import '../../lib/cu.ts';\n" }), [], 'tệp có sẵn không đổi');
 });
 
 test('nhận ra mọi kiểu import, tên không đuôi, index, đuôi .js của tệp .ts, bí danh, và đi tiếp qua tệp mới khác', () => {

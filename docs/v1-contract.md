@@ -200,6 +200,7 @@ Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay c�
 
 - Thêm, sửa, xóa, đổi tên đều tính. Dời code ra khỏi `paths` vẫn là Nặng, và tính cả tên cũ lẫn tên mới.
 - **Tệp mới ngoài `paths` mà tệp Nặng trong cùng thay đổi import tới** (kể cả qua một tệp mới khác) thì tính vào mã nội dung, và `review` ghi chú nên thêm nó vào `heavy.paths`. Dời logic ra kèm viết lại thì git không nhận ra là đổi tên, nên phải lần theo import. Đọc ở mức chữ: bí danh so theo đuôi đường dẫn, không đọc `tsconfig.json`, `import.meta.glob` hay tên gói của workspace; import chỉ lấy kiểu không tính. Tệp đó không được đo độ mạnh của test, và không nằm trong mã của `--launch` cho tới khi được thêm vào `paths`.
+- **Tệp có sẵn ngoài `paths`**, đổi trong cùng thay đổi và được tệp Nặng import tới, thì `review` chỉ ghi chú "Cần anh xem"; tệp mới chỉ tới được qua một tệp như vậy cũng thế. Không đỏ, không vào mã nội dung: tệp dùng chung đổi vì việc khác là chuyện thường, mà máy không biết code vừa thêm có phải logic tiền không. Giới hạn: dời code tiền vào đó rồi sửa tiếp sau khi soát thì mã không đổi. Bí danh máy không đọc được, như `@app/…`, thì không có cả ghi chú.
 - Chỉ sửa test thì không phải Nặng: bớt hay làm yếu test đã có `tests-kept` giữ.
 - `check` in "MỨC NẶNG, vì …" ở đầu kết quả. `--full` in thêm mã nội dung.
 - Tệp `declared` và cấu hình StrykerJS là tệp canh gác, cả ở `guard-files` lẫn `tep-canh-gac`. `guard-files` lấy khai báo của cả mốc lẫn bản đang xét; `tep-canh-gac` lấy `harness.json` ở đầu nhánh gốc.
