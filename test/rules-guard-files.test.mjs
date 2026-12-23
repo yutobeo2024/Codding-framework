@@ -87,6 +87,18 @@ test('harness.json: thêm package, nới ngoại lệ có sẵn, đổi nhánh c
   assert.match(messages((await runRule(rule, root, { config: good })).notes), /harness\.json .*không đọc được/);
 });
 
+test('harness.json: thêm package ngoài gốc làm tắt phép thử lùi thì nói thẳng; không khai migrate, hay đã có sẵn, thì không nói', async () => {
+  const migrate = { apply: 'x', seed: 'x', pgTest: 'x', released: 'v*' };
+  const settings = (paths, heavy) => ({ migrations: [{ files: 'drizzle/*.sql' }], packages: paths.map((path) => ({ path })), heavy });
+  const diff = async (from, to, heavy = { paths: ['src/**'], migrate }) => messages((await compare(rule, {}, {}, {
+    config: settings(from, heavy), afterConfig: { ...CONFIG, ...settings(to, heavy) },
+  })).notes);
+  assert.match(await diff(['.'], ['.', 'cong-cu']), /cong-cu.*phép thử lùi.*\[migration-rollback\].*không chạy nữa/);
+  assert.doesNotMatch(await diff(['.'], ['.', 'cong-cu'], { paths: ['src/**'] }), /phép thử lùi/);
+  assert.doesNotMatch(await diff(['.', 'a'], ['.', 'a', 'cong-cu']), /phép thử lùi/, 'đã tắt từ trước');
+  assert.doesNotMatch(await diff([], ['./']), /phép thử lùi/, 'gốc repo');
+});
+
 test('.claude/settings.json: nói rõ luật chặn và hook nào bị gỡ', async () => {
   const hook = { matcher: 'Bash', hooks: [{ type: 'command', command: 'node harness/hook-push.mjs' }] };
   const before = { permissions: { deny: ['Bash(git push --force*)', 'Bash(npm publish *)'], ask: [] }, hooks: { PreToolUse: [hook] } };

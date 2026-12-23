@@ -315,6 +315,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 ### Migration có đường lùi (`migrate`)
 - `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL` bị gỡ khỏi môi trường. Địa chỉ gốc không ở máy này thì từ chối.
 - `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
+- Repo có package ngoài gốc thì phép thử lùi không chạy. Thay đổi nào vừa thêm package như vậy thì `guard-files` nói thẳng là phép thử này bị tắt.
 - **Bản cũ** là thẻ phát hành mới nhất khớp `released`. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
 - Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
 
