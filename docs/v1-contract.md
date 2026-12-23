@@ -393,7 +393,7 @@ Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở m�
 - Không nhận ngoại lệ, như luật `review`.
 
 ## Trước khi ra mắt (`--launch`)
-`check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. `harness.json` hỏng thì bỏ trang cũ.
+`check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. Trang cũ bị bỏ ngay khi bắt đầu, nên lượt chạy hỏng giữa chừng không để lại kết luận của lần trước.
 
 | Phần | Ở đâu |
 |---|---|
@@ -433,6 +433,8 @@ Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp can
 | `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua. Riêng `kiem-du` phải viết `kiem-du: <mã luật>, <mã luật>` và chỉ che đúng những luật đó; luật khác đỏ hay chưa kiểm được thì mục lại chặn. `secrets` và `permissions` không bỏ qua được. Không ghi tên luật nào thì dòng không có tác dụng |
 
 Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
+- Ngày quá 180 ngày ở việc tự làm, bảng dữ liệu cá nhân và mục bỏ qua: ghi chú ngay cạnh, không chặn. Khóa đã đổi thì không nhắc, vì việc đó làm một lần là xong.
+- `ra-mat.md` chưa commit, hay còn tệp nào sửa dở, thì chữ in ra cũng nói, không chỉ trên trang.
 
 ### Bảng dữ liệu cá nhân (`heavy.personalData`)
 `| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.

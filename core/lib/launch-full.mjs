@@ -1,5 +1,6 @@
 // Mục "kiem-du" của trang ra mắt: kết quả của cả lượt --full, kèm lời nói rõ máy đã xét tới đâu và chưa xét gì.
 import { NEW_HEAVY } from './heavy.mjs';
+import { ageNote } from './launch-words.mjs';
 
 const FIRST_LAUNCH = 'Mức Nặng (hoặc phần đo độ mạnh của test) vừa được bật, nên --full chưa xét code có sẵn. '
   + '--launch vẫn xét, vì sau bước này là người dùng thật: phần Nặng phải có test giữ và có người soát. Vì vậy lần đầu có thể đỏ nhiều chỗ, kể cả ở code mẫu vừa cài. '
@@ -23,16 +24,19 @@ function stricter(open, results) {
 }
 
 /**
- * input: { exitCode, results, config, words }, results là kết quả từng luật của lượt --full.
+ * input: { exitCode, results, config, words, now }, results là kết quả từng luật của lượt --full.
  * Lời bỏ qua chỉ che đúng luật đã ghi tên. Luật khác đỏ, hay lượt kiểm dừng trước khi tới các luật, thì mục này lại chặn.
  * skips: tên các phép kiểm đã bỏ qua, để trang không nói là bỏ qua cả mục.
  */
-export function fullItem({ exitCode, results, config, words }) {
+export function fullItem({ exitCode, results, config, words, now }) {
   if (exitCode === 0) return { state: 'ok', reasons: ['--full xanh', ...limits({ config, results })] };
   const all = results.filter((r) => OPEN.includes(r.status));
   const skipped = all.filter((r) => words.rules.has(r.id));
   const open = all.filter((r) => !words.rules.has(r.id));
-  const said = skipped.map((r) => `chủ dự án bỏ qua ${r.title} [${r.id}] ngày ${words.rules.get(r.id).date}: ${words.rules.get(r.id).reason}`);
+  const said = skipped.map((r) => {
+    const { date, reason } = words.rules.get(r.id);
+    return `chủ dự án bỏ qua ${r.title} [${r.id}] ngày ${date}${ageNote(date, now)}: ${reason}`;
+  });
   const why = [...said, ...stricter(open, results), ...limits({ config, results })];
   if (!open.length) return { state: 'skipped', reasons: why, skips: skipped.map((r) => r.title) };
   const red = open.filter((r) => r.status === 'fail');

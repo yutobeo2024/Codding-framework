@@ -21,6 +21,10 @@ function dateProblem(text, now) {
   return at > Math.floor((now.getTime() + AHEAD) / DAY) * DAY ? `ngày ${text} ở tương lai` : null;
 }
 
+const STALE_DAYS = 180;
+/** Phần nối sau một ngày đã quá lâu, để người đọc biết mà xem lại. Chỉ nhắc, không chặn: máy không biết việc đó còn đúng không. */
+export const ageNote = (date, now) => (now.getTime() - Date.parse(`${date}T00:00:00Z`) > STALE_DAYS * DAY ? ` đã quá ${STALE_DAYS} ngày, nên xem lại còn đúng không` : '');
+
 const FULL = 'kiem-du';
 /** Lộ bí mật và lộ dữ liệu chéo thì không ai bỏ qua được, kể cả qua lời bỏ qua kiem-du. */
 const LOCKED_RULES = ['secrets', 'permissions'];

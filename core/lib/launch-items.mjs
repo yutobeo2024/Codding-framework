@@ -11,6 +11,7 @@ import { git } from './git.mjs';
 import { matchGlob } from './glob.mjs';
 import { parseJUnit, testProblem } from './junit.mjs';
 import { fullItem } from './launch-full.mjs';
+import { ageNote } from './launch-words.mjs';
 import { maskSecrets, outputExcerpt } from './packages.mjs';
 import { comparePersonalData, parsePersonalData, readSchema } from './personal-data.mjs';
 import { runFile, runShell } from './run.mjs';
@@ -196,7 +197,7 @@ async function provenByTests({ root, config: { launch } }) {
   }));
 }
 
-function personalData({ config, files, read, words }) {
+function personalData({ config, files, read, words, now }) {
   const file = config.heavy?.personalData;
   if (!file) return missing('chưa khai heavy.personalData trong harness.json, nên chưa biết app giữ dữ liệu gì của khách');
   const text = read(file);
@@ -213,23 +214,24 @@ function personalData({ config, files, read, words }) {
   if (problems.length) return missing(...problems, ...blind);
   if (blind.length) return unchecked(...blind);
   if (!tables.size) return unchecked('không đọc được bảng nào từ các tệp migration');
-  return words.approved.has(id) ? ok(`${tables.size} bảng đã khai đủ, chủ dự án duyệt ngày ${words.approved.get(id)}`)
+  return words.approved.has(id) ? ok(`${tables.size} bảng đã khai đủ, chủ dự án duyệt ngày ${words.approved.get(id)}${ageNote(words.approved.get(id), now)}`)
     : missing(`đã khai đủ ${tables.size} bảng nhưng bản này chưa được duyệt. Chủ dự án đọc ${file}, thấy đúng thì ghi mã nội dung ${id} kèm ngày vào ra-mat.md`);
 }
 
-/** input: { root, config, results, exitCode, words, files, tracked, read, audit }. */
+/** input: { root, config, results, exitCode, words, files, tracked, read, audit, now }. */
 export async function launchItems(input) {
-  const { words } = input;
+  const { words, now } = input;
+  const done = (id) => { const date = words.done.get(id); return ok(`chủ dự án ghi đã làm ngày ${date}${ageNote(date, now)}`); };
   const found = {
     'kiem-du': fullItem(input), quyen: permissions(input), 'bi-mat': secrets(input), 'lo-hong': vulnerabilities(input), ghim: pinned(input),
     ...(await provenByTests(input)),
     'du-lieu-ca-nhan': personalData(input),
-    ...Object.fromEntries(OWN_IDS.map((id) => [id, words.done.has(id) ? ok(`chủ dự án ghi đã làm ngày ${words.done.get(id)}`) : missing('chủ dự án chưa ghi ngày vào ra-mat.md')])),
+    ...Object.fromEntries(OWN_IDS.map((id) => [id, words.done.has(id) ? done(id) : missing('chủ dự án chưa ghi ngày vào ra-mat.md')])),
   };
   return ITEM_IDS.map((id) => {
     const item = { id, title: TITLES[id], part: OWN_IDS.includes(id) ? 'own' : 'machine', ...found[id] };
     const skip = words.skipped.get(id);
     if (!skip || item.state === 'ok') return item;
-    return { ...item, state: 'skipped', reasons: [`chủ dự án bỏ qua ngày ${skip.date}: ${skip.reason}`, ...item.reasons] };
+    return { ...item, state: 'skipped', reasons: [`chủ dự án bỏ qua ngày ${skip.date}${ageNote(skip.date, now)}: ${skip.reason}`, ...item.reasons] };
   });
 }
