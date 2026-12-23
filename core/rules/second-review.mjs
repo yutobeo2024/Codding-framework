@@ -37,6 +37,7 @@ export default {
 
     const notes = [
       ...(result.state === STATE.unread ? [{ message: `người soát thứ hai chưa soát được: ${result.reason}` }] : []),
+      ...result.notes.map((n) => ({ message: `Codex ghi chú, chưa kiểm chứng: ${cut(n)}` })),
       ...result.unsent.map((u) => ({ message: `chưa đưa cho người soát thứ hai: ${u}` })),
       ...result.remarks.map((r) => ({ message: `người soát thứ hai: ${r}` })),
       ...(result.codeId === scope.codeId ? [] : [{ message: 'có tệp code không Nặng đã đổi sau khi Codex đọc; chạy lại --second-review nếu muốn nó đọc bản mới' }]),

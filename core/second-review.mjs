@@ -14,7 +14,7 @@ import { removeTree } from './lib/remove-tree.mjs';
 import { EXIT } from './lib/report.mjs';
 import { isMerged } from './lib/review-report.mjs';
 import { buildPacket, TEXTS } from './lib/second-packet.mjs';
-import { formatResult, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
+import { formatResult, NOTE, oneLine, parseResult, SEVERITY, STATE } from './lib/second-report.mjs';
 import { leakLines, ScanError } from './lib/second-scan.mjs';
 import { consentProblem, secondScope } from './lib/second-scope.mjs';
 
@@ -42,8 +42,8 @@ const DETAILS = [['Ai làm được', 'attacker'], ['Đường đi', 'path'], ['
 function readAnswer(dir, id, sent, { findings, not_reviewed: skipped, notes }) {
   const order = Object.keys(SEVERITY);
   const kept = [...findings].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity)).slice(0, MAX_FINDINGS);
-  const extra = [...skipped.slice(0, MAX_FINDINGS).map((s) => `Tự nói chưa đọc hết: ${s}`), ...(notes.trim() ? [`Ghi chú: ${notes}`] : [])];
-  const raw = [...kept.flatMap((f) => [placeOf(sent, f), f.what, ...DETAILS.map(([, key]) => f[key])]), ...extra];
+  const extra = [...skipped.slice(0, MAX_FINDINGS).map((s) => ['Tự nói chưa đọc hết: ', s]), ...(notes.trim() ? [[NOTE, notes]] : [])];
+  const raw = [...kept.flatMap((f) => [placeOf(sent, f), f.what, ...DETAILS.map(([, key]) => f[key])]), ...extra.map(([, text]) => text)];
   const safe = raw.length ? sealAll(dir, raw) : [];
   const step = 2 + DETAILS.length;
   return {
@@ -53,7 +53,7 @@ function readAnswer(dir, id, sent, { findings, not_reviewed: skipped, notes }) {
       // Chữ chỉ gồm ký tự ẩn thì ép xong còn rỗng; vẫn phải giữ nghi ngờ đó lại.
       return { code, severity: f.severity, place: place || HIDDEN, what: what || '(không có chữ đọc được)', details: DETAILS.map(([label], n) => [label, rest[n]]).concat([['Mức chắc', { high: 'cao', medium: 'vừa', low: 'thấp' }[f.confidence]]]) };
     }),
-    extra: safe.slice(kept.length * step),
+    extra: safe.slice(kept.length * step).map((text, i) => `${extra[i][0]}${text}`),
     remarks: [
       ...(findings.length > kept.length ? [`còn ${findings.length - kept.length} nghi ngờ nhẹ hơn không ghi vào đây`] : []),
       ...(skipped.length ? ['Codex tự nói có chỗ chưa đọc hết'] : []),
@@ -113,6 +113,7 @@ function show(file, result) {
   return [
     `NGƯỜI SOÁT THỨ HAI: ${result.state}${result.reason ? `, ${result.reason}` : ''}`,
     ...(result.findings.length ? ['Lời của Codex, chưa kiểm chứng:', ...result.findings.map((f) => `  - [mã ${f.code}] ${f.severity}, ${f.place}: ${f.what}`)] : []),
+    ...result.notes.map((n) => `Codex ghi chú, chưa kiểm chứng: ${n}`),
     ...result.remarks.map((r) => `Lưu ý: ${r}`), ...left,
     `Đã ghi ${file}. Commit tệp này cùng thay đổi.`,
   ];
