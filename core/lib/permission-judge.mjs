@@ -39,6 +39,8 @@ function markProblem(marks) {
 
 // Cách sửa theo hướng lệch. App chặt hơn bảng thì không bao giờ được xui nới quyền: agent làm theo là mở lỗ hổng.
 const TIGHTEN = 'Sửa code cho đúng bảng. Chỉ sửa bảng khi chủ dự án đổi ý.';
+// Dữ liệu đọc lại đã đổi. Trường tự đổi cũng ra lỗi này, nên nói luôn cách phân biệt để không ai đi sửa app đang đúng.
+const CHANGED = `${TIGHTEN} Đọc hai lần liền mà không gọi gì ở giữa cũng đã khác thì app có trường tự đổi mỗi lần đọc (giờ, số lượt xem): khai readBack bằng đường không có trường đó.`;
 const ASK = 'App đang chặt hơn bảng, và có thể chính bảng ghi sai. Đừng nới quyền trong code chỉ để khớp bảng: hỏi chủ dự án vai này có được làm việc này không. Không được thì sửa ô trong bảng. Được thì mới sửa code, hoặc sửa requests nếu lời gọi sai.';
 const CHECK_CALL = 'App lỗi hoặc lời gọi sai: xem app trả lỗi gì, rồi sửa lỗi đó hoặc sửa requests trong tệp dựng dữ liệu.';
 const CHECK_SETUP = 'Sửa tệp dựng dữ liệu: khai đủ requests, marks, và readBack mà chủ của dữ liệu đọc được.';
@@ -48,24 +50,33 @@ const problem = (why, fix) => ({ why, fix });
 const sameReplies = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const foreignMarks = (call, text) => Object.entries(call.marks).filter(([role]) => role !== call.role).flatMap(([, list]) => seen(text, list));
 
-/** Dữ liệu của chủ, đọc bằng mắt của chủ, có đổi không. Danh sách đã khai là dùng chung và không có gì của chủ thì không tính. */
-function ownerChanged({ owner, marks, shared }) {
-  if (!owner) return false;
-  return owner.before.some((before, i) => {
-    if (sameReplies(before, owner.after[i])) return false;
+/**
+ * Dữ liệu chủ đọc lại đã đổi ở đâu: own là của chủ; shared là chỗ chỉ thấy dấu hiệu dùng chung, không có gì của chủ
+ * (vai này vừa mượn máy của chính họ thì danh sách máy rảnh cũng đổi), nên máy không kết luận được.
+ */
+function ownerChanges({ owner, marks, shared }) {
+  const out = { own: false, shared: [] };
+  for (const [i, before] of (owner?.before ?? []).entries()) {
+    if (sameReplies(before, owner.after[i])) continue;
     const text = textOf([before, owner.after[i]]);
-    return seen(text, marks[OWNER]).length > 0 || !seen(text, shared).length;
-  });
+    const common = seen(text, shared);
+    if (seen(text, marks[OWNER]).length || !common.length) out.own = true;
+    else out.shared.push(...common);
+  }
+  return out;
 }
 
 /** Vai khác chủ gọi đường ghi vào dữ liệu của chủ, ô "chỉ của mình": từ chối hay báo xong đều được, miễn dữ liệu của chủ y nguyên. */
 function ownWriteProblem(call) {
   const { status } = call.reply;
-  if (ownerChanged(call)) return problem(`bảng ghi "${OWN}", app trả mã ${status}, nhưng DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI`, TIGHTEN);
+  if (ownerChanges(call).own) return problem(`bảng ghi "${OWN}", app trả mã ${status}, nhưng DỮ LIỆU CỦA CHỦ ĐÃ ĐỔI`, CHANGED);
   const foreign = foreignMarks(call, textOf([call.reply, ...call.after]));
   if (foreign.length) return problem(`LỘ dữ liệu của người khác: thấy ${quote(foreign)}`, TIGHTEN);
   if (!isOk(call.reply) && !REFUSED.includes(status)) return problem(`bảng ghi "${OWN}" nhưng app trả mã ${status}`, CHECK_CALL);
-  return call.owner?.before.some(isOk) ? null : problem('không đọc lại được dữ liệu của chủ nên không biết nó có bị đổi không', CHECK_SETUP);
+  const readable = call.owner?.before.filter(isOk) ?? [];
+  if (!readable.length) return problem('không đọc lại được dữ liệu của chủ nên không biết nó có bị đổi không', CHECK_SETUP);
+  return seen(textOf(readable), call.marks[OWNER]).length ? null
+    : problem('chưa thử được: không đường đọc lại nào có dấu hiệu của chủ, nên không biết dữ liệu của chủ có bị đổi không', CHECK_SETUP);
 }
 
 /** Vì sao ô được phép này chưa đạt; null là đạt. isControl: đây còn là lời gọi đối chứng của cả dòng. */
@@ -91,7 +102,7 @@ function allowedProblem(value, call, isControl) {
 }
 
 function deniedProblem(call) {
-  if (!sameReplies(call.before, call.after)) return problem(`bị cấm và app trả mã ${call.reply.status}, nhưng DỮ LIỆU ĐÃ ĐỔI`, TIGHTEN);
+  if (!sameReplies(call.before, call.after)) return problem(`bị cấm và app trả mã ${call.reply.status}, nhưng DỮ LIỆU ĐÃ ĐỔI`, CHANGED);
   if (!REFUSED.includes(call.reply.status)) return problem(`bảng ghi "${DENIED}" nhưng app trả mã ${call.reply.status}, cần 401, 403 hoặc 404`, TIGHTEN);
   const leaked = [...foreignMarks(call, textOf([call.reply])), ...seen(textOf([call.reply]), call.shared)];
   return leaked.length ? problem(`bị từ chối nhưng lời đáp vẫn LỘ ${quote(leaked)}`, TIGHTEN) : null;
@@ -108,12 +119,19 @@ export function middlewareNotes({ routes, middleware }) {
   }));
 }
 
-/** Ô "được" mà lời gọi làm đổi dữ liệu của chủ: có thể đúng ý (người duyệt phiếu), nên chỉ đưa cho chủ dự án xem. */
+/**
+ * Điều máy thấy mà không tự kết luận được, đưa cho chủ dự án xem. Ô "được" làm đổi dữ liệu của chủ: có thể đúng ý (người
+ * duyệt phiếu). Ô "chỉ của mình" làm đổi chỗ khai là dùng chung: có thể là của họ, cũng có thể là của chủ.
+ */
 export function cellNotes({ roles, rows }, calls) {
-  return rows.flatMap((row) => roles.filter((role) => role !== OWNER && row.cells[role] === ALLOWED).flatMap((role) => {
+  return rows.flatMap((row) => roles.filter((role) => role !== OWNER && [ALLOWED, OWN].includes(row.cells[role])).flatMap((role) => {
     const call = calls.find((c) => c.route === row.route && c.role === role);
-    if (!call || call.error || markProblem(call.marks) || !ownerChanged(call)) return [];
-    return [{ line: row.line, message: `Cần anh xem: ${row.what} (${row.route}): "${role}" làm đổi được dữ liệu của chủ. Không đúng ý thì ghi "${OWN}" hoặc "${DENIED}" vào ô này` }];
+    if (!call || call.error || markProblem(call.marks)) return [];
+    const { own, shared } = ownerChanges(call);
+    const note = (why) => [{ line: row.line, message: `Cần anh xem: ${row.what} (${row.route}): ${why}` }];
+    if (row.cells[role] === ALLOWED) return own ? note(`"${role}" làm đổi được dữ liệu của chủ. Không đúng ý thì ghi "${OWN}" hoặc "${DENIED}" vào ô này`) : [];
+    if (own || !shared.length) return []; // own thì ô này đã đỏ
+    return note(`"${role}" làm đổi chỗ có ${quote([...new Set(shared)])}, khai là dùng chung (shared) nên máy không tính. Nếu đó là đồ của chủ thì app đang thủng: thêm vào readBack đường đọc lại có dấu hiệu của chủ và chứa thứ bị đổi`);
   }));
 }
 

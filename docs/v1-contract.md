@@ -255,11 +255,11 @@ Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cộ
 - Hàm trong `requests` **không được biết đang gọi bằng vai nào**: biết thì có thể đưa mã sai cho riêng "Người dùng khác" và ô `không` đạt giả.
 - Người làm đối chứng là `Chủ của dữ liệu` nếu ô của họ được phép, không thì vai được phép đầu tiên. Không vai nào được phép thì không có đối chứng: đỏ.
 - Lời gọi bị từ chối: so đường đọc lại **của người làm đối chứng** trước và sau, phải y như nhau; cùng lời gọi đó do người đối chứng gọi thì ít nhất một đường đọc lại phải đổi. Vì vậy đồng hồ trong dữ liệu giả phải cố định.
-- Đường ghi mà **vai khác chủ** được gọi: bộ ghi đọc lại `readBack` thêm một lượt **bằng chủ của dữ liệu**, trước và sau, vì người khác đọc lại chỉ thấy dữ liệu của chính họ. Lời đáp có `shared` mà không có dấu hiệu nào của chủ thì không tính là dữ liệu của chủ.
+- Đường ghi mà **vai khác chủ** được gọi: bộ ghi đọc lại `readBack` thêm một lượt **bằng chủ của dữ liệu**, trước và sau, vì người khác đọc lại chỉ thấy dữ liệu của chính họ. Lời đáp có `shared` mà không có dấu hiệu nào của chủ thì không tính là dữ liệu của chủ; ở ô `chỉ của mình` mà chỗ đó có đổi thì ghi chú "Cần anh xem" kể tên.
 
 | Ô của vai khác chủ, đường ghi | Đạt khi |
 |---|---|
-| `chỉ của mình` | Bị từ chối (401, 403, 404) hay thành công đều được, miễn dữ liệu của chủ y nguyên. Dữ liệu của chủ đổi là đỏ. Chủ không đọc lại được thì đỏ, vì không biết có đổi không |
+| `chỉ của mình` | Bị từ chối (401, 403, 404) hay thành công đều được, miễn dữ liệu của chủ y nguyên. Dữ liệu của chủ đổi là đỏ. Chủ không đọc lại được, hoặc không đường đọc lại nào có dấu hiệu của chủ, thì đỏ là chưa thử được. Trường tự đổi mỗi lần đọc cũng gây đỏ, dòng cách sửa có nhắc |
 | `được` | Thành công. Dữ liệu của chủ đổi thì không đỏ, nhưng có ghi chú "Cần anh xem" ở mọi lần `--full` |
 | `được, gồm dữ liệu của người khác` | Thành công; bảng đã nói rõ nên không ghi chú thêm |
 
