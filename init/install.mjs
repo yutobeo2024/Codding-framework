@@ -122,8 +122,10 @@ function coreOps(root, kit, record, plan) {
     .filter(({ file, state }) => state !== 'absent' && !sameText(readText(root, file), next.get(file)));
   const list = (...states) => touched.filter((t) => states.includes(t.state)).map((t) => t.file);
   const isUnsaved = list('unsure').length ? unsavedHarness(root) : () => false;
-  const lost = [...list('edited'), ...list('unsure').filter(isUnsaved)];
-  if (lost.length) plan.blockers.push(`${lost.join(', ')}: đã bị sửa so với bản init ghi, cài tiếp thì mất phần sửa đó. Chép phần cần giữ ra ngoài harness/, trả tệp về bản cũ rồi chạy lại`);
+  if (list('edited').length) plan.blockers.push(`${list('edited').join(', ')}: đã bị sửa so với bản init ghi, cài tiếp thì mất phần sửa đó. Chép phần cần giữ ra ngoài harness/, xóa đúng các tệp này rồi chạy lại, init sẽ ghi bản mới. Nếu do Prettier hay công cụ định dạng khác thì thêm dòng harness/ vào .prettierignore, không thì lần sau lại dừng`);
+  // Bản cài cũ không lưu mã: tệp chưa vào git thì ghi đè là mất hẳn, dù có thể chẳng ai sửa gì.
+  const unknown = list('unsure').filter(isUnsaved);
+  if (unknown.length) plan.blockers.push(`${unknown.join(', ')}: bản cài trước chưa lưu mã nên init chưa biết có ai sửa các tệp này không, mà chúng chưa nằm trong git. Lưu lại bằng "git add -f harness" rồi "git commit", sau đó chạy lại; phần sửa nếu có thì còn trong git`);
   if (list('foreign').length) plan.blockers.push(`${list('foreign').join(', ')}: trùng tên với tệp của bộ khung nhưng không có trong ${RECORD} nên không biết của ai. Đổi tên hoặc dời ra ngoài harness/ rồi chạy lại`);
   const guessed = list('unsure').filter((f) => !isUnsaved(f));
   if (guessed.length) plan.notes.push(`Bản cài trước chưa lưu mã của từng tệp nên init không biết bạn có tự sửa tệp nào trong số này không: ${guessed.join(', ')}. Xem lại bằng git diff trước khi commit.`);
