@@ -42,6 +42,19 @@ test('sửa hay ghi dòng mà gọi hàm máy không biết: đỏ dù là bản
   }
 });
 
+test('INSERT vào bảng cũ gọi hàm lành hay gặp: không bị nêu oan', async () => {
+  const calls = `now() | current_timestamp | current_timestamp(3) | localtimestamp(0) | current_date | clock_timestamp() | gen_random_uuid() | uuid_generate_v4() | uuidv7() | coalesce(name, 'x') | nullif(name, '')
+    | lower(name) | UPPER(name) | trim(both ' ' from name) | initcap(name) | nextval('s') | nextval('public.s'::regclass) | pg_get_serial_sequence('loans', 'id') | count(*) | count(distinct id) | sum(id) | max(id) + 1
+    | string_agg(name, ',' order by name) | jsonb_build_object('a', id) | json_build_object('a', 1) | jsonb_agg(to_jsonb(d)) | jsonb_object_agg(id, name) | '{}'::jsonb | to_char(now(), 'YYYY') | extract(epoch from now())
+    | date_trunc('month', now()) | now() - interval '1 day' | make_date(2026, 1, 1) | id::numeric(10, 2) | cast(id as double precision) | array_agg(id) | array[1, 2] | row_number() over (order by id)
+    | replace(name, 'a', 'b') | regexp_replace(name, 'a', 'b', 'g') | substring(name from 1 for 3) | left(name, 3) | concat(name, 'x') | md5(name) | crypt('x', gen_salt('bf')) | encode(gen_random_bytes(16), 'hex')
+    | current_setting('app.x') | hashtext(name) | round(id * 1.5) | greatest(1, id) | (select id from loans limit 1)`.split('|').map((s) => s.trim());
+  for (const call of calls) {
+    const r = await run(`insert into devices (id, name) select id, ${call} from devices as d group by id, name;\ninsert into devices values (1, ${call});\n`);
+    assert.equal(r.status, 'ok', `${call} → ${messages(r.findings)}`);
+  }
+});
+
 test('lệnh có thể mất dữ liệu hay hỏng bản đang chạy: đỏ, đúng dòng', async () => {
   const cases = [
     ['DROP TABLE loans;', /xóa bảng đã có "loans"/], ['drop table if exists public."loans" cascade;', /xóa bảng đã có "loans"/],
