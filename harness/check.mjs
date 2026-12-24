@@ -98,8 +98,9 @@ const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: 
 export function buildContext({ root, mode, task = null, staged = false, launch = false, ci, config, base }) {
   const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
+    // git kể cả kho con và liên kết tới thư mục như một tệp; chúng không có nội dung để đọc.
     const abs = path.join(root, p);
-    return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+    return fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory() === false ? fs.readFileSync(abs, 'utf8') : null;
   };
   const read = memo((p) => (staged ? showFile(root, '', p) : readDisk(p)));
   return {

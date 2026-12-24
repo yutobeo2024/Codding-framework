@@ -134,6 +134,25 @@ test('git bên trong gitleaks lỗi thì ném lỗi, dù gitleaks thoát 0',asyn
   await assert.rejects(rule.run(ctx), /gitleaks git lỗi/);
 });
 
+test('git liệt kê một thư mục như tệp (kho con, liên kết tới thư mục): không vấp, vẫn dò phần còn lại', async () => {
+  const root = branch();
+  const sub = path.join(root, 'kho-con');
+  fs.mkdirSync(sub);
+  gitIn(sub, 'init', '-q', '-b', 'main');
+  gitIn(sub, 'config', 'user.name', 'Thử');
+  gitIn(sub, 'config', 'user.email', 'thu@example.invalid');
+  write(sub, { 'x.ts': 'export {};\n' });
+  commitAll(sub);
+  const linked = tmpDir('noi-khac');
+  fs.symlinkSync(linked, path.join(root, 'lien-ket'), 'junction');
+  write(root, { 'a.ts': leak(KEY) });
+  gitIn(root, '-c', 'advice.addEmbeddedRepo=false', 'add', 'kho-con', 'a.ts');
+  for (const mode of ['fast', 'full']) {
+    assert.ok(context(root, mode).changes.some((c) => c.path === 'kho-con'), 'kho con phải nằm trong thay đổi');
+    assert.deepEqual(places(await run(root, mode)), ['a.ts:1'], mode);
+  }
+});
+
 test('repo chưa có commit vẫn dò được',async () => {
   const root = tmpDir();
   gitIn(root, 'init', '-q', '-b', 'main');
