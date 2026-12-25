@@ -165,9 +165,11 @@ export function codeVersion(root, except = []) {
  */
 export function folderVersion(root, file) {
   const abs = path.join(root, file);
-  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
-  if (stat?.isSymbolicLink()) return `liên kết ${fs.readlinkSync(abs)}`;
-  if (!stat?.isDirectory()) return null;
+  let stat;
+  // ENOTDIR: thư mục cha nay là một tệp. Trên Linux throwIfNoEntry không bao trường hợp này.
+  try { stat = fs.lstatSync(abs); } catch (e) { if (['ENOENT', 'ENOTDIR'].includes(e.code)) return null; throw e; }
+  if (stat.isSymbolicLink()) return `liên kết ${fs.readlinkSync(abs)}`;
+  if (!stat.isDirectory()) return null;
   // Không có .git thì không hỏi git ở trong đó: nó sẽ trả lời thay cho kho ngoài.
   if (!fs.existsSync(path.join(abs, '.git'))) {
     const entry = splitZ(mustRun(root, ['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file])).find((l) => l.startsWith('160000 ') && l.endsWith(`\t${file}`));
