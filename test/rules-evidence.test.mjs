@@ -342,6 +342,35 @@ test('trang: ví dụ không có kết quả vẫn hiện; có bước làm hộ
   assert.match(html, /Đã thử &#60;b&#62;hai&#60;\/b&#62; luồng kề\.\nKhông thấy lỗi\./);
 });
 
+test('trang: ngay dưới kết luận nói có ai soát chưa, và ĐẠT chỉ tính ví dụ đã viết; ảnh bước đủ lớn để đọc', async () => {
+  const root = evidenceRepo({ plan: { items: results((i) => ({ ...i, steps: [{ say: 'bấm Mượn' }] })) } });
+  const top = async () => { await check(root); return page(root).split('Chạy lúc')[0]; };
+  assert.match(await top(), /ĐẠT: 2 trên 2[\s\S]*Chỉ tính các ví dụ đã viết\. Điều chưa có ví dụ thì máy chưa kiểm\.[\s\S]*Chưa có người soát/);
+  assert.match(page(root), /class="steps wide"/);
+  write(root, { 'bang-chung/muon/soat.md': 'Không thấy lỗi.' });
+  assert.match(await top(), /<a href="#nguoi-soat">/);
+  assert.doesNotMatch(page(root), /Chưa có người soát/);
+  replan(root, { items: results(only('V1', 'may-tinh', { text: 'Trang chủ' })) });
+  assert.doesNotMatch(await top(), /Chỉ tính các ví dụ đã viết/);
+  const phone = evidenceRepo({ evidence: { ...EVIDENCE, screens: ['dien-thoai'] }, plan: { items: results((i) => (i.screen === 'dien-thoai' ? { ...i, steps: [{ say: 'bấm Mượn' }] } : null)) } });
+  await check(phone);
+  assert.match(page(phone), /class="steps"/);
+});
+
+test('trang của việc Nặng: hiện nguyên văn báo cáo soát đang có hiệu lực; báo cáo sai mã thì ghi là soát bản cũ', async () => {
+  const root = evidenceRepo({ before: { 'harness.json': { version: '1.0.0', profile: 'none', packages: [], mainBranches: ['main'], evidence: EVIDENCE, heavy: { paths: ['src/**'] } } } });
+  write(root, { 'src/tien.ts': 'export const FEE = 5;\n' });
+  const text = (id) => `Mã nội dung: ${id}\n\nĐã thử <b>hai</b> luồng kề.\n\n## Tệp Nặng chưa xem\nKhông có\n`;
+  write(root, { 'soat/viec.md': text('0000000000000000') });
+  await check(root);
+  assert.match(page(root), /soat\/viec\.md<\/a>: là soát bản cũ[\s\S]*Chạy lúc[\s\S]*Đã thử &#60;b&#62;hai/);
+  const id = /mã của bản này là ([0-9a-f]{16})/.exec(page(root))[1];
+  write(root, { 'soat/viec.md': text(id) });
+  await check(root);
+  assert.doesNotMatch(page(root), /soát bản cũ/);
+  assert.match(page(root), /href="#nguoi-soat">soat\/viec\.md<\/a>[\s\S]*không biết người soát có độc lập[\s\S]*Chạy lúc[\s\S]*Đã thử &#60;b&#62;hai/);
+});
+
 test('trang: tự đủ, không gọi mạng, không vỡ vì ký tự HTML; ví dụ không có dòng so thì nói anh xem ảnh', async () => {
   const evil = '<script>alert("x")</script> & \'q\'';
   const md = VI_DU.replace('# Mượn thiết bị', `# Mượn ${evil}`).replace('Khi Lan bấm Mượn', `Khi ${evil}`).replace('- Phải thấy: "Máy chiếu, đang mượn"\n', '');

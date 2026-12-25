@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
+import { declaredFiles } from '../lib/heavy.mjs';
 import { guardedParts } from '../lib/package-guard.mjs';
 
 const PAGE = 100;
@@ -31,14 +32,16 @@ export function changedParts(before, after) {
 
 /**
  * files: [{ filename, previous_filename? }] như API trả. readBase, readHead: (đường dẫn) → nội dung hoặc null.
+ * baseConfig: harness.json ở nhánh gốc, null khi chưa có; tệp khai trong heavy cũng là tệp canh gác. Hỏng thì ném lỗi.
  * Trả danh sách câu mô tả từng chỗ chạm; rỗng là không đụng tệp canh gác.
  */
-export async function guardFindings({ files, readBase, readHead, patterns = GUARD_PATTERNS }) {
+export async function guardFindings({ files, readBase, readHead, baseConfig = null, patterns = GUARD_PATTERNS }) {
   const out = [];
+  const declared = baseConfig === null ? [] : declaredFiles(JSON.parse(baseConfig)?.heavy);
   for (const { filename, previous_filename: old } of files) {
     const names = [...new Set([old, filename])].filter(Boolean);
     // So tên đã làm sạch: mẫu "harness/**" của glob.mjs không khớp tên có ký tự xuống dòng.
-    if (names.some((n) => matchAny(safe(n), patterns))) {
+    if (names.some((n) => matchAny(safe(n), patterns) || declared.includes(n))) {
       out.push(names.map(safe).join(' → '));
     } else if (names.some((n) => path.posix.basename(n) === 'package.json')) {
       const isPackage = (n) => path.posix.basename(n) === 'package.json';
@@ -83,7 +86,9 @@ export async function checkPullRequest({ event, apiUrl, request }) {
   const read = (sha) => (file) => request(
     `${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${sha}`, 'application/vnd.github.raw+json',
   );
-  return guardFindings({ files, readBase: read(base.sha), readHead: read(pr.head.sha) });
+  // Đầu nhánh gốc chứ không phải điểm rẽ: nhánh rẽ trước khi bật mức Nặng vẫn phải theo khai báo đang có hiệu lực.
+  const baseConfig = await read(pr.base.sha)('harness.json');
+  return guardFindings({ files, readBase: read(base.sha), readHead: read(pr.head.sha), baseConfig });
 }
 
 async function main() {

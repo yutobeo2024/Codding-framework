@@ -57,6 +57,23 @@ export function checkConfigPaths({ root, config, files, baseFiles = null, inChan
     });
   }
 
+  for (const pattern of config.heavy?.paths ?? []) {
+    if (!kept((c) => Boolean(c.heavy?.paths?.includes?.(pattern)))) continue;
+    missing((f) => matchGlob(f, pattern), 'heavy.paths', `mẫu "${pattern}"`,
+      'Sửa mẫu cho đúng chỗ chứa code về tiền, quyền, dữ liệu khách. Không còn code đó thì gỡ mẫu.');
+  }
+  const { permissions = null, personalData = null } = config.heavy ?? {};
+  const declared = [
+    ['heavy.permissions.table', permissions?.table, (c) => c.heavy?.permissions?.table],
+    ['heavy.permissions.setup', permissions?.setup, (c) => c.heavy?.permissions?.setup],
+    ['heavy.personalData', personalData, (c) => c.heavy?.personalData],
+  ];
+  // Tệp này mất là mất luôn điều để kiểm, nên đỏ cả khi chính thay đổi đang xét vừa xóa nó.
+  for (const [field, file, pick] of declared) {
+    if (!file || files.includes(file) || !kept((c) => pick(c) ?? null)) continue;
+    findings.push({ file: FILE, message: `${field}: không có tệp "${file}"`, fix: 'Khôi phục tệp, hoặc sửa đường dẫn trong harness.json. Tên tệp phân biệt chữ hoa chữ thường.' });
+  }
+
   const anyTest = files.some((f) => matchAny(f, DEFAULTS.protectedTests));
   if (anyTest && !same(config.protectedTests, DEFAULTS.protectedTests) && kept((c) => c.protectedTests ?? DEFAULTS.protectedTests)) {
     missing((f) => matchAny(f, config.protectedTests), 'protectedTests', `mẫu ${config.protectedTests.map((p) => `"${p}"`).join(', ')}`,

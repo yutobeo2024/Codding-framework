@@ -41,8 +41,11 @@ Ngoại lệ do lõi áp dụng, luật **không** tự đọc `config.exception
 | `changes[]` | `{ status: 'A' 'M' 'D' 'R', path, oldPath }` so với mốc, toàn repo, đã dò đổi tên. **Lọc sau, không gọi lại git với đường dẫn** |
 | `files()`, `baseFiles()` | Mọi tệp hiện tại, mọi tệp ở mốc |
 | `staged` | `true` khi git hook gọi (`--fast --staged`): chỉ xét bản đã `git add` |
+| `launch` | `true` khi `--launch` gọi `--full`. Luật chỉ được dùng để kiểm chặt hơn |
 | `read(path)` | Bản đang xét: ngoài đĩa, hoặc bản đã `git add` khi `staged`. Không có thì `null` |
 | `readBase(path)` | Bản ở mốc. Tệp đổi tên thì truyền `oldPath` |
+| `results` | Kết quả các luật đã chạy trước luật này, theo thứ tự của `expected.mjs`. Chỉ `check.mjs` gán |
+| `level` | `{ heavy, reasons: [{ kind, file }], files }`, xem mục "Mức Nặng". Repo không khai `heavy` thì `heavy` là `false` |
 
 Trước các luật, lõi kiểm đường dẫn trong `harness.json` (`core/lib/config-paths.mjs`, mục `config` của báo cáo; `--validate` cũng chạy khi đứng trong kho git): `mainBranches[0]` phải là nhánh có thật (tại máy hoặc `origin/…`) khi repo đã có commit; `migrations[].files`, `migrations[].journal` phải khớp tệp; `exampleFeature` phải có tệp; `protectedTests` khai khác mặc định mà không khớp tệp nào trong khi repo có tệp test là đỏ, `concurrentTests` như vậy thì ghi chú. Thay đổi đang xét vừa dọn hết tệp khớp mẫu thì chỉ ghi chú; mục mà `harness.json` của thay đổi đó đã sửa hay gỡ thì không xét theo bản cũ.
 
@@ -146,8 +149,347 @@ Giữ chỗ cho app không có giao diện: `final.text` là chữ người dùn
 
 **Trang cũ:** `--full` và `--evidence` bỏ trang của việc không còn. Dừng sớm vì `harness.json` hỏng, không khai `evidence` hay không tính được mốc thì bỏ mọi trang trong `bang-chung/ket-qua/` (hoặc `dir` đã khai, nếu đọc được), để không trang nào còn ghi ĐẠT cho lần chạy không có thật.
 
+### Trang của một việc
+- Ngay dưới kết luận: ĐẠT thì có câu "Chỉ tính các ví dụ đã viết"; rồi một dòng nói đã có người soát hay chưa, dẫn xuống nguyên văn báo cáo ở cuối trang.
+- Việc Nặng hiện mọi `soat/<tên>.md` trong thay đổi, báo cáo ghi mã khác thì ghi rõ là soát bản cũ. Trang chỉ nói phải có báo cáo khi luật `review` đòi; không đòi mà chưa ai soát thì vẫn ghi "Chưa có người soát". Việc thường hiện `<dir>/<việc>/soat.md`.
+- `soat.md` không mang mã, nên máy so theo thứ tự: nó không nằm trong thay đổi này, hoặc có tệp code (theo phạm vi của người soát thứ hai) đổi sau nó, thì ghi là soát bản cũ. Báo cáo chưa commit thì so giờ sửa tệp, nên không thấy tệp code bị xóa sau đó.
+- Báo cáo đúng bản mà ghi `có hại`, `chưa rõ`, `tái hiện được`, phát hiện mức Quan trọng hay Chặn gộp chưa ghi là đã sửa (nhận dấu `·`, bảng, gạch ngang, tiêu đề nhóm, cuối tiêu đề như `### 1. … · Quan trọng`, `**Quan trọng:**`; viết kiểu khác thì máy không thấy), "còn lỗi chưa vá" hay còn tệp chưa xem (`core/lib/review-alarms.mjs`): ô kết luận kể ra ngay sau số ví dụ đạt và không để màu xanh, trang mục lục cũng kể. Kết quả của luật `evidence` không đổi.
+- Có `soat/codex-<mã>.md` cho đúng bản đang xem thì trang hiện trạng thái, từng nghi ngờ, tệp chưa đưa; tệp của bản khác thì không nhắc tới. Trang nói rõ đó là góp ý của máy, chưa kiểm chứng, không ảnh hưởng ĐẠT và không thay người soát; `chưa soát được` hay tệp hỏng thì ghi đúng như vậy. Mọi chữ đều thoát ký tự HTML.
+- Ảnh từng bước ở màn rộng xếp một cột để đọc được chữ; màn hẹp (rộng tối đa 600, hoặc tên `dien-thoai` khi không biết cỡ) xếp lưới. Trang không có script, không gọi mạng.
+
 ### Cài đặt
 Mục `evidence` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài và tệp của bằng chứng mẫu. `init` chỉ chép phần này khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng; khi đó nó khai luôn `evidence`. Còn lại thì `evidence` là `null` và `init` in cách bật theo hai PR. `init` thêm `<dir>/ket-qua/` vào `.gitignore` dưới một dòng dấu mốc, gỡ bộ khung thì bỏ đúng hai dòng đó.
+
+## Bí mật trong code (`secrets`)
+Ngoài gitleaks, luật tự tìm mật khẩu viết thẳng trong địa chỉ `scheme://tên:mật khẩu@máy` ở chỗ mới so với mốc, vì gitleaks không nhận ra kiểu này **[đo]**. Không tính: biến và chỗ để điền sau, chữ mẫu như `password`, máy ở `localhost`, tên máy không có dấu chấm, đuôi `.invalid`, `.test`. Mật khẩu kiểu này đã commit rồi gỡ trong cùng thay đổi thì luật không thấy.
+
+## Mức Nặng (`heavy`)
+Thay đổi chạm tiền, đăng nhập và quyền, dữ liệu khách hay cấu trúc cơ sở dữ liệu phải qua thêm các phép kiểm ở mục này. Máy nhận ra theo chỗ bị sửa; agent không tự khai và không tự hạ. Repo không khai `heavy` thì kết quả như trước.
+
+| Phần | Ở đâu | Trạng thái |
+|---|---|---|
+| Nhận mức, tệp khai trong `heavy`, mã nội dung | `core/lib/heavy.mjs` | có |
+| Mã chỗ | `core/lib/site-id.mjs` | có |
+| Bảng quyền | `core/rules/permissions.mjs`, `core/permissions/run.mjs` | có |
+| Migration có đường lùi | `core/rules/migration-safety.mjs` (đọc tệp SQL), `core/rules/migration-rollback.mjs` (chạy thật) | có |
+| Độ mạnh của test | `core/rules/mutation.mjs` | có |
+| Người soát bắt buộc | `core/rules/review.mjs`, `core/lib/review-report.mjs` | có |
+| Trang ra mắt, bảng dữ liệu cá nhân | `core/launch.mjs`, `core/lib/launch-*.mjs`, `core/lib/personal-data.mjs`, xem mục "Trước khi ra mắt" | có |
+
+### `harness.json`
+```
+"heavy": {
+  "paths": ["src/features/*/data/**", "src/features/*/api/**", "src/server/app.ts", "src/server/auth.ts"],
+  "permissions": { "table": "quyen/bang.md", "setup": "quyen/dung.ts", "command": "node" },
+  "mutation": { "command": "pnpm exec stryker run", "errorClasses": ["AppError"] },
+  "migrate": { "apply": "node src/server/db/migrate.ts", "seed": "node src/server/db/seed-old.ts", "pgTest": "vitest run pg.test", "released": "v*" },
+  "personalData": "quyen/du-lieu-ca-nhan.md"
+}
+```
+- Khai cả tệp mọi lời gọi đi qua (ở mẫu là `src/server/app.ts`): nó thấy mã phiên, lời lỗi và nhật ký của mọi người **[đo]**.
+- Chỉ `paths` là bắt buộc. Phần nào không khai (hay `null`) thì phép kiểm của nó trả `not-applicable` kèm lý do.
+- Mỗi mẫu trong `paths` phải khớp ít nhất một tệp. `table`, `setup`, `personalData` phải có thật, và mất tệp là đỏ ngay cả khi chính thay đổi đang xét xóa nó. Khai `migrate` thì phải khai cả `migrations`.
+- Trên CI, `harness.json` của nhánh gốc có hiệu lực, nên bật mức Nặng đi hai PR như `evidence`.
+
+### Nhận mức
+| `kind` | Khi nào |
+|---|---|
+| `declared` | Chạm `permissions.table`, `permissions.setup` hay `personalData` |
+| `migration` | Chạm tệp khớp `migrations[].files` hay `migrations[].journal` |
+| `paths` | Chạm tệp khớp `paths` mà không khớp `protectedTests` |
+
+- Thêm, sửa, xóa, đổi tên đều tính. Dời code ra khỏi `paths` vẫn là Nặng, và tính cả tên cũ lẫn tên mới.
+- **Tệp mới ngoài `paths` mà tệp Nặng trong cùng thay đổi import tới** (kể cả qua một tệp mới khác) thì tính vào mã nội dung, và `review` ghi chú nên thêm nó vào `heavy.paths`. Dời logic ra kèm viết lại thì git không nhận ra là đổi tên, nên phải lần theo import. Đọc ở mức chữ: bí danh so theo đuôi đường dẫn, không đọc `tsconfig.json`, `import.meta.glob` hay tên gói của workspace; import chỉ lấy kiểu không tính. Tệp đó không được đo độ mạnh của test, và không nằm trong mã của `--launch` cho tới khi được thêm vào `paths`.
+- **Tệp có sẵn ngoài `paths`**, đổi trong cùng thay đổi và được tệp Nặng import tới, thì `review` chỉ ghi chú "Cần anh xem"; tệp mới chỉ tới được qua một tệp như vậy cũng thế. Không đỏ, không vào mã nội dung: tệp dùng chung đổi vì việc khác là chuyện thường, mà máy không biết code vừa thêm có phải logic tiền không. Giới hạn: dời code tiền vào đó rồi sửa tiếp sau khi soát thì mã không đổi. Bí danh máy không đọc được, như `@app/…`, thì không có cả ghi chú.
+- Kho con (submodule) nằm trong phần Nặng thì mã nội dung lấy mã commit nó đang trỏ tới, kèm phần sửa dở nếu có; liên kết tới thư mục thì lấy nơi nó trỏ tới. Đổi bản của kho con là phải soát lại. Các luật khác không đọc code bên trong kho con.
+- Chỉ sửa test thì không phải Nặng: bớt hay làm yếu test đã có `tests-kept` giữ.
+- `check` in "MỨC NẶNG, vì …" ở đầu kết quả. `--full` in thêm mã nội dung.
+- Tệp `declared` và cấu hình StrykerJS là tệp canh gác, cả ở `guard-files` lẫn `tep-canh-gac`. `guard-files` lấy khai báo của cả mốc lẫn bản đang xét; `tep-canh-gac` lấy `harness.json` ở đầu nhánh gốc.
+
+### Mã nội dung
+`contentId(ctx)`: 16 chữ số hệ 16, hoặc `null` khi không Nặng. Tính từ tên và nội dung hiện tại của mọi tệp trong `ctx.level.files`; tệp đã xóa tính là `null`; CRLF và LF là một.
+- Không phụ thuộc commit: gộp thử trên CI, gộp squash, nhánh chính nhận việc không liên quan đều giữ nguyên mã. Nhánh chính đổi đúng tệp Nặng đó thì mã đổi, vì bản ghép chưa ai soát.
+- Báo cáo soát (`soat/<tên>.md`) ghi mã này. Soát trên bản đã commit: tệp vừa đổi tên mà chưa `git add` thì git chưa nhận ra là đổi tên, mã có thể khác.
+
+### Mã chỗ
+Mỗi chỗ phải phân xử có mã 10 chữ số hệ 16, không chứa số dòng.
+
+| Hàm | Dùng cho | Tính từ |
+|---|---|---|
+| `mutantSite(file, source, mutant)` | Một chỗ làm sai trong báo cáo mutation-testing | tệp, chữ của dòng, dòng giống hệt thứ mấy trong tệp, cột tính sau thụt lề, **đoạn chữ bị thay**, cách làm sai, chữ thay vào |
+| `lineSite(file, source, line, kind)` | `no-mutant`: dòng đổi mà máy không có cách làm sai. `deleted`: dòng bị xóa, `source` là bản ở mốc | tệp, chữ của dòng, dòng giống hệt thứ mấy, `kind` |
+
+Cần đoạn chữ bị thay vì StrykerJS làm sai `a || b` và riêng `a` ở cùng một cột, cùng đổi thành `false` **[đo]**. Chèn một dòng giống hệt lên trên thì mã của dòng dưới đổi; lời phân xử cũ không dùng nhầm được, vì code Nặng đổi là mã nội dung đổi và phải soát lại.
+
+### Bảng "ai thấy gì" (`permissions.table`)
+Một bảng markdown, hai cột đầu là `Việc` và `Đường`, mỗi cột sau là một vai. Ba cột `Chưa đăng nhập`, `Chủ của dữ liệu`, `Người dùng khác` là bắt buộc; thêm vai thì thêm cột. `Đường` là `GET /api/loans/:id`, đúng như app khai. Ô nhận đúng một trong bốn giá trị: `được`, `không`, `chỉ của mình`, `được, gồm dữ liệu của người khác`. Ô trống, giá trị lạ, trùng đường đều đỏ.
+
+### Tệp dựng dữ liệu (`permissions.setup`)
+`check` chạy `<command> "<bộ ghi>"` ở gốc repo. Bộ ghi là `permissions/run.mjs` của chính bản `check` đang chạy; nó nạp tệp `setup`, gọi từng đường bằng từng vai và ghi lại **lời đáp thô**. `check` so với bảng, tệp `setup` không tự chấm. `setup` export default:
+
+```ts
+{
+  // Mục ALL là lớp giữa chứ không phải đường. Mục ALL nào không có ở đây và cũng không có trong bảng là đỏ.
+  middleware: ['ALL /*', 'ALL /api/*'],
+  // Dựng app thật với dữ liệu giả mới tinh. Được gọi lại trước MỖI lời gọi đo và mỗi lời gọi đối chứng.
+  async open() {
+    return {
+      routes: [{ method: 'GET', path: '/api/loans' }],     // lấy từ chính app, ví dụ app.routes của Hono
+      as: { 'Chưa đăng nhập': call, 'Chủ của dữ liệu': call, 'Người dùng khác': call },  // call(method, path, body) → { status, body }
+      marks: { 'Chủ của dữ liệu': ['MAY-CUA-AN'], 'Người dùng khác': ['MAY-CUA-BINH'] },  // chữ chỉ có trong dữ liệu của vai đó
+      data: { loanId: 1 },                                 // tùy repo, đưa lại cho requests
+      close: async () => {},
+    };
+  },
+  requests: {
+    'GET /api/loans': () => ({}),
+    'GET /api/loans/free-devices': () => ({ shared: ['MAY-DANG-RANH'] }),
+    'POST /api/loans/:id/return': (data) => ({ params: { id: data.loanId }, readBack: ['/api/loans'] }),
+  },
+}
+```
+| Trường của `requests` | Nghĩa |
+|---|---|
+| `params`, `query`, `body` | Lời gọi hợp lệ, **nhắm vào dữ liệu của chủ** |
+| `readBack` | Các đường đọc lại (GET). Bắt buộc với mọi đường khác GET và HEAD |
+| `shared` | Dấu hiệu của dữ liệu dùng chung, cho đường đọc không trả dữ liệu riêng của ai |
+
+- Hàm trong `requests` **không được biết đang gọi bằng vai nào**: biết thì có thể đưa mã sai cho riêng "Người dùng khác" và ô `không` đạt giả.
+- Người làm đối chứng là `Chủ của dữ liệu` nếu ô của họ được phép, không thì vai được phép đầu tiên. Không vai nào được phép thì không có đối chứng: đỏ.
+- Lời gọi bị từ chối: so đường đọc lại **của người làm đối chứng** trước và sau, phải y như nhau; cùng lời gọi đó do người đối chứng gọi thì ít nhất một đường đọc lại phải đổi. Vì vậy đồng hồ trong dữ liệu giả phải cố định.
+- Đường ghi mà **vai khác chủ** được gọi: bộ ghi đọc lại `readBack` thêm một lượt **bằng chủ của dữ liệu**, trước và sau, vì người khác đọc lại chỉ thấy dữ liệu của chính họ. Lời đáp có `shared` mà không có dấu hiệu nào của chủ thì không tính là dữ liệu của chủ; ở ô `chỉ của mình` mà chỗ đó có đổi thì ghi chú "Cần anh xem" kể tên.
+
+| Ô của vai khác chủ, đường ghi | Đạt khi |
+|---|---|
+| `chỉ của mình` | Bị từ chối (401, 403, 404) hay thành công đều được, miễn dữ liệu của chủ y nguyên. Dữ liệu của chủ đổi là đỏ. Chủ không đọc lại được, hoặc không đường đọc lại nào có dấu hiệu của chủ, thì đỏ là chưa thử được. Trường tự đổi mỗi lần đọc cũng gây đỏ, dòng cách sửa có nhắc |
+| `được` | Thành công. Dữ liệu của chủ đổi thì không đỏ, nhưng có ghi chú "Cần anh xem" ở mọi lần `--full` |
+| `được, gồm dữ liệu của người khác` | Thành công; bảng đã nói rõ nên không ghi chú thêm |
+
+- Mục `ALL` khai trong `middleware` mà đường không có dấu `*`, như `ALL /api/export`, thì có ghi chú "Cần anh xem" kể tên: `app.use` và `app.all` hiện ra giống nhau nên máy không biết đó có phải đường thật. Mục có dấu `*` không được kể tên, nên đường thật kiểu `app.all('/api/auth/*')` vẫn giấu được ở đó; người soát phải đọc danh sách `middleware`.
+- **App chặt hơn bảng** (bị từ chối ở ô được phép, hay trả rỗng) vẫn là đỏ, nhưng cách sửa không bao giờ bảo nới quyền trong code: có thể chính bảng ghi sai, phải hỏi chủ dự án.
+- Đường đọc phải trả ra dấu hiệu của chủ, hoặc `shared`, cho người đối chứng. Không thấy dấu hiệu nào thì đỏ: khi đó "không lộ" không chứng minh được gì.
+
+Biến môi trường: `HARNESS_PERMISSIONS_RUN` (mã lần chạy), `HARNESS_PERMISSIONS_OUT` (tệp kết quả, tuyệt đối), `HARNESS_PERMISSIONS_SETUP`, `HARNESS_PERMISSIONS_TABLE` (tuyệt đối). Kết quả thiếu hoặc khác mã lần chạy là đỏ. Cơ sở dữ liệu: xem "Lệnh của repo và cơ sở dữ liệu".
+
+### Độ mạnh của test (`mutation`)
+| Biến môi trường | Nghĩa |
+|---|---|
+| `HARNESS_MUTATE` | Mỗi dòng một mục `src/a.ts:10-12`, dòng tính từ 1, gồm cả hai đầu. Tên có ký tự đặc biệt của mẫu (`[id]`, `{}`, `@(…)`…) thì giao cả tệp, ký tự đó thành `?`: `src/?id?/a.ts`. StrykerJS không nhận mẫu kèm dải dòng **[đo]** |
+| `HARNESS_MUTATION_OUT` | Tệp JSON phải ghi, theo định dạng báo cáo mutation-testing (`schemaVersion`, `files[].source`, `files[].mutants[]`) |
+
+Cấu hình của công cụ đọc hai biến này; với StrykerJS là `mutate` và `jsonReporter.fileName` trong `stryker.config.mjs`.
+
+| `status` của một chỗ | Nghĩa |
+|---|---|
+| `Killed`, `Timeout` | Test bắt được |
+| `Survived` | Đỏ; gỡ được bằng lời phân xử của người soát |
+| `NoCoverage` | Đỏ, phải có test. Repo có tệp khớp `concurrentTests` thì phải phân xử: lượt đo không chạy test Postgres, nên máy chỉ biết "không test nhanh nào chạy qua". Tệp khớp mà không có test nào thì không tính |
+| `CompileError`, `RuntimeError` | Không tính là một cách làm sai |
+| `Ignored`, `Pending`, giá trị lạ | Chưa thử: phải phân xử. Một chú thích `// Stryker disable` không được làm chỗ đó biến mất |
+
+`errorClasses`: bỏ qua đúng những chuỗi là tham số trực tiếp của `new <Lớp>(…)`. Chuỗi khác vẫn tính, kể cả chuỗi nằm sâu hơn trong tham số. Dòng chỉ còn chuỗi bị bỏ qua thì coi như chưa thử, vì mã lỗi trên dòng đó không ai làm sai.
+
+- Chạy ở `--full`, trên dòng vừa đổi của tệp thuộc loại `paths`. `--fast` trả `deferred`. Repo chưa có mốc thì `not-applicable`.
+- `harness.json` ở mốc chưa khai `heavy.mutation` (vừa cài hoặc vừa bật) thì `not-applicable`: đo từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đo. `--launch` vẫn đo, nhưng cũng chỉ trên phần vừa đổi so với mốc; mục `kiem-du` nói thẳng điều đó trên trang và chữ in ra.
+- **Nêu riêng từng dòng** (ghi chú kèm mã chỗ, cho người soát phân xử): dòng không có cách làm sai nào được thử, và dòng bị xóa. StrykerJS chỉ làm sai chỗ nằm **trọn** trong dải được giao **[đo]**, nên sửa một dòng giữa câu lệnh dài cũng rơi vào đây.
+- Tệp mà git coi là nhị phân (có ký tự NUL, hoặc `.gitattributes` ghi `-diff`) vẫn so theo dòng. Hai bản khác nhau mà không đọc được đoạn nào thì coi như đổi cả tệp.
+- Dòng bị xóa: dòng ở mốc không có dòng mới nào trong cùng đoạn giống quá nửa số từ. Dời chỗ trong tệp vẫn tính là xóa ở chỗ cũ, vì dời phép kiểm xuống sau lệnh ghi là lỗi thật.
+- Không đòi: dòng trống, chú thích, dòng chỉ có ngoặc, khai báo kiểu một dòng, và import của tệp mới. Import đổi ở tệp cũ thì nêu.
+- `DATABASE_URL_TEST` của lệnh là chuỗi rỗng, để test chờ Postgres tự bỏ qua: nhiều lượt test chạy song song sẽ giẫm lên nhau.
+- Lệnh không ghi báo cáo, báo cáo sai dạng, hay nói về nội dung khác của tệp: đỏ. Quá 5 phút tại máy, 15 phút trên CI: dừng cả cây tiến trình, trả `unchecked` và nêu từng dòng.
+- Không nhận ngoại lệ: ngoại lệ miễn theo tệp, quá rộng cho phép kiểm này.
+
+### Báo cáo soát (`review`)
+Một báo cáo ở `soat/<tên>.md` cho mỗi thay đổi Nặng. Đọc như `vi-du.md`: NFC, bỏ BOM, nhận CRLF, bỏ qua khối code. Máy đọc đúng bốn thứ, phần còn lại là lời cho người:
+
+| Phần | Dạng đúng |
+|---|---|
+| Mã nội dung | Một dòng `Mã nội dung: <16 chữ số hệ 16>` |
+| `## Tệp Nặng chưa xem` | Bắt buộc có. Ghi `Không có`, hoặc mỗi dòng `- đường/dẫn: vì sao` |
+| `## Phân xử` | Bảng `\| Mã \| Kết luận \| Dòng quyết định \| Lý do \|`. Kết luận là `vô hại`, `có hại`, `chưa rõ`. Không có gì phải phân xử thì bỏ được mục này |
+| `## Nghi ngờ của người soát thứ hai` | Bảng `\| Mã \| Kết quả \| Đã thử gì \|`. Kết quả là `tái hiện được`, `không tái hiện được`, `chưa thử`; ô cuối không để trống. Chỉ cần khi luật `second-review` đòi. Hai báo cáo trả lời khác nhau thì `tái hiện được` thắng, rồi tới `chưa thử` |
+
+Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` trong cột cuối được giữ nguyên. `soat/codex-<16 chữ số hệ 16>.md` là tệp của người soát thứ hai, không bao giờ được tính là báo cáo soát.
+
+- **Có hiệu lực** khi tệp nằm trong `ctx.changes` (thêm, sửa, đổi tên) và ghi đúng `contentId(ctx)`. Báo cáo có sẵn ở mốc không tính, dù trùng mã. Nhiều báo cáo cùng đúng mã thì gộp; một mã chỗ có hai lời thì lời nặng hơn thắng (`có hại`, `chưa rõ`, `vô hại`); bản nào còn kể tệp chưa xem thì vẫn là chưa xem.
+- `harness.json` ở mốc chưa khai `heavy` (vừa cài hoặc vừa bật) thì `not-applicable`: đòi từ thay đổi kế tiếp, như CI của PR vốn chấm theo cấu hình của nhánh chính. Tệp ở mốc hỏng thì vẫn đòi.
+- **`--launch` không theo mốc.** Phần phải soát là **mọi tệp Nặng đang có**, và phải có một báo cáo ghi `wholeId(ctx)`: mã tính cùng cách trên toàn bộ phần đó. Vừa bật mức Nặng, đã gộp, hay repo chỉ có một commit đều không được miễn. Báo cáo commit từ lúc nào cũng được, còn hiệu lực tới khi một tệp Nặng đổi. Thiếu thì đỏ, lời báo in mã phải ghi, tên tệp và cách làm. Báo cáo của riêng thay đổi đang xét không đủ, nhưng lời phân xử trong đó vẫn dùng được cho `mutation`. `--launch` in mã toàn bộ ở đầu kết quả, không in mã của phần vừa đổi.
+- **`--launch` đọc cả điều báo cáo nói** (`launchSigns` trong `core/lib/review-alarms.mjs`). Báo cáo toàn phần có hiệu lực mà còn `có hại`, `tái hiện được`, phát hiện `Quan trọng` hay `Chặn gộp`, hoặc câu "còn lỗi chưa vá" thì đỏ, mỗi dấu hiệu một lỗi, và mục `kiem-du` chép từng cái lên trang. Ghi "đã sửa" hay "đã vá" ở chính dòng đó, ở dòng riêng ngay dưới, hay ở tiêu đề bao ngoài thì thôi, nhưng trang vẫn kể là không chặn vì báo cáo ghi đã sửa. Lời ghi phải đứng đầu một đoạn (sau `·`, `|`, `:`, gạch ngang, dấu chấm, ngoặc) và nói trọn ở đó; "giá khách đã sửa vẫn được tin", "đã sửa một nửa", "đã sửa nhưng…" thì vẫn chặn. `chưa rõ` chỉ được kể trên trang: chặn thì người soát bị ép ghi "vô hại". Tệp chưa xem thì đỏ như trước. `--full` không xét phần này.
+- `soat/*.md` không bao giờ tính vào mức Nặng, dù `paths` khai rộng.
+- Lời `vô hại` hợp lệ khi có lý do và `tệp:dòng` có thật trong bản đang xét, dòng đó không trống, không nằm trong `soat/`.
+- **`mutation` tự đọc lời phân xử.** `Survived` có lời hợp lệ thì thành ghi chú; `NoCoverage` thì chỉ khi repo có tệp khớp `concurrentTests`. Ghi chú còn trường `site` là chỗ còn chờ; đã có lời hợp lệ thì ghi chú không mang `site`. Hết giờ mà mọi dòng đã có lời hợp lệ thì `ok`; dòng chưa thử vì hết giờ dùng loại mã `no-mutant`, nên lời đó còn dùng được khi CI chạy đủ giờ.
+- **`review` đọc kết quả của `mutation`** qua `ctx.results` (kết quả các luật đã chạy trước, do `check.mjs` gán), mỗi ghi chú còn `site` thành một lỗi. Khai `heavy.mutation` mà không thấy kết quả đó là đỏ.
+- **Đã gộp** thì `review` trả `ok`: CI đang ở nhánh `mainBranches[0]`, hoặc máy đang ở nhánh đó không còn commit chưa đẩy (`base.kind` là `parent`) và phần Nặng không có tệp nào đang sửa dở. Repo không có `origin` thì máy không biết commit ở nhánh chính đã qua PR hay chưa, nên coi là đã gộp và nói rõ là có thể chưa ai soát. Có `origin` thì cũng chỉ nói báo cáo được đòi ở PR, không nói là đã kiểm. Khi đó `mutation` nhận lời phân xử của mọi báo cáo trong thay đổi, vì một lần đẩy có thể gồm nhiều PR.
+- Không nhận ngoại lệ: một dòng sẽ miễn cả việc soát. Khai ngoại lệ cho `review` là `harness.json` sai.
+- Máy chỉ biết có báo cáo và báo cáo còn mới. Người soát có độc lập thật hay không thì máy không biết, và kết quả nói đúng như vậy.
+
+### Migration có đường lùi (`migrate`)
+- `apply`, `seed`, `pgTest` nhận cơ sở dữ liệu qua `DATABASE_URL_TEST`, luôn là cơ sở dữ liệu mà phép kiểm vừa tạo. `DATABASE_URL`, và mọi biến trong `.env` là địa chỉ Postgres, cũng trỏ về đó. Test nhanh của bản cũ không nhận cơ sở dữ liệu nào. Địa chỉ gốc không ở máy này thì từ chối.
+- `apply` chạy ở gốc repo; `seed` và `pgTest` chạy trong bản chép của bản cũ ở `.harness-moc/`. `node_modules/.bin` của repo được thêm vào `PATH`, nên ghi thẳng `vitest run pg.test`, không qua `pnpm exec`: bản chép không có `node_modules` riêng.
+- Repo có package ngoài gốc thì phép thử lùi không chạy. Thay đổi nào vừa thêm package như vậy thì `guard-files` nói thẳng là phép thử này bị tắt.
+- **Bản cũ** là thẻ phát hành mới nhất khớp `released` mà chưa chứa migration đang xét; thẻ bị bỏ qua được nêu tên. Chưa có thẻ, hoặc thẻ đó chưa khai `heavy.migrate`, thì so với bản ở nhánh chính và ghi rõ là chỉ chứng minh được lùi một PR. Nhánh chính cũng chưa khai thì `not-applicable` kèm lý do, phần đọc tệp SQL vẫn chạy.
+- Luật `migrations` (mọi repo có `journal`, cả ở `--fast`) đỏ khi mục mới trong mục lục ghi thời điểm không sau mọi mục cũ: Drizzle sẽ bỏ qua nó mà không báo **[đọc code]**, và migration chỉ có dữ liệu thì so cấu trúc không thấy. Các mục cùng mới mà lộn thứ tự với nhau thì chỉ ghi chú, vì chúng chạy chung một lượt. Mục cũ ghi thời điểm ở tương lai thì tạo lại không hết đỏ: cách sửa nói rõ số phải ghi vào `when` của mục mới.
+- Chỉ xét migration **mới** so với mốc. Migration đã gộp từ trước coi như đã được duyệt.
+
+`migration-safety` chạy cả ở `--fast`, chỉ cần khai `heavy` và `migrations`. Nó chỉ cho qua lệnh biết chắc là chỉ thêm; lệnh lạ cũng phải được duyệt. Các tệp được đọc lần lượt theo tên:
+- Bảng vừa tạo trong cùng thay đổi thì sửa, xóa, gắn trigger thế nào cũng được, trừ khi lệnh gọi hàm máy không biết. Hàm tự viết có thể xóa bảng khác, nên `INSERT`, `UPDATE`, `DELETE` gọi hàm ngoài danh sách có sẵn của Postgres (`core/lib/sql-calls.mjs`) đều phải duyệt, kể cả `INSERT` vào bảng cũ. Bảng cũ đổi tên thì tên mới vẫn là bảng cũ.
+- Không phải duyệt: `BEGIN`/`COMMIT`, bảng tạm, `CREATE MATERIALIZED VIEW`, `CREATE POLICY` (trên bảng cũ thì ghi chú để người xem). `GRANT` và `TRUNCATE … CASCADE` luôn phải duyệt; `SET DEFAULT NULL` cũng vậy, trừ khi biết chắc cột trống được.
+- Mã băm duyệt cả tệp, nên tệp có nhiều lệnh phải duyệt thì mỗi lệnh một lỗi và dòng cách sửa kể đủ các dòng.
+
+`migration-rollback` chạy ở `--full`, ở `--fast` trả `deferred`:
+
+| Bước | Đỏ khi |
+|---|---|
+| Dựng bản cũ cùng dữ liệu giả, rồi nâng cấp | Migration không chạy được trên bảng đã có dòng |
+| So từng dòng cũ, theo các cột cũ | Dòng cũ mất hoặc đổi nội dung, trừ bảng do lệnh đã duyệt chạm tới: khi đó in số dòng. Bảng đổi tên thì so theo tên mới. Mất cả bảng thì chỉ lệnh `DROP TABLE` đã duyệt mới giải thích được |
+| Chạy mọi migration từ trắng, so hai cấu trúc | Khác nhau, tức là có migration bị bỏ qua |
+| `testFast` (không có thì `test`) và `pgTest` của bản cũ trên cấu trúc mới | Bản đang chạy hỏng, nên phát hành xong không lùi code được |
+
+- Test bản cũ đỏ thì chạy lại đúng lệnh đó trên cấu trúc cũ. Vẫn đỏ là hỏng sẵn: `unchecked` kèm lý do, không tính là lỗi của migration. Lệnh test phải tự chạy được từ bản chép sạch của git, nên bước sinh mã phải nằm trong lệnh. Lối ra duy nhất là phát hành riêng bản vá test trước (so với nhánh chính thì gộp trước), rồi mới thêm migration; ngoại lệ không che được ca này.
+- Thiếu `DATABASE_URL_TEST`, thiếu thư viện `pg`, hay `seed` không ghi dòng nào: `unchecked`, không bao giờ là đạt. Bảng chưa có dữ liệu giả được nêu tên.
+- Mỗi lệnh có trần 10 phút, như ở `permissions`: quá giờ là đỏ, và cả cây tiến trình của lệnh bị dừng.
+- Phép kiểm chỉ xóa đồ do chính lần chạy đó tạo. Đồ có từ trước chỉ được nêu tên: có thể là của lần kiểm khác đang chạy.
+- Chưa hỗ trợ repo có package nằm ngoài gốc: `not-applicable` kèm lý do.
+- Ngoại lệ của hai luật này bắt buộc có `sha256`, do `check` in ra ở dòng cách sửa. Nội dung migration đổi là lời duyệt hết tác dụng. Các luật khác không nhận trường này.
+
+### Cài đặt
+Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài, tệp mẫu và phần khai `config`; `config` phải giống `heavy` trong `harness.json` của app mẫu, riêng `mutation.command` bỏ phần gọi package manager. `init` chỉ chép khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng. Còn lại thì `heavy` là `null`, và `init` in đề xuất `paths` theo tên thư mục, tên tệp, tên bảng kèm cách bật theo hai PR; nó không tự khai.
+
+- `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`. Repo chưa khai hai phần đó thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
+- `init` nhắc, không tự sửa: cấu hình ESLint chưa bỏ qua hai thư mục tạm; `.gitignore` đang bỏ qua `soat/`, vì khi đó CI không thấy báo cáo soát.
+- Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Ở đó còn `có hại` hoặc `tái hiện được` chưa vá thì không push gì cho tới khi vá xong; rút gọn báo cáo không đủ, vì từ mã chỗ ai chạy `check` cũng tìm ra dòng. Cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
+- `init` không tạo, không ghi, không xóa `ra-mat.md`. Mẫu của nó do `/sdlc:init` hay `/sdlc:launch` chép khi chưa có.
+- Gỡ bộ khung thì bỏ đúng các dòng đó trong `.gitignore`; tệp mẫu ở lại, thứ máy dựng còn sót thì nêu tên.
+- `harness-check.yml` đặt trần 45 phút cho cả job, lấy đủ lịch sử lẫn thẻ phát hành, và có Postgres riêng cho mỗi lần chạy. Mã băm máy kiểm và `harness.json` của nhánh gốc giữ bằng output của bước, so lại trước và sau khi kiểm, khác thì đỏ. Không chặn được: PR sửa chính tệp này, lệnh của PR ghi đè rồi trả lại như cũ, hoặc đổi môi trường của bước sau.
+
+**`init` không làm mất phần của người dùng**, không chắc thì dừng trước khi ghi và nêu tên tệp (`init/ownership.mjs`):
+- `harness/installed.json` lưu mã băm từng tệp đã ghi: `hashes` song song với `files`, và `workflows: [{ name, hash }]`. Không tính kiểu xuống dòng.
+- CI trùng tên: chưa có thì tạo; đúng bản đã ghi, hay đúng một bản từng phát hành trước khi có mã, thì cập nhật; init ghi mà người dùng đã sửa thì giữ nguyên, nêu ở việc làm tay; còn lại thì dừng.
+- Tệp `harness/` đã sửa, hay tệp của người dùng trùng tên: dừng. Bản cài cũ chưa có mã: chỉ dừng khi tệp chưa vào git hay đang bị `.gitignore`, nói là chưa biết có ai sửa không và chỉ cách ra (commit `harness/`); đã vào git thì nhắc xem `git diff`. Prettier định dạng `harness/` cũng tính là đã sửa, lời dừng dặn thêm nó vào `.prettierignore`. Repo chưa cài mà có tệp trong `harness/`, kể cả đang bị `.gitignore`: dừng.
+- Phải sửa một tệp không phải UTF-8 (ANSI, UTF-16): dừng.
+- Gỡ ra thì giữ lại CI và tệp `harness/` đã bị sửa, và nêu tên.
+
+## Người soát thứ hai (`secondReview`)
+Một mô hình khác hãng đọc lại thay đổi. Khai `"secondReview": { "tool": "codex" }` ở gốc `harness.json`; không khai hay `null` là tắt. Phải khai vì bật là gửi code vừa đổi sang OpenAI. Chưa khai thì `init` in một dòng nói bật được và bật nghĩa là gì; nó không tự khai, chủ dự án quyết.
+
+**Lời cho phép chỉ đọc từ `harness.json` ở nhánh chính**, ở cả mốc rẽ nhánh lẫn đầu nhánh chính mà máy này biết (`origin/<nhánh chính>`, không có `origin` thì nhánh tại máy). Một bên không khai là từ chối, nên tắt ở nhánh chính thì nhánh rẽ từ trước cũng thôi gửi. Lệnh không tự `git fetch`; bản tại máy có thể cũ và lời in nhắc điều đó. Có máy chủ mà không cái nào tên `origin` thì từ chối. Khai trong một PR riêng, gộp rồi thay đổi sau đó mới dùng được; ở chính PR đó luật là `not-applicable`. Lệnh từ chối `--config` và `--base`, từ chối khi có `origin` mà không thấy nhánh chính trên đó, khi `harness.json` ở mốc hỏng, hay khi nhánh này đổi `mainBranches`.
+
+| Phần | Ở đâu |
+|---|---|
+| Lệnh `check --second-review`, **chỗ duy nhất gửi code ra ngoài** | `core/second-review.mjs`. `check.mjs` đưa `buildContext` vào; tệp này không được import `check.mjs` |
+| Tệp nào phải soát, tệp nào không được gửi, mã | `core/lib/second-scope.mjs` |
+| Dựng gói chữ | `core/lib/second-packet.mjs` |
+| Che mật khẩu trong gói | `core/lib/second-mask.mjs`, `mask-words.mjs`, `mask-literal.mjs`, `mask-plain.mjs`, `mask-net.mjs` |
+| Quét gói và lời trả bằng gitleaks | `core/lib/second-scan.mjs` |
+| Tìm, gọi Codex, đọc sự kiện | `core/lib/codex.mjs` |
+| Ghi và đọc tệp kết quả | `core/lib/second-report.mjs` |
+| Phương pháp, lớp tấn công, lược đồ trả lời, giấy phép | `core/second-review/`, nguồn ghi ở `NGUON.md` |
+
+### Lệnh `--second-review`
+Chỉ chạy tại máy; có `--ci`, `CI` hay `GITHUB_ACTIONS` thì từ chối. `--fast`, `--full`, `--launch`, hook và test không bao giờ gọi Codex.
+
+1. Lấy thay đổi so với mốc như `--full`. Chỉ đổi tài liệu, ảnh, test, lockfile, hay đã gộp: bỏ qua, nói rõ, không ghi tệp. Tệp Nặng thì luôn phải soát, kể cả bảng viết bằng `.md`.
+2. Dựng gói tối đa 160.000 byte: phương pháp, lớp tấn công, rồi từng tệp gồm dòng bị xóa, phần đổi, cả nội dung kèm số dòng. Tệp Nặng vào trước. Khung của gói mang một mã ngẫu nhiên để chữ trong code không giả được.
+3. **Không gửi**, và nêu tên kèm lý do: `.env*`, khóa, tệp dữ liệu, `.sql` không khai trong `migrations`, `.json` không phải cấu hình quen thuộc, tệp git bỏ qua, lối tắt, tệp không phải chữ, loại tệp không nhận ra, tệp không vừa gói. Nằm trong `heavy.paths` không phải là được miễn. Code tên như `reset-password.ts`, và `password.ts`, `credentials.ts` nằm dưới `src/`, `app/`, `lib/`, `server/`, vẫn gửi vì là chỗ cần soát nhất, giá trị trong đó đã qua bước che; `secrets.ts` và tệp trong `config/` thì không.
+4. Che giá trị, không bỏ cả tệp: mật khẩu trong địa chỉ `scheme://user:pass@`, và phần chữ của chuỗi đi với tên kiểu `password`, `pwd`, `secret`, `token`, `api_key`, `mat_khau`: gán, so sánh, giá trị mặc định, ô của cột trong `INSERT`, cặp `name`/`value`; cùng câu lệnh với tên đó thì chuỗi trông như mật khẩu (từ 8 ký tự, có chữ và số) cũng che. Gồm cả dòng bị xóa. Dấu nháy, phép nối và biến giữ nguyên, câu SQL và lời văn chỉ che từ trông như mật khẩu, giá trị cấu hình quen thuộc (`include`, `md5`, đường dẫn, tên biến môi trường) không che, để lỗi cần soát còn thấy được. Chỗ che thành `<masked>`; giá trị bị che mà đổi thì gói nêu số dòng. Che một tệp quá 3 giây thì không gửi tệp đó. Kết quả nêu tệp và số chỗ, không in giá trị. Không che chắc được thì không gửi tệp đó. Rồi quét chính gói đó bằng gitleaks, ngoài repo và bỏ biến `GITLEAKS_*`, nên cấu hình nới của repo hay của máy không có tác dụng. Có chỗ nghi là bí mật, thiếu gitleaks, hay quét quá 60 giây: không gửi gì.
+   **Không lớp nào bắt hết.** Máy đọc hình dạng chữ, không hiểu ngữ pháp, nên cách viết lạ vẫn lọt dù tên có chữ `password`; mật khẩu đặt dưới tên không gợi ý (`connect("root", "…")`, `INSERT` không ghi tên cột) hay trong lời chú thích cũng vậy. Dữ liệu khách viết thẳng trong code hay trang (`src/data/khach.ts`, `public/khach.js`, `khach.html`) thì máy không nhận ra và **vẫn gửi**. Ngược lại, có nhãn vô hại bị che nhầm. Bật mục này là chấp nhận điều đó; mật khẩu thật thì không để trong code.
+5. Gọi `codex exec` bằng danh sách tham số, không qua shell, trong một thư mục trống có đường dẫn không mang tên tài khoản, mọi công cụ bị tắt. Biến môi trường đưa theo danh sách cho phép. Chỉ lấy Codex trong `PATH`, bỏ mục tương đối và mục nằm trong repo. Quá 5 phút, hay người dùng bấm Ctrl+C, thì dừng cả cây tiến trình, dọn gói và ghi `chưa soát được`. Bản Codex khác bản đã đo (`MEASURED` trong `codex.mjs`) thì vẫn chạy, kèm lưu ý.
+6. Đọc lại **mọi** sự kiện, kể cả các sự kiện trùng `id`. Có chạy lệnh, sửa được tệp, gọi máy chủ MCP bất kỳ, `tool_call` có tên ngoài danh sách ngắn, loại việc lạ, hay có tệp trong thư mục trống: hàng rào đã hở, bỏ kết quả. Trả lời không đúng hẳn lược đồ: bỏ cả, không nhặt phần dùng được.
+7. Ghi `soat/codex-<mã>.md`, che bí mật trước khi ghi. Đã có kết quả cho đúng bản này thì không gọi lại; `chưa soát được` thì gọi lại được.
+
+| Trạng thái | Khi nào | Mã thoát |
+|---|---|---|
+| `không thấy gì` | Codex đọc hết mọi tệp phải soát, không nêu gì và không ghi chú gì | 0 |
+| `có ghi chú cần đọc` | Không nêu nghi ngờ mà có ghi chú, thường là chữ trong code gửi riêng cho máy soát. Màn hình, luật và trang đều hiện chữ đó. Tệp cũ ghi `không thấy gì` mà có ghi chú cũng đọc thành trạng thái này | 0 |
+| `có nghi ngờ` | Có ít nhất một nghi ngờ, mỗi cái một mã 10 chữ số hệ 16 | 0 |
+| `chưa soát được` | Mọi trường hợp hỏng, thiếu công cụ, chưa đăng nhập, hết hạn mức; hoặc không nêu gì trong khi còn tệp chưa đưa hay chưa đọc hết | 3 |
+
+**Lời của Codex là dữ liệu chưa tin.** Mỗi lời bị ép về một dòng, bỏ ký tự điều khiển, ký tự ẩn và ký tự đảo chiều, cắt ở 600 ký tự, và chỉ nằm trong khung chữ thô, nên không thành liên kết, thẻ HTML hay dòng máy đọc. Chỗ nó chỉ ra mà không có trong phần đã đưa thì ghi là không có thật. Lời lỗi gốc chỉ in ra màn hình, không vào tệp.
+
+**Mã:** việc Nặng dùng `contentId(ctx)`. Code thường dùng mã tính cùng cách trên mọi tệp code đã đổi. Tệp kết quả ghi cả hai.
+
+### Luật `second-review`
+Chỉ đọc tệp kết quả nằm trong `ctx.changes`; tệp có sẵn ở mốc không tính.
+
+| Tình huống | Kết quả |
+|---|---|
+| Không khai, repo chưa có mốc, hay nhánh chính chưa khai | `not-applicable` |
+| `harness.json` ở mốc hỏng | `unchecked` |
+| Chỉ đổi tài liệu, test, lockfile; đã gộp (như luật `review`, xét trên mọi tệp code đã đổi, và cũng không nói là đã kiểm) | `ok` |
+| `--fast` | `deferred` |
+| Chưa có tệp cho đúng mã, tệp hỏng, mã trong tệp khác tên tệp | đỏ, chỉ lệnh cần chạy |
+| `chưa soát được`, tệp chưa đưa | `ok`, kèm ghi chú |
+| Có nghi ngờ, code thường | `ok`, mỗi nghi ngờ một ghi chú |
+| Có nghi ngờ, việc Nặng | Báo cáo soát có hiệu lực phải trả lời từng mã, thiếu mã nào đỏ mã đó. Đã trả lời thì thành ghi chú, kể cả `tái hiện được`: bản thân nghi ngờ không chặn |
+
+- Việc Nặng mà code không Nặng đổi sau khi Codex đọc: mã không đổi nên vẫn `ok`, kèm ghi chú.
+- Máy chỉ biết có tệp, không chứng minh được Codex đã viết nó. Kết quả nói đúng như vậy.
+- Không nhận ngoại lệ, như luật `review`.
+
+## Trước khi ra mắt (`--launch`)
+`check --launch` chạy cả `--full`, chấm từng mục, in ra và dựng `ra-mat.html` ở gốc repo (không commit; chưa nằm trong `.gitignore` thì nhắc). Thoát 0 chỉ khi cả phần máy và phần chủ dự án đều đủ, còn lại thoát 1. Trang cũ bị bỏ ngay khi bắt đầu, nên lượt chạy hỏng giữa chừng không để lại kết luận của lần trước.
+
+| Phần | Ở đâu |
+|---|---|
+| Chế độ `--launch` | `core/launch.mjs`. `check.mjs` đưa `runCheck` vào; tệp này không được import `check.mjs` |
+| Chấm từng mục | `core/lib/launch-items.mjs`; riêng mục `kiem-du` ở `core/lib/launch-full.mjs` |
+| Đọc `ra-mat.md` | `core/lib/launch-words.mjs` |
+| Dựng trang | `core/lib/launch-page.mjs` |
+| Đọc JUnit | `core/lib/junit.mjs` |
+| Cấu trúc bảng từ migration, bảng dữ liệu cá nhân | `core/lib/personal-data.mjs` |
+
+Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng chặn) hay `skipped` (chủ dự án bỏ qua, không chặn). Mục đã đạt mà có lời bỏ qua thì vẫn ghi là đạt. Phần nào đủ nhờ bỏ qua thì trang và chữ in ra ghi "ĐỦ, trong đó bỏ qua N mục", và trang không tô xanh kết luận đó.
+
+| Mã mục | Đạt khi |
+|---|---|
+| `kiem-du` | `--full` thoát 0. Mức Nặng vừa bật mà `mutation` hay `review` chưa đạt thì mục này giải thích vì sao `--launch` chặt hơn `--full` chạy riêng. Luật `review` ở đây đòi báo cáo soát cho toàn bộ phần Nặng. Phép kiểm nào `not-applicable` thì mục này kể tên kèm lý do, dù đạt hay không |
+| `quyen` | Luật `permissions` chạy và đạt. Chưa khai là thiếu. **Không bỏ qua được** |
+| `bi-mat` | gitleaks đọc mọi nhánh trong toàn bộ lịch sử không thấy gì, hoặc mọi chỗ đều có trong bảng "Mã chỗ lộ". **Không bỏ qua được**. Bản tải nông là chưa kiểm. Repo có cấu hình gitleaks riêng thì trang nói ra |
+| `lo-hong` | `pnpm audit`, `npm audit` theo từng lockfile không báo lỗ hổng mức cao trở lên đã có bản vá; lỗ hổng chưa có bản vá thì nêu tên. Không có mạng, công cụ lỗi, yarn: chưa kiểm |
+| `ghim` | Mọi `package.json` có thư viện nằm trong một lockfile có trong git (kể cả lockfile của workspace ở thư mục cha); không có `*`, tên thẻ như `latest`, địa chỉ git không kèm mã commit |
+| `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh. Một test khai cho nhiều mục thì vẫn đạt, nhưng từng mục nêu ra |
+| `du-lieu-ca-nhan` | Mọi bảng, mọi cột đã khai, và chủ dự án đã duyệt đúng bản đó. Thuộc phần máy, vì máy tự so được; riêng lời duyệt đọc từ `ra-mat.md` |
+| `tran-chi-tieu`, `hai-lop`, `khoa-rieng`, `sao-luu`, `nut-dung` | Chủ dự án ghi ngày. Đây là phần chủ dự án |
+
+### `harness.json`
+`"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
+- `check` thay `{out}` bằng một tệp tạm đã đặt trong ngoặc kép, chạy lệnh một lần ở gốc repo, rồi đọc JUnit. Lệnh không thấy cơ sở dữ liệu trong `.env`.
+- Tên so với thuộc tính `name` của `testcase`, đúng cả chuỗi (vitest ghi `nhóm > tên test`). Trùng tên thì mọi test cùng tên phải xanh. Test bị bỏ qua không phải là xanh.
+
+### `ra-mat.md`
+Chỗ duy nhất giữ lời của chủ dự án, ở gốc repo, là tệp canh gác. Claude Code phải hỏi trước khi sửa: luật ask `Edit(**/ra-mat.md)`, áp dụng cho mọi công cụ sửa tệp. Lệnh shell hay script tự ghi tệp thì luật này không chắc giữ được, nên vẫn cần `guard-files`. Mẫu: `skills/an-toan/templates/ra-mat.md`. Máy nhận ra bốn bảng bằng đúng dòng tiêu đề:
+
+| Tiêu đề | Nghĩa |
+|---|---|
+| `Mã`, `Việc`, `Ngày` | Việc tự làm. Ngày trống là chưa làm |
+| `Mã chỗ lộ`, `Ngày` | Khóa đã đổi. Mã tính từ commit, tệp, dòng, loại, do `--launch` in ra |
+| `Mã nội dung`, `Ngày` | Bảng dữ liệu cá nhân đã duyệt. Mã tính từ nội dung cả tệp đó, nên sửa là phải duyệt lại |
+| `Mã mục`, `Lý do`, `Ngày` | Mục bỏ qua. Riêng `kiem-du` phải viết `kiem-du: <mã luật>, <mã luật>` và chỉ che đúng những luật đó; luật khác đỏ hay chưa kiểm được thì mục lại chặn. `secrets` và `permissions` không bỏ qua được. Không ghi tên luật nào thì dòng không có tác dụng. `review` và `migration-safety` phải kèm mã, `review@<mã>`: nội dung đổi là hết hiệu lực |
+
+Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý do, mã mục không có thật, bỏ qua `quyen` hay `bi-mat`, bảng có tiêu đề lạ: không có tác dụng và được nêu tên. Không bao giờ in giá trị bí mật.
+- Bỏ qua `kiem-du` thì trang và chữ in ra kể nội dung lỗi đang bị che, mỗi luật tối đa 10 lỗi; điều người soát còn nêu thì kể hết.
+- Mã đi kèm của `review` là mã toàn bộ phần Nặng, cộng cả các dấu hiệu nặng trong báo cáo nếu có. Của `migration-safety` là mã của các tệp SQL đang bị nêu, nên code khác đổi thì lời bỏ qua vẫn còn. Thiếu mã hay mã cũ thì mục `kiem-du` in lỗi đang có và đúng dòng phải ghi. Phép kiểm không chạy trọn thì không bỏ qua được.
+- Ngày quá 180 ngày ở việc tự làm, bảng dữ liệu cá nhân và mục bỏ qua: ghi chú ngay cạnh, không chặn. Khóa đã đổi thì không nhắc, vì việc đó làm một lần là xong.
+- `ra-mat.md` chưa commit, hay còn tệp nào sửa dở, thì chữ in ra cũng nói, không chỉ trên trang.
+
+### Bảng dữ liệu cá nhân (`heavy.personalData`)
+`| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
+- Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
+- Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
+
+## Lệnh của repo và cơ sở dữ liệu
+Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`, `permissions`, `mutation`, `migration-rollback`, và lệnh test của `--launch`) lấy môi trường từ `repoEnv` trong `core/lib/repo-env.mjs`. Hàm này **đặt đè** chứ không gỡ: biến trống thì thư viện nạp `.env` điền ngay địa chỉ thật vào.
+
+| Biến | Lệnh nhận được |
+|---|---|
+| `DATABASE_URL` | `<giao thức>://bo_khung@127.0.0.1:1/bo_khung_chan_dia_chi_that`, hợp lệ mà không nối được. Giao thức lấy theo giá trị do môi trường đặt, rồi tới `.env`, rồi tới tệp mẫu (`.env.example`); không biết thì `postgres`. SQLite (`file:`, `sqlite:`, đường dẫn tệp) thì là một tệp tạm trống, mỗi lệnh một tệp, dọn khi `check` thoát; `:memory:` để nguyên. Ở migration là đúng cơ sở dữ liệu thử |
+| Biến bất kỳ trong tệp `.env*`, `*.env` ở gốc repo hay thư mục chạy lệnh, có giá trị là địa chỉ cơ sở dữ liệu | Như trên. Giá trị thật chỉ được đọc để nhận dạng, không in, không giữ |
+| `PGHOST` | Một tên máy không có thật. Địa chỉ có ghi tên máy thì không bị ảnh hưởng |
+| `DATABASE_URL_TEST` | Giữ của người gọi. Ở `postgres-tests` là một cơ sở dữ liệu trống vừa tạo; chuỗi rỗng ở `mutation` và test nhanh của bản cũ. Không đặt thì test vẫn đọc được từ `.env`: tên có chữ `TEST` được coi là cơ sở dữ liệu dành cho test |
+
+- `postgres-tests` tạo cho mỗi package một cơ sở dữ liệu `harness_pgtest_<mã>` rồi bỏ đi, cả khi hỏng hay quá giờ. Test phải tự dựng cấu trúc, và tài khoản trong `DATABASE_URL_TEST` cần quyền tạo cơ sở dữ liệu. Repo không cài `pg`, hay địa chỉ không phải Postgres ở máy này, thì chạy thẳng như trước và có ghi chú.
+- Lệnh hỏng mà có biến đã bị đặt đè thì dòng cách sửa luôn nói ra: tên biến, và nó đến từ môi trường hay từ tệp nào. Test dùng SQLite thì lệnh phải tự chạy migration trước. Test chỉ biết đọc `DATABASE_URL` thì sửa để đọc `DATABASE_URL_TEST`, hoặc đặt biến ngay trong lệnh đã khai.
+- **Giới hạn:** app nạp `.env` với `override: true`, đọc thẳng tệp, để địa chỉ ở tệp cấu hình khác hoặc ghi rời từng phần (`DB_HOST`, `DB_USER`…), hay tự đặt biến trong lệnh thì máy không chặn được. Cũng lọt nguyên giá trị thật, trừ tên `DATABASE_URL`: biến khác (`POSTGRES_URL`, `DIRECT_URL`) có sẵn trong môi trường mà không ghi trong `.env`; tên tình cờ có chữ `TEST` (`LATEST_DATABASE_URL`); giá trị ghép từ biến khác (`"${E}"`); giao thức lạ như `prisma+postgres://`, `jdbc:postgresql://`.
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.

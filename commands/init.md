@@ -11,7 +11,7 @@ Thiết lập harness cho repo này. Gồm ba lớp:
 
 Template (dùng đúng đường dẫn này, không dò trong bộ nhớ đệm plugin vì có thể có nhiều phiên bản song song):
 - `${CLAUDE_PLUGIN_ROOT}/skills/artifact-chain/templates/` (`CLAUDE.md`, `AGENTS-sdlc-block.md`, `REVIEW.md`, `runbook.md`, `bands.yaml`, …)
-- `${CLAUDE_PLUGIN_ROOT}/skills/an-toan/templates/` (`an-toan/*`, `AGENTS-an-toan-block.md`, `settings.json`, `gitignore`, `env.example`, `SECURITY-REPORT.md`, `DEPENDENCIES.md`, `CHECKLIST-RA-MAT.md`, `HUONG-DAN-CHU-DU-AN.md`)
+- `${CLAUDE_PLUGIN_ROOT}/skills/an-toan/templates/` (`an-toan/*`, `AGENTS-an-toan-block.md`, `settings.json`, `gitignore`, `env.example`, `SECURITY-REPORT.md`, `DEPENDENCIES.md`, `CHECKLIST-RA-MAT.md`, `ra-mat.md`, `HUONG-DAN-CHU-DU-AN.md`)
 
 Chế độ chính của repo: `--vibe` (người dùng không biết code, mặc định nếu họ nói vậy) hoặc `--engineer`. Không có tham số thì hỏi một câu. Ở chế độ vibe: nói bằng lời thường, tự làm hết, chỉ báo mỗi bước một dòng.
 
@@ -37,6 +37,7 @@ Làm lần lượt:
    - Xếp **cấp dự án**. Trước tiên hỏi: "Bạn có sẵn mô tả sản phẩm (PRD, ghi chú, brief) không? Dán vào hoặc chỉ đường dẫn file." Có → đọc, tự suy cấp từ đó, và lưu nguyên văn vào `docs/product/<ten-du-an>.md` (kèm dòng đầu: nguồn, ngày). Không có → hỏi tối đa 3 câu có/không: "App có gọi AI (ChatGPT, Claude, Gemini…) không?" → không: Cấp 0; có: "AI có tra cứu tài liệu riêng của bạn không?" → Cấp 2; "AI có tự làm việc như gửi mail, sửa dữ liệu, chạy code không?" → Cấp 3; còn lại Cấp 1. Chế độ engineer: tự suy từ code nếu rõ, không rõ thì hỏi.
    - Hỏi thêm một câu độc lập với cấp: "App có giữ **dữ liệu cá nhân hoặc sức khỏe** (CCCD, số điện thoại, bệnh án, thanh toán) không?" → có: ghi "Dữ liệu nhạy cảm: CÓ" vào đầu `SECURITY-REPORT.md`; luật N5, N9, N10 và mục Quyền riêng tư của checklist trở thành bắt buộc dù Cấp 0.
    - `SECURITY-REPORT.md`, `DEPENDENCIES.md`, `CHECKLIST-RA-MAT.md`: chép từ template nếu chưa có; điền cấp, dữ liệu nhạy cảm, và lý do vào đầu `SECURITY-REPORT.md`.
+   - `ra-mat.md` ở gốc repo: chép từ template nếu chưa có, để trống mọi ngày. Đây là lời của chủ dự án: đã có thì không ghi đè, không tự điền.
    - `.env.example`: chép từ `templates/env.example` nếu chưa có. Không bao giờ đọc hay tạo `.env` thật.
    - `.gitignore`: thêm các dòng trong `templates/gitignore` còn thiếu, cộng đúng một dòng `.sdlc/fix-mode`. KHÔNG ignore cả `.sdlc/` (trong đó có `test-patterns.txt`, `gate-patterns.txt` là cấu hình của dự án, cần commit). Không xóa dòng có sẵn.
    - `.gitattributes`: chưa có → tạo với 3 dòng `* text=auto eol=lf`, `*.ps1 text eol=crlf`, `*.bat text eol=crlf` (hết cảnh báo "LF will be replaced by CRLF" trên Windows).
@@ -63,4 +64,4 @@ Làm lần lượt:
 
 Commit: chế độ vibe thì tự commit `chore(harness): cài harness, luật an toàn và sdlc`; chế độ engineer thì đề xuất thông điệp, không commit thay người dùng.
 
-10. **Ổ khóa thật — làm CUỐI CÙNG, sau commit.** `.claude/settings.json`: chưa có → chép `an-toan/templates/settings.json`. Đã có → thêm các mục `deny`/`ask`/`allow` còn thiếu, giữ nguyên mục của họ. Claude Code áp dụng file này ngay: từ đây agent bị chặn đọc `.env`, chạy `curl`/`sudo`/`rm -rf`/force push, phải hỏi khi cài thư viện hay push, và không dùng được chế độ bỏ qua quyền; sửa file thì không hỏi (`acceptEdits`). Thử `git add .claude/settings.json && git commit -m "chore(harness): ổ khóa quyền cho agent"`; nếu bị hỏi quyền hay bị chặn thì nói người dùng: "Bấm đồng ý, hoặc file này sẽ được gộp vào mốc kế tiếp của `/sdlc:vibe`." Nói với họ một câu: "Từ giờ Claude sẽ hỏi bạn trước khi cài thư viện hay đẩy code; đó là chủ ý."
+10. **Ổ khóa thật — làm CUỐI CÙNG, sau commit.** `.claude/settings.json`: chưa có → chép `an-toan/templates/settings.json`. Đã có → thêm các mục `deny`/`ask`/`allow` còn thiếu, giữ nguyên mục của họ. Claude Code áp dụng file này ngay: từ đây agent bị chặn đọc `.env`, chạy `curl`/`sudo`/`rm -rf`/force push, phải hỏi khi cài thư viện hay push, và không dùng được chế độ bỏ qua quyền; sửa file thì không hỏi (`acceptEdits`), trừ `ra-mat.md` vì đó là lời của chủ dự án. Thử `git add .claude/settings.json && git commit -m "chore(harness): ổ khóa quyền cho agent"`; nếu bị hỏi quyền hay bị chặn thì nói người dùng: "Bấm đồng ý, hoặc file này sẽ được gộp vào mốc kế tiếp của `/sdlc:vibe`." Nói với họ một câu: "Từ giờ Claude sẽ hỏi bạn trước khi cài thư viện hay đẩy code; đó là chủ ý."

@@ -1,6 +1,6 @@
 // Đọc vi-du.md và so chữ trên màn hình với ví dụ. Ngữ pháp và các ca sai: docs/v1-contract.md của kho bộ khung.
 // Dòng trông giống mà sai dạng là lỗi: lặng lẽ bỏ qua thì ví dụ đó không ai kiểm mà trang vẫn đẹp.
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+export const FENCE =/^ {0,3}(`{3,}|~{3,})/;
 const TITLE = /^# +(\S.*)$/;
 const EXAMPLE = /^## +([VK][1-9]\d*)\. +(\S.*)$/;
 const QUOTE = '"“”„‟';
@@ -18,7 +18,8 @@ const EXPECT_INSIDE = new RegExp(`\\b(?:phai|khong duoc) thay\\s*: *[${QUOTE}]`)
 const EXPECT_FORM = 'Viết đúng một trong hai dạng, từ đầu dòng: - Phải thấy: "chuỗi" hoặc - Không được thấy: "chuỗi", mỗi dòng một chuỗi, trong chuỗi không có ngoặc kép.';
 const EXAMPLE_FORM = 'Tiêu đề ví dụ viết đúng dạng "## V1. Tên ví dụ", điều không được xảy ra là "## K1. Tên ví dụ". Ghi chú thì viết thành chữ thường, không dùng "##".';
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
+/** Bỏ dấu và chữ hoa, để nhận ra chữ gõ không dấu. */
+export const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
 /** Đưa chữ về một dạng để so: kiểu gõ dấu, khoảng trắng, ký tự rộng 0, hoa thường đều không tính là khác. */
 export const normalizeText = (s) => s.replace(ZERO_WIDTH, '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();

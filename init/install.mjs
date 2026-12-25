@@ -1,15 +1,17 @@
 // Dựng kế hoạch cài: danh sách thao tác, chỗ phải dừng, lưu ý, việc phải làm tay. Không ghi gì ở đây.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_MAX_LINES, parseConfig } from '../core/lib/config.mjs';
+import { DEFAULT_MAX_LINES, EVIDENCE_DIR, parseConfig } from '../core/lib/config.mjs';
 import { git } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
-import { detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
+import { InitError, detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
 import { sharedHooksDir } from './git-hook.mjs';
 import { KNOWN, hasScanner, measureKnown, rootsOf } from './known.mjs';
-import { chooseEvidence, evidenceNotes, resultDir, sampleTask, tsconfigAdvice } from './evidence.mjs';
+import { chooseEvidence, evidenceNotes, resultDir, sampleTask, specs, tsconfigAdvice } from './evidence.mjs';
+import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, reviewNotes, setupDir } from './heavy.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
+import { digest, forBranch, harnessState, hasHarnessFiles, recordedWorkflow, unsavedHarness, workflowPath, workflowState } from './ownership.mjs';
 
 export const RECORD = 'harness/installed.json';
 export const SETTINGS = '.claude/settings.json';
@@ -17,11 +19,21 @@ export const SETTINGS = '.claude/settings.json';
 const ADD_DEV = { npm: 'npm install -D', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' };
 const sameText = (a, b) => a?.replaceAll('\r\n', '\n') === b?.replaceAll('\r\n', '\n');
 
+const isUtf8 = (bytes) => {
+  try { return !new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes).includes('\0'); } catch { return false; }
+};
+
 /** Một thao tác ghi tệp; trả null khi nội dung đã đúng, kể cả khi chỉ khác kiểu xuống dòng. */
 export function fileOp(root, file, content, reason, executable) {
   const abs = path.resolve(root, file);
-  const before = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  const bytes = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+  const before = bytes && bytes.toString('utf8');
   if (sameText(before, content)) return null;
+  // content dựng từ chữ đã đọc: đọc sai mã chữ thì ghi lại là hỏng chữ có dấu của người dùng, không lấy lại được.
+  if (bytes && !isUtf8(bytes)) {
+    const inside = path.relative(root, abs);
+    throw new InitError(`${inside.startsWith('..') || path.isAbsolute(inside) ? abs : inside.replaceAll('\\', '/')} không lưu bằng mã chữ UTF-8 (có thể là ANSI hay UTF-16) nên sửa vào thì chữ có dấu sẽ hỏng. Mở tệp, lưu lại bằng UTF-8 rồi chạy lại; init chưa ghi gì.`);
+  }
   return { path: abs, action: before === null ? 'create' : 'update', content, reason, ...(executable ? { executable } : {}) };
 }
 
@@ -95,39 +107,90 @@ function pnpmOps(root, facts, plan) {
 function lintAdvice(root, facts, config, plan) {
   if (!config.packages.some((p) => p.path === '.')) return;
   const eslint = facts.files.find((f) => /^eslint\.config\.[cm]?[jt]s$/.test(f));
-  if (eslint && !readText(root, eslint)?.includes('harness')) plan.manual.push(`${eslint}: thêm { ignores: ['harness/**'] } để ESLint không soi code của bộ khung`);
+  const text = eslint && (readText(root, eslint) ?? '');
+  const lacking = eslint ? [...(/(?<!\.)harness/.test(text) ? [] : ['harness']), ...(config.heavy ? HEAVY_DIRS.filter((d) => !text.includes(d)) : [])] : [];
+  if (lacking.length) plan.manual.push(`${eslint}: thêm { ignores: [${lacking.map((d) => `'${d}/**'`).join(', ')}] } để ESLint không soi code của bộ khung và bản chép tạm`);
   if (config.packages.some((p) => p.format) && !readText(root, '.prettierignore')?.includes('harness')) plan.manual.push('nếu lệnh format là Prettier: thêm dòng harness/ vào .prettierignore');
 }
 
-const forBranch = (text, branch) => text.replace(/^(\s*branches:\s*)\[\s*["']?main["']?\s*\]/gm, (_, head) => `${head}[${/^[\w./-]+$/.test(branch) ? branch : JSON.stringify(branch)}]`);
+/** Ghi máy kiểm, xóa tệp bản cũ. Tệp nào không chắc là của init và còn nguyên thì đưa vào chỗ phải dừng. */
+function coreOps(root, kit, record, plan) {
+  const next = new Map(kit.core.map((f) => [f.path, f.content]));
+  const stale = (record?.files ?? []).filter((f) => !next.has(f));
+  // Tệp sắp bị thay hay xóa; bản trên đĩa đã đúng nội dung mới thì không mất gì.
+  const touched = [...next.keys(), ...stale].map((file) => ({ file, state: harnessState(root, record, file) }))
+    .filter(({ file, state }) => state !== 'absent' && !sameText(readText(root, file), next.get(file)));
+  const list = (...states) => touched.filter((t) => states.includes(t.state)).map((t) => t.file);
+  const isUnsaved = list('unsure').length ? unsavedHarness(root) : () => false;
+  if (list('edited').length) plan.blockers.push(`${list('edited').join(', ')}: đã bị sửa so với bản init ghi, cài tiếp thì mất phần sửa đó. Chép phần cần giữ ra ngoài harness/, xóa đúng các tệp này rồi chạy lại, init sẽ ghi bản mới. Nếu do Prettier hay công cụ định dạng khác thì thêm dòng harness/ vào .prettierignore, không thì lần sau lại dừng`);
+  // Bản cài cũ không lưu mã: tệp chưa vào git thì ghi đè là mất hẳn, dù có thể chẳng ai sửa gì.
+  const unknown = list('unsure').filter(isUnsaved);
+  if (unknown.length) plan.blockers.push(`${unknown.join(', ')}: bản cài trước chưa lưu mã nên init chưa biết có ai sửa các tệp này không, mà chúng chưa nằm trong git. Lưu lại bằng "git add -f harness" rồi "git commit", sau đó chạy lại; phần sửa nếu có thì còn trong git`);
+  if (list('foreign').length) plan.blockers.push(`${list('foreign').join(', ')}: trùng tên với tệp của bộ khung nhưng không có trong ${RECORD} nên không biết của ai. Đổi tên hoặc dời ra ngoài harness/ rồi chạy lại`);
+  const guessed = list('unsure').filter((f) => !isUnsaved(f));
+  if (guessed.length) plan.notes.push(`Bản cài trước chưa lưu mã của từng tệp nên init không biết bạn có tự sửa tệp nào trong số này không: ${guessed.join(', ')}. Xem lại bằng git diff trước khi commit.`);
+
+  plan.ops.push(...kit.core.map((f) => fileOp(root, f.path, f.content, 'máy kiểm')));
+  for (const p of stale.filter((f) => fs.existsSync(path.join(root, f)))) {
+    plan.ops.push({ path: path.resolve(root, p), action: 'delete', reason: 'tệp của bản bộ khung cũ, bản này không còn dùng' });
+  }
+}
+
+/** Ghi CI của bộ khung. Trả [{ name, hash }] để lưu: hash là của bản init ghi, kể cả khi người dùng đã sửa tệp sau đó. */
+function workflowOps(root, kit, record, plan) {
+  const [branch] = plan.config.mainBranches;
+  plan.ownWorkflows = [];
+  return kit.workflows.map((w) => {
+    const file = workflowPath(w.name);
+    const content = forBranch(w.content, branch);
+    const state = workflowState(root, record, w.name, branch);
+    const written = { name: w.name, hash: digest(content) };
+    if (['ours', 'edited'].includes(state)) plan.ownWorkflows.push(file);
+    if (['absent', 'ours'].includes(state) || sameText(readText(root, file), content)) {
+      plan.ops.push(fileOp(root, file, content, 'CI của bộ khung'));
+      return written;
+    }
+    if (state === 'edited') {
+      const hash = recordedWorkflow(record, w.name);
+      if (hash === written.hash) plan.notes.push(`${file}: bạn đã sửa tệp này, init giữ nguyên.`);
+      else plan.manual.push(`${file}: bạn đã sửa tệp này nên init giữ nguyên và CHƯA đưa bản mới vào. Muốn nhận bản mới: đổi tên tệp, chạy lại init, rồi chép phần sửa của bạn sang`);
+      return { name: w.name, hash };
+    }
+    plan.blockers.push(`${file}: repo đã có tệp trùng tên mà init không nhận ra là bản mình ghi. Tệp của bạn thì đổi tên; tệp của bộ khung mà bạn đã sửa thì chép phần sửa ra chỗ khác rồi xóa nó. Sau đó chạy lại`);
+    return written;
+  });
+}
 
 export async function planInstall(root, kit) {
   let facts = detectRepo(root);
   const plan = { facts, ops: [], blockers: [], notes: [...facts.manager.notes], manual: [], config: null };
   const currentText = readText(root, 'harness.json');
   const record = readJson(root, RECORD);
-  if (currentText === null && !record && facts.files.some((f) => f.startsWith('harness/'))) {
+  if (currentText === null && !record && hasHarnessFiles(root)) {
     plan.blockers.push('repo đã có thư mục harness/ không phải của bộ khung; đổi tên thư mục đó rồi chạy lại');
     return plan;
   }
 
   let measured;
   let evidence = { files: [], config: null, reason: null };
+  let heavy = evidence;
   if (currentText === null) {
     const example = chooseExample(root, facts, kit);
     if (example.reason) plan.notes.push(`Tính năng mẫu: ${example.reason}. Khi có tính năng viết tốt thì điền đường dẫn vào exampleFeature rồi chạy lại init.`);
     else {
       evidence = chooseEvidence(root, facts, kit);
-      facts = withExtraFiles(facts, root, [...example.files, ...evidence.files]);
+      heavy = chooseHeavy(root, facts, kit);
+      facts = withExtraFiles(facts, root, [...example.files, ...evidence.files, ...heavy.files]);
       plan.ops.push(...example.files.map((f) => fileOp(root, f.path, f.content, 'tính năng mẫu')));
       plan.ops.push(...evidence.files.map((f) => fileOp(root, f.path, f.content, 'bằng chứng mẫu')));
-      const tools = [...kit.example.devDependencies, ...(evidence.config ? kit.evidence.devDependencies : [])];
+      plan.ops.push(...heavy.files.map((f) => fileOp(root, f.path, f.content, 'mẫu của mức Nặng')));
+      const tools = [...kit.example.devDependencies, ...(evidence.config ? kit.evidence.devDependencies : []), ...(heavy.config ? kit.heavy.devDependencies : [])];
       const lacking = tools.filter((d) => !facts.packages[0].deps[d.name]);
-      if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${lacking.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ')}`);
-      const advice = evidence.config && tsconfigAdvice(root, facts);
+      if (lacking.length) plan.manual.push(`cài công cụ cho tính năng mẫu: ${ADD_DEV[facts.manager.name]} ${specs(lacking)}`);
+      const advice = tsconfigAdvice(root, facts, [...(evidence.config ? [EVIDENCE_DIR] : []), ...(heavy.config ? [setupDir(heavy.config)] : [])]);
       if (advice) plan.manual.push(advice);
     }
-    const built = buildConfig(facts, example.reason ? {} : { exampleFeature: kit.example.feature, evidence: evidence.config });
+    const built = buildConfig(facts, example.reason ? {} : { exampleFeature: kit.example.feature, evidence: evidence.config, heavy: heavy.config });
     plan.config = built.config;
     plan.notes.push(...built.notes, ...facts.rootNotes);
     if (!facts.mainBranch.sure) plan.notes.push(`Chưa chắc nhánh chính, tạm ghi "${facts.mainBranch.name}" vào mainBranches; kiểm lại.`);
@@ -153,18 +216,20 @@ export async function planInstall(root, kit) {
     measured = await knownViolations(root, kit, facts, config, plan, record ?? {});
   }
 
-  plan.ops.push(...kit.core.map((f) => fileOp(root, f.path, f.content, 'máy kiểm')));
-  const current = new Set(kit.core.map((f) => f.path));
-  for (const p of (record?.files ?? []).filter((f) => !current.has(f) && fs.existsSync(path.join(root, f)))) {
-    plan.ops.push({ path: path.resolve(root, p), action: 'delete', reason: 'tệp của bản bộ khung cũ, bản này không còn dùng' });
-  }
+  coreOps(root, kit, record, plan);
   const settings = settingsOps(root, kit, record, plan);
-  plan.ops.push(fileOp(root, RECORD, `${JSON.stringify({ version: VERSION, files: [...current], settings, measured }, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
-  plan.ops.push(...kit.workflows.map((w) => fileOp(root, `.github/workflows/${w.name}`, forBranch(w.content, plan.config.mainBranches[0]), 'CI của bộ khung')));
+  const workflows = workflowOps(root, kit, record, plan);
+  // hashes đi song song với files. Không ghi mã ngay sau tên tệp: "secrets.mjs": "<mã>" thì gitleaks tưởng là khóa.
+  const written = { version: VERSION, files: kit.core.map((f) => f.path), hashes: kit.core.map((f) => digest(f.content)), workflows, settings, measured };
+  plan.ops.push(fileOp(root, RECORD, `${JSON.stringify(written, null, 2)}\n`, 'ghi lại phần đã thêm và thư mục đã đo, để gỡ ra hay chạy lại không đụng phần của bạn'));
   plan.ops.push(fileOp(root, 'CLAUDE.md', putBlock(readText(root, 'CLAUDE.md'), claudeBlock(plan.config.exampleFeature, sampleTask(plan.config, facts.files, kit))), 'cách chạy check và chỗ có tính năng mẫu, nằm giữa hai dấu mốc'));
-  const ignore = plan.config.evidence && putIgnore(readText(root, '.gitignore'), resultDir(plan.config));
-  if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit ảnh và trang bằng chứng'));
-  plan.notes.push(...evidenceNotes({ config: plan.config, evidence: kit.evidence, reason: evidence.reason, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] }));
+  const rebuilt = [...(plan.config.evidence ? [resultDir(plan.config)] : []), ...rebuiltPaths(plan.config)];
+  const ignore = putIgnore(readText(root, '.gitignore'), rebuilt);
+  if (ignore) plan.ops.push(fileOp(root, '.gitignore', ignore, 'không commit thứ máy dựng lại mỗi lần kiểm'));
+  const common = { config: plan.config, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] };
+  plan.notes.push(...evidenceNotes({ ...common, evidence: kit.evidence, reason: evidence.reason }));
+  plan.notes.push(...heavyNotes({ ...common, root, facts, heavy: kit.heavy, reason: heavy.reason }));
+  plan.notes.push(...reviewNotes(plan.config));
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));
   plan.ops = plan.ops.filter(Boolean);
@@ -174,6 +239,7 @@ export async function planInstall(root, kit) {
   }
 
   lintAdvice(root, facts, plan.config, plan);
+  plan.manual.push(...reportAdvice(root, plan.config));
   const maxLines = { ...DEFAULT_MAX_LINES, ...plan.config.maxLines };
   plan.tooLong = { limit: maxLines.limit, files: filesOverLimit(root, facts.files, maxLines) };
   if (runFile('gitleaks', ['version']).missing) plan.manual.push('cài gitleaks để dò bí mật ngay tại máy (Windows: winget install Gitleaks.Gitleaks). Chưa cài thì mục này là "CHƯA KIỂM", chờ CI');

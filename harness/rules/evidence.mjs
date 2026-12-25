@@ -9,8 +9,14 @@ import { indexPage, taskPage } from '../lib/evidence-page.mjs';
 import { RESULT_DIR, dropPages, runScripts } from '../lib/evidence-run.mjs';
 import { editedScripts, isScript, readScripts } from '../lib/evidence-scripts.mjs';
 import { compareExamples, cutOff, forbiddenOutside, parseExamples } from '../lib/examples.mjs';
-import { git } from '../lib/git.mjs';
+import { codeVersion, git } from '../lib/git.mjs';
+import { declaredBefore, isSecondFile, secondFile } from '../lib/heavy.mjs';
 import { maskSecrets, outputExcerpt } from '../lib/packages.mjs';
+import { blockedHint } from '../lib/repo-env.mjs';
+import { alarmsOf, isOutdated } from '../lib/review-alarms.mjs';
+import { isMerged, readReports } from '../lib/review-report.mjs';
+import { parseResult } from '../lib/second-report.mjs';
+import { secondScope } from '../lib/second-scope.mjs';
 import { isJs, lineAt, splitSource } from '../lib/source.mjs';
 
 const EXAMPLES = 'vi-du.md';
@@ -115,10 +121,10 @@ function reuseFindings(files, read, dir) {
 }
 
 /** Lỗi của cả lần chạy, không thuộc ví dụ nào. */
-function runFindings({ data, problem, result, command }) {
+function runFindings(root, { data, problem, result, command }) {
   const tail = outputExcerpt(result.output).join('\n');
   const shown = maskSecrets(command);
-  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix }];
+  const finding = (message, fix) => [{ task: null, example: null, kind: 'missing', file: 'harness.json', message, fix: fix + blockedHint(result.output, [root]) }];
   if (result.timedOut) return finding(`lệnh chạy quá lâu nên đã bị dừng: ${shown}\n${tail}`, 'Chạy lại lệnh này để xem nó kẹt ở đâu.');
   if (problem) {
     return finding(`${problem}. Lệnh "${shown}" thoát mã ${result.code ?? result.error?.code}\n${tail}`,
@@ -128,10 +134,33 @@ function runFindings({ data, problem, result, command }) {
   return [];
 }
 
-function codeVersion(root) {
-  const head = git(root, ['rev-parse', '--short', 'HEAD']);
-  const dirty = git(root, ['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter(Boolean).length;
-  return { commit: head.code === 0 ? head.stdout.trim() : null, dirty };
+/** Báo cáo soát để hiện trên trang: { heavyId, reviews: [{ file, text, old, alarms }] }. Việc Nặng dùng soat/<tên>.md có mã; việc thường dùng soat.md trong thư mục việc. */
+function reviewsOf(ctx, own) {
+  const { heavyId, reviews } = findReviews(ctx, own);
+  return { heavyId, reviews: reviews.map((r) => ({ ...r, alarms: r.old ? [] : alarmsOf(r.text) })) };
+}
+
+function findReviews(ctx, own) {
+  if (ctx.level.heavy && ctx.base.sha) {
+    const { id, reports, active } = readReports(ctx);
+    // Đã gộp, hay vừa bật mức Nặng, thì luật review không đòi báo cáo, trang cũng không được đòi.
+    const exempt = !ctx.launch && (isMerged(ctx) || !declaredBefore(ctx));
+    return { heavyId: exempt ? null : id, reviews: reports.map((r) => ({ file: r.file, text: r.text, old: !active.includes(r) })) };
+  }
+  const text = ctx.read(own);
+  return { heavyId: null, reviews: text ? [{ file: own, text, old: isOutdated(ctx, own) }] : [] };
+}
+
+/** Kết quả của người soát thứ hai cho đúng bản này để hiện trên trang, hoặc null. Trang chỉ đọc tệp, không bao giờ gọi Codex. */
+function secondOf(ctx) {
+  const present = ctx.changes.filter((c) => c.status !== 'D' && isSecondFile(c.path)).map((c) => c.path);
+  if (!ctx.base.sha || !present.length) return null;
+  const { id, codeId } = secondScope(ctx);
+  const file = secondFile(id);
+  if (!present.includes(file)) return null;
+  const { result, problem } = parseResult(ctx.read(file) ?? '');
+  if (problem) return { file, problem };
+  return result.id === id ? { file, ...result, stale: result.codeId !== codeId } : { file, problem: 'mã ghi trong tệp khác tên tệp' };
 }
 
 function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
@@ -140,16 +169,17 @@ function writePages({ ctx, tasks, all, dir, findings, outcome, removed }) {
   const at = new Date().toISOString();
   const version = codeVersion(ctx.root);
   const items = outcome?.data?.items ?? [];
+  const second = secondOf(ctx);
   const done = new Map(tasks.map((t) => {
     const own = items.filter((i) => i.task === t.name);
-    const { html, verdict, passed } = taskPage({
+    const { html, verdict, passed, alarms } = taskPage({
       ...t, out, screens: ctx.config.evidence.screens, items: own,
       problems: findings.filter((f) => !f.task || f.task === t.name),
-      review: ctx.read(`${dir}/${t.name}/soat.md`),
+      ...reviewsOf(ctx, `${dir}/${t.name}/soat.md`), second,
       run: { at, ...version, command: outcome && maskSecrets(outcome.command), ms: own.length ? own.reduce((n, i) => n + i.ms, 0) : null, tool: outcome?.data?.tool ?? null },
     });
     fs.writeFileSync(path.join(out, `${t.name}.html`), html);
-    return [t.name, { verdict, passed, total: t.examples.length, title: t.title }];
+    return [t.name, { verdict, passed, alarms, total: t.examples.length, title: t.title }];
   }));
   const rows = all.filter((name) => done.has(name) || fs.existsSync(path.join(out, `${name}.html`))).map((name) => ({ name, title: name, verdict: null, ...done.get(name) }));
   fs.writeFileSync(path.join(out, 'index.html'), indexPage(rows, { at, removed }));
@@ -205,7 +235,7 @@ export default {
     let outcome = null;
     if (!findings.length) {
       outcome = await runScripts({ root, evidence, tasks: tasks.map((t) => t.name), only });
-      const general = runFindings(outcome);
+      const general = runFindings(root, outcome);
       const out = path.join(root, dir, RESULT_DIR);
       if (outcome.data?.unavailable) {
         findings.push({ task: null, example: null, kind: 'missing', message: `Chưa kiểm được: ${outcome.data.unavailable}` });

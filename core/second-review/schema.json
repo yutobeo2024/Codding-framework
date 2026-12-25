@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings", "not_reviewed", "notes"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "line", "severity", "confidence", "what", "attacker", "path", "missing_control", "fix"],
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+          "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+          "what": { "type": "string" },
+          "attacker": { "type": "string" },
+          "path": { "type": "string" },
+          "missing_control": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    },
+    "not_reviewed": { "type": "array", "items": { "type": "string" } },
+    "notes": { "type": "string" }
+  }
+}

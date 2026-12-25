@@ -3,7 +3,7 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['dist', 'harness', '.data'] },
+  { ignores: ['dist', 'harness', '.data', '.harness-moc', '.stryker-tmp'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

@@ -8,13 +8,18 @@ import { readText } from './detect.mjs';
 
 const RULE_FILE = 'harness/rules/evidence.mjs';
 
+/** Vì sao không chép được một phần của mẫu: thiếu gói, hoặc trùng tệp của người dùng. Chép được thì null. */
+export function cannotCopy(root, facts, part, what) {
+  const lacking = part.requires.filter((n) => !facts.packages[0].deps[n]);
+  if (lacking.length) return `repo chưa có ${lacking.join(', ')}`;
+  const clash = part.files.filter((f) => fs.existsSync(path.join(root, f.path)));
+  return clash.length ? `repo đã có ${clash.map((f) => f.path).join(', ')}, nên không chép ${what} đè lên` : null;
+}
+
 /** Chỉ chép khi đã chép tính năng mẫu và repo chưa có vỏ app. Trả { files, config, reason }. */
 export function chooseEvidence(root, facts, { evidence }) {
-  const none = (reason) => ({ files: [], config: null, reason });
-  const lacking = evidence.requires.filter((n) => !facts.packages[0].deps[n]);
-  if (lacking.length) return none(`repo chưa có ${lacking.join(', ')}`);
-  const clash = evidence.files.filter((f) => fs.existsSync(path.join(root, f.path)));
-  if (clash.length) return none(`repo đã có ${clash.map((f) => f.path).join(', ')}, nên không chép vỏ app mẫu đè lên`);
+  const reason = cannotCopy(root, facts, evidence, 'vỏ app mẫu');
+  if (reason) return { files: [], config: null, reason };
   return { files: evidence.files, config: { command: `${EXEC[facts.manager.name]} ${evidence.command}`, screens: evidence.screens }, reason: null };
 }
 
@@ -24,7 +29,8 @@ export const sampleTask = (config, files, { evidence }) => (
 
 export const resultDir = (config) => `${config.evidence.dir ?? EVIDENCE_DIR}/${RESULT_DIR}/`;
 
-const specs = (list) => list.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ');
+/** Danh sách gói để dán sau lệnh cài. */
+export const specs = (list) => list.map((d) => (d.spec === d.name ? d.name : `"${d.spec}"`)).join(' ');
 
 /** Lưu ý in cho người dùng. upgradeFrom: installed.json của lần cài trước, null khi cài lần đầu. */
 export function evidenceNotes({ config, evidence, reason, upgradeFrom, addDev }) {
@@ -40,9 +46,11 @@ export function evidenceNotes({ config, evidence, reason, upgradeFrom, addDev })
   return notes;
 }
 
-/** Kịch bản nằm ngoài src: tsconfig chỉ liệt kê src thì kịch bản không được kiểm kiểu và ESLint báo lỗi. */
-export function tsconfigAdvice(root, facts) {
+/** dirs: thư mục mẫu nằm ngoài src. tsconfig chỉ liệt kê src thì tệp ở đó không được kiểm kiểu và ESLint báo lỗi. */
+export function tsconfigAdvice(root, facts, dirs) {
   const file = facts.packages[0].tsconfig;
   const text = file && readText(root, file);
-  return text && /"include"\s*:/.test(text) && !text.includes(EVIDENCE_DIR) ? `${file}: thêm "${EVIDENCE_DIR}" và "*.config.ts" vào include để kịch bản được kiểm kiểu` : null;
+  if (!text || !/"include"\s*:/.test(text)) return null;
+  const lacking = [...dirs, ...(dirs.includes(EVIDENCE_DIR) ? ['*.config.ts'] : [])].filter((d) => !text.includes(`"${d}`)).map((d) => `"${d}"`);
+  return lacking.length ? `${file}: thêm ${lacking.join(', ')} vào include để các tệp mẫu ở đó được kiểm kiểu` : null;
 }

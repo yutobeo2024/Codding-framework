@@ -71,7 +71,7 @@ export function packageEntry(pkg, manager, { derive = true } = {}) {
 }
 
 /** Trả { config, missing, notes }. missing khác rỗng thì config chưa hợp lệ, không được ghi. */
-export function buildConfig(facts, { exampleFeature = null, evidence = null } = {}) {
+export function buildConfig(facts, { exampleFeature = null, evidence = null, heavy = null } = {}) {
   const manager = facts.manager.name;
   const typescript = [...facts.packages, facts.rootPackage].some((p) => p && (p.hasTsconfig || p.deps.typescript));
   const result = (entries, notes = []) => ({
@@ -90,6 +90,7 @@ export function buildConfig(facts, { exampleFeature = null, evidence = null } = 
       serverRoots: facts.serverRoots,
       exampleFeature,
       evidence,
+      heavy,
       maxLines: DEFAULT_MAX_LINES,
       exceptions: [],
     },

@@ -1,5 +1,8 @@
 // Mọi thứ hỏi git: mốc so sánh, danh sách tệp đổi (có dò đổi tên), nội dung tệp ở một mốc.
 // Đường dẫn trả về luôn dùng "/" và tính từ gốc repo.
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { runFile } from './run.mjs';
 
 export class BaselineError extends Error {
@@ -23,7 +26,8 @@ function isShallow(root) {
   return git(root, ['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
 }
 
-function currentBranch(root) {
+/** Tên nhánh đang đứng; null khi đứng ở một commit rời, như bản gộp thử của PR trên CI. */
+export function currentBranch(root) {
   const r = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   return r.code === 0 ? r.stdout.trim() : null;
 }
@@ -147,7 +151,36 @@ export function listFilesAt(root, sha) {
   return sha ? splitZ(mustRun(root, ['ls-tree', '-r', '--name-only', '-z', sha])) : [];
 }
 
-/** Nội dung tệp ở một commit, hoặc trong index khi ref = ''. Không có thì trả null. */
+/** Bản code đang xét, để in lên trang: { commit, dirty }. dirty là số tệp sửa dở, không kể các tệp trong except. */
+export function codeVersion(root, except = []) {
+  const head = git(root, ['rev-parse', '--short', 'HEAD']);
+  const changed = git(root, ['status', '--porcelain', '--untracked-files=all']).stdout.split('\n').filter((l) => l && !except.includes(l.slice(3)));
+  return { commit: head.code === 0 ? head.stdout.trim() : null, dirty: changed.length };
+}
+
+/**
+ * Thứ git kể như một tệp mà thật ra là thư mục: chữ cho biết nó đang ở bản nào, null khi không phải.
+ * Kho con (submodule) thì lấy mã commit, đang sửa dở thì thêm phần sửa dở; bản tải không kèm kho con thì lấy mã trong index,
+ * nên sạch là như nhau ở mọi máy. Liên kết tới thư mục thì lấy nơi nó trỏ tới.
+ */
+export function folderVersion(root, file) {
+  const abs = path.join(root, file);
+  let stat;
+  // ENOTDIR: thư mục cha nay là một tệp. Trên Linux throwIfNoEntry không bao trường hợp này.
+  try { stat = fs.lstatSync(abs); } catch (e) { if (['ENOENT', 'ENOTDIR'].includes(e.code)) return null; throw e; }
+  if (stat.isSymbolicLink()) return `liên kết ${fs.readlinkSync(abs)}`;
+  if (!stat.isDirectory()) return null;
+  // Không có .git thì không hỏi git ở trong đó: nó sẽ trả lời thay cho kho ngoài.
+  if (!fs.existsSync(path.join(abs, '.git'))) {
+    const entry = splitZ(mustRun(root, ['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file])).find((l) => l.startsWith('160000 ') && l.endsWith(`\t${file}`));
+    return entry ? `kho con ${entry.split(' ')[1]}` : null;
+  }
+  const head = revParse(abs, 'HEAD');
+  const status = mustRun(abs, ['status', '--porcelain', '--untracked-files=all']);
+  return `kho con ${head}${status ? `\n${status}${head ? mustRun(abs, ['diff', 'HEAD']) : ''}` : ''}`;
+}
+
+/** Nội dung tệp ở một commit,hoặc trong index khi ref = ''. Không có thì trả null. */
 export function showFile(root, ref, path) {
   const r = git(root, ['show', `${ref}:${path}`]);
   return r.code === 0 ? r.stdout : null;

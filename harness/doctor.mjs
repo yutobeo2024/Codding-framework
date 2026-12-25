@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
 import { copyDir } from './lib/copy-dir.mjs';
+import { removeTree } from './lib/remove-tree.mjs';
 import { EXIT } from './lib/report.mjs';
 import { runFile } from './lib/run.mjs';
 
@@ -88,19 +89,6 @@ function checkMode(root, home) {
   }
   out.push(ok(`Chế độ quyền khai trong settings: ${modes.join('; ') || 'không khai, tức là hỏi trước khi làm'}. Cờ lúc mở Claude Code có thể đổi chế độ, script không thấy được`));
   return out;
-}
-
-/**
- * Xóa cả cây thư mục. Không dùng fs.rmSync đệ quy: đã gặp trên Windows, Node 25.3, đường dẫn có dấu
- * tiếng Việt thì nó không xóa gì mà cũng không báo lỗi. Tệp trong .git là chỉ đọc nên phải mở quyền ghi rồi mới xóa được.
- */
-function removeTree(dir) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) { removeTree(p); continue; } // lối tắt (symlink, junction) không tính là thư mục nên không đi vào
-    try { fs.unlinkSync(p); } catch { fs.chmodSync(p, 0o666); fs.unlinkSync(p); }
-  }
-  fs.rmdirSync(dir);
 }
 
 /** Commit thử trên bản clone tạm: một commit lành phải qua, một commit có tệp quá dài phải bị chặn. */

@@ -86,6 +86,7 @@
     "PowerShell(Remove-Item * -r*)",
     "PowerShell(git reset --hard*)",
     "PowerShell(git reset * --hard*)",
-    "PowerShell(git clean *)"
+    "PowerShell(git clean *)",
+    "Edit(**/ra-mat.md)"
   ]
 }

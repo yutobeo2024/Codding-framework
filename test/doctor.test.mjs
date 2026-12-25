@@ -109,6 +109,13 @@ test('mẫu settings khớp danh sách luật mà --doctor đòi', () => {
   assert.deepEqual(readTemplate().permissions, { deny, ask });
 });
 
+test('sửa ra-mat.md thì phải hỏi, ở cả hai mẫu; viết bằng Edit(…) vì Claude Code không khớp Write(đường dẫn)', () => {
+  const own = JSON.parse(readKit('core/hooks/permissions.json'));
+  const safety = JSON.parse(readKit('skills/an-toan/templates/settings.json')).permissions;
+  for (const { ask } of [own, safety]) assert.ok(ask.includes('Edit(**/ra-mat.md)'));
+  for (const { deny, ask } of [own, safety]) assert.deepEqual([...deny, ...ask].filter((r) => r.startsWith('Write(')), []);
+});
+
 test('lệnh git, gh, phát hành: Bash chặn thì PowerShell cũng chặn và ngược lại', () => {
   const { deny, ask } = JSON.parse(readKit('core/hooks/permissions.json'));
   // Hai cách viết core.hooksPath khai cho cả hai shell, vì chưa thử Claude Code khớp PowerShell có phân biệt hoa thường không.

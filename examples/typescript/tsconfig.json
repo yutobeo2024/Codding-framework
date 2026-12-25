@@ -17,5 +17,5 @@
     "types": ["node", "vite/client"],
     "noEmit": true
   },
-  "include": ["src", "bang-chung", "*.config.ts"]
+  "include": ["src", "bang-chung", "quyen", "*.config.ts"]
 }

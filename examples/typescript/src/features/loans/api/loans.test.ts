@@ -46,6 +46,16 @@ test('ngày trả tính theo giờ Việt Nam, từ hôm nay tới 14 ngày nữ
   expect(await borrow('2026-03-24')).toBe(201);
 });
 
+test('hẹn trả ngay trong ngày thì được', async () => {
+  const an = await app.signIn('An');
+  expect((await an('POST', '/api/loans', { deviceId, dueOn: '2026-03-10' })).status).toBe(201);
+});
+
+test('không gửi mã phiên thì không xem và không mượn được', async () => {
+  expect((await app.asGuest('GET', '/api/loans')).status).toBe(401);
+  expect((await app.asGuest('POST', '/api/loans', { deviceId, dueOn: '2026-03-12' })).status).toBe(401);
+});
+
 test('đầu vào sai bị từ chối trước khi tới cơ sở dữ liệu', async () => {
   const an = await app.signIn('An');
   const bad = [{}, { deviceId: '1', dueOn: '2026-03-12' }, { deviceId, dueOn: '2026-02-30' }, { deviceId: 2 ** 31, dueOn: '2026-03-12' }];

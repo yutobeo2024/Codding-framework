@@ -71,3 +71,17 @@ test('manifest: tệp có thật, và chép đúng danh sách là tính năng m�
   assert.ok(shown.some((f) => f.startsWith(`${evidence.example}/`)));
   assert.deepEqual({ command: `pnpm exec ${evidence.command}`, screens: evidence.screens }, JSON.parse(fs.readFileSync(path.join(EXAMPLE, 'harness.json'), 'utf8')).evidence);
 });
+
+test('manifest, mức Nặng: đủ tệp trong quyen/, đúng phiên bản công cụ, tệp chép đi không cần tệp nào ngoài danh sách',() => {
+  const { heavy } = manifest;
+  const given = new Set([...manifest.files, ...heavy.files]);
+  assert.deepEqual(fs.readdirSync(path.join(EXAMPLE, 'quyen')).map((f) => `quyen/${f}`).filter((f) => !given.has(f)), [], 'thiếu tệp của mức Nặng');
+  const all = { ...pkg.dependencies, ...pkg.devDependencies };
+  assert.deepEqual(heavy.requires.filter((name) => !all[name]), []);
+  for (const [name, range] of Object.entries(heavy.devDependencies)) assert.equal(range, all[name], name);
+  for (const f of heavy.files) {
+    const text = fs.readFileSync(path.join(EXAMPLE, f), 'utf8');
+    const local = [...text.matchAll(/\bfrom '(\.[^']+)'/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]));
+    assert.deepEqual(local.filter((p) => !given.has(p)), [], `${f} còn cần các tệp này`);
+  }
+});

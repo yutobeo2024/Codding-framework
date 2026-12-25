@@ -21,4 +21,4 @@ Luật là **thẩm quyền đã được chủ dự án chấp nhận** khi cà
 Khi nói về an toàn với người không biết code: trích mã luật (K3, N5…), giải thích bằng một ví dụ đời thường (kẻ xấu làm gì, họ mất gì), và luôn kèm bằng chứng (file:dòng, lệnh + kết quả). Không có bằng chứng = CHƯA ĐẠT.
 
 ## Template
-`templates/an-toan/*`, `templates/AGENTS-an-toan-block.md`, `templates/settings.json` (→ `.claude/settings.json`), `templates/gitignore`, `templates/env.example` (→ `.env.example`), `templates/SECURITY-REPORT.md`, `templates/DEPENDENCIES.md`, `templates/CHECKLIST-RA-MAT.md`, `templates/HUONG-DAN-CHU-DU-AN.md`.
+`templates/an-toan/*`, `templates/AGENTS-an-toan-block.md`, `templates/settings.json` (→ `.claude/settings.json`), `templates/gitignore`, `templates/env.example` (→ `.env.example`), `templates/SECURITY-REPORT.md`, `templates/DEPENDENCIES.md`, `templates/ra-mat.md` (→ `ra-mat.md`, lời của chủ dự án, `/sdlc:launch` chép khi cần), `templates/CHECKLIST-RA-MAT.md`, `templates/HUONG-DAN-CHU-DU-AN.md`.

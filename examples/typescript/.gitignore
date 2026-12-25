@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .data/
+.harness-moc/
+.stryker-tmp/
 bang-chung/ket-qua/
+ra-mat.html
 .env
 .env.local

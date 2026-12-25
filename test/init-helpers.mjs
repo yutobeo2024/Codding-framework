@@ -47,7 +47,22 @@ export const EVIDENCE_SAMPLE = {
   'bang-chung/ghi-chu/vi-du.md': '# Ghi chú\n',
 };
 
-/** Kho bộ khung giả. Phần của worker khác là bản giả; lõi thật chép nguyên khi realCore. */
+/** Cần gói pg, nên chỉ repo đích nào khai pg mới được chép. */
+export const HEAVY_SAMPLE = {
+  'drizzle/0000_a.sql': 'create table a (id int);\n',
+  'drizzle/meta/_journal.json': '{"entries":[]}\n',
+  'quyen/bang.md': '# Ai thấy gì\n',
+  'quyen/dung.ts': 'export default {};\n',
+  'stryker.config.mjs': 'export default {};\n',
+};
+export const HEAVY_CONFIG = {
+  paths: ['src/server/app.ts'],
+  permissions: { table: 'quyen/bang.md', setup: 'quyen/dung.ts', command: 'node' },
+  mutation: { command: 'stryker run', errorClasses: ['LoiApp'] },
+  migrate: { apply: 'node nang-cap.ts', seed: 'node du-lieu.ts', pgTest: 'vitest run pg.test', released: 'v*' },
+};
+
+/** Kho bộ khung giả.Phần của worker khác là bản giả; lõi thật chép nguyên khi realCore. */
 export function fakeKit({ violations = '[]', omit = [], realCore = false } = {}) {
   const kit = tmpDir('bo-khung');
   // Không dùng fs.cpSync: trên Windows nó im lặng không chép khi đường dẫn có dấu tiếng Việt (đo ở Node 25.3).
@@ -66,8 +81,9 @@ export default { id: 'boundaries', title: 'boundaries', modes: ['fast', 'full'],
     'examples/typescript/manifest.json': {
       requires: ['hono', 'react'], devDependencies: ['dependency-cruiser'], files: Object.keys(SAMPLE), feature: 'src/features/ghi-chu',
       evidence: { requires: ['vite'], devDependencies: { '@playwright/test': '^1.66.0' }, files: Object.keys(EVIDENCE_SAMPLE), example: 'bang-chung/ghi-chu', command: 'playwright test', screens: ['may-tinh', 'dien-thoai'] },
+      heavy: { requires: ['pg'], devDependencies: { '@stryker-mutator/core': '10.1.1' }, files: Object.keys(HEAVY_SAMPLE), config: HEAVY_CONFIG },
     },
-    ...Object.fromEntries(Object.entries({ ...SAMPLE, ...EVIDENCE_SAMPLE }).map(([p, c]) => [`examples/typescript/${p}`, c])),
+    ...Object.fromEntries(Object.entries({ ...SAMPLE, ...EVIDENCE_SAMPLE, ...HEAVY_SAMPLE }).map(([p, c]) => [`examples/typescript/${p}`, c])),
   };
   for (const p of omit) delete files[p];
   write(kit, files);

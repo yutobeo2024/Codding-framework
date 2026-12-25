@@ -23,7 +23,8 @@
       "Bash(pip install:*)",
       "Bash(npx:*)",
       "Bash(docker:*)",
-      "WebFetch"
+      "WebFetch",
+      "Edit(**/ra-mat.md)"
     ],
     "allow": [
       "Bash(git status:*)",

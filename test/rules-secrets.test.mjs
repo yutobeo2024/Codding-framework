@@ -43,6 +43,35 @@ test('fast: bí mật vừa viết ra là đỏ, chỉ nêu tệp, dòng, loại
   assert.match(result.findings[0].message, /loại github-pat/);
 });
 
+// gitleaks không nhận ra mật khẩu nằm trong địa chỉ kết nối. Ghép lúc chạy như các khóa ở trên.
+const address = (password, host = 'db.cua-hang.example') => ['postgres:', `//doc_kho:${password}@${host}:5432/kho`].join('');
+const PASSWORD = ['Kh0', 'Hang', '2026x'].join('_');
+
+test('mật khẩu trong địa chỉ kết nối: chỗ mới là đỏ, không in giá trị; đổi mật khẩu khác vẫn đỏ, dời chỗ thì không', async () => {
+  const line = (password) => `const url = process.env.DATABASE_URL ?? '${address(password)}';\n`;
+  const root = branch({ 'cu.ts': line(PASSWORD), 'doi.ts': `// kho\n${line('cu_Ky_9')}` });
+  assert.equal((await run(root, 'fast')).status, 'ok', 'có từ trước thì không đỏ');
+  write(root, { 'moi.ts': `const a = 1;\n${line(PASSWORD)}`, 'doi.ts': `// kho\n${line(`${PASSWORD}9`)}` });
+  for (const mode of ['fast', 'full']) {
+    const r = await run(root, mode);
+    assert.deepEqual(places(r).sort(), ['doi.ts:2', 'moi.ts:2'], mode);
+    assert.ok(!JSON.stringify(r).includes(PASSWORD), 'không được lộ mật khẩu');
+    assert.match(r.findings[0].message, /mật khẩu trong địa chỉ/);
+  }
+  const moved = branch({ 'cu.ts': line(PASSWORD) });
+  gitIn(moved, 'mv', 'cu.ts', 'kho.ts');
+  write(moved, { 'kho.ts': `// dời chỗ và thêm lời\nexport {};\n${line(PASSWORD)}` });
+  assert.equal((await run(moved, 'full')).status, 'ok');
+});
+
+test('địa chỉ ở máy này, chỗ điền sau, biến và tên miền không có thật thì không đỏ', async () => {
+  const root = branch();
+  const lines = [address('postgres', 'localhost'), address(PASSWORD, '127.0.0.1'), address(PASSWORD, 'db'), address(PASSWORD, 'may.invalid'),
+    address('${MAT_KHAU}'), address('$DB_PASS'), address('<mat-khau>'), address('password'), address('***'), 'https://vi-du.vn/a:b@c', 'postgres://doc_kho@db.cua-hang.example/kho'];
+  write(root, { 'README.md': lines.join('\n') });
+  assert.deepEqual(places(await run(root, 'fast')), []);
+});
+
 test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ',async () => {
   const root = branch();
   write(root, { 'a.ts': leak(KEY) });
@@ -103,6 +132,25 @@ test('git bên trong gitleaks lỗi thì ném lỗi, dù gitleaks thoát 0',asyn
   const root = branch();
   const ctx = { ...context(root, 'full'), base: { sha: 'deadbeef', kind: 'explicit' }, changes: [] };
   await assert.rejects(rule.run(ctx), /gitleaks git lỗi/);
+});
+
+test('git liệt kê một thư mục như tệp (kho con, liên kết tới thư mục): không vấp, vẫn dò phần còn lại', async () => {
+  const root = branch();
+  const sub = path.join(root, 'kho-con');
+  fs.mkdirSync(sub);
+  gitIn(sub, 'init', '-q', '-b', 'main');
+  gitIn(sub, 'config', 'user.name', 'Thử');
+  gitIn(sub, 'config', 'user.email', 'thu@example.invalid');
+  write(sub, { 'x.ts': 'export {};\n' });
+  commitAll(sub);
+  const linked = tmpDir('noi-khac');
+  fs.symlinkSync(linked, path.join(root, 'lien-ket'), 'junction');
+  write(root, { 'a.ts': leak(KEY) });
+  gitIn(root, '-c', 'advice.addEmbeddedRepo=false', 'add', 'kho-con', 'a.ts');
+  for (const mode of ['fast', 'full']) {
+    assert.ok(context(root, mode).changes.some((c) => c.path === 'kho-con'), 'kho con phải nằm trong thay đổi');
+    assert.deepEqual(places(await run(root, mode)), ['a.ts:1'], mode);
+  }
 });
 
 test('repo chưa có commit vẫn dò được',async () => {
