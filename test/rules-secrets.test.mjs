@@ -8,6 +8,7 @@ import { buildContext } from '../core/check.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { resolveBase } from '../core/lib/git.mjs';
 import { runFile } from '../core/lib/run.mjs';
+import { secretAddresses } from '../core/lib/secret-url.mjs';
 import { CONFIG, commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 // Khóa giả, ghép lúc chạy để chính kho này không dính gitleaks.
@@ -70,6 +71,20 @@ test('địa chỉ ở máy này, chỗ điền sau, biến và tên miền khô
     address('${MAT_KHAU}'), address('$DB_PASS'), address('<mat-khau>'), address('password'), address('***'), 'https://vi-du.vn/a:b@c', 'postgres://doc_kho@db.cua-hang.example/kho'];
   write(root, { 'README.md': lines.join('\n') });
   assert.deepEqual(places(await run(root, 'fast')), []);
+});
+
+test('mật khẩu có ký tự đặc biệt trong địa chỉ vẫn là mật khẩu; biến và chỗ điền sau ở mọi kiểu viết thì không', async () => {
+  const root = branch();
+  const real = ['Kh0%40Hang', 'Kh0%2FHang%23x', 'Kh0$Hang9', 'Kh0*Hang9', '%4Dat9x', 'Kh0{Hang9', 'Kh0$'];
+  const blank = ['%DB_PASS%', '%s', '%(mat_khau)s', '$DB_PASS', '${DB_PASS}', '${DB_PASS:-x}', '$env:DB_PASS', '$row->pass', '$(cat', '{mat_khau}', '{{pw}}', '#{pw}', '{}', '********', 'ab***yz', '$1', '<mat-khau>'];
+  write(root, { 'that.md': real.map((p) => address(p)).join('\n'), 'mau.md': blank.map((p) => address(p)).join('\n') });
+  assert.deepEqual(places(await run(root, 'fast')), real.map((_, i) => `that.md:${i + 1}`));
+});
+
+test('dòng dài không có địa chỉ: dò không chậm', () => {
+  const started = Date.now();
+  for (const text of ['a.'.repeat(100_000), 'a://'.repeat(50_000), `a://b:${'x:'.repeat(50_000)}`]) assert.deepEqual(secretAddresses(text), []);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
 });
 
 test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ',async () => {

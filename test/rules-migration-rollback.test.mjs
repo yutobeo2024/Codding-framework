@@ -257,6 +257,14 @@ test('test ở bản phát hành hỏng sẵn: nói thẳng phải phát hành b
   assert.match(r.reason, /v1\.0\.1/);
 });
 
+test('hai thẻ phát hành cùng một giây: lấy số phiên bản cao hơn, 1.0.10 đứng sau 1.0.9', () => {
+  const root = makeRepo(FILES, config());
+  for (const tag of ['v1.0.2', 'v1.0.9', 'v1.0.10']) {
+    gitIn(root, 'tag', tag);
+    assert.equal(pickOldVersion(root, gitIn(root, 'rev-parse', 'HEAD'), 'v*').tag, tag);
+  }
+});
+
 test('đồ thử có từ trước: nói có thể của lần kiểm đang chạy, không xui xóa', () => {
   assert.match(leftoverMessage(['a', 'b']), /có thể của lần kiểm đang chạy.*máy không tự xóa: a, b$/);
 });

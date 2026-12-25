@@ -49,13 +49,28 @@ function alterProblem(tokens, table, schema) {
   const body = r.rest();
   if (['unique', 'primary key', 'check', 'references', 'generated'].some((w) => hasWords(body, w))) return `thêm cột "${column}" kèm ràng buộc trên ${on}`;
   if (hasWords(body, 'not null') && !hasWords(body, 'default')) return `thêm cột bắt buộc "${column}" không có mặc định vào ${on}: dòng cũ không có giá trị`;
-  return null;
+  // Thêm cột có mặc định thì hàm trong mặc định chạy ngay, một lần cho mỗi dòng cũ.
+  const at = body.findIndex((t) => t.kind === 'word' && t.value === 'default');
+  return at < 0 ? null : callProblem(body.slice(at + 1), `thêm cột "${column}" vào ${on}`);
 }
 
 /** Lệnh chỉ ghi vào chỗ mới, nhưng hàm nó gọi thì có thể đụng dữ liệu đang có. */
 function callProblem(rest, shown) {
   const name = unknownCall(rest);
   return name ? `${shown}: gọi hàm "${name}" mà máy không biết nó làm gì, có thể sửa hay xóa dữ liệu đang có` : null;
+}
+
+/** CREATE TABLE … AS và CREATE MATERIALIZED VIEW … AS chạy câu truy vấn ngay lúc tạo. Không có AS ở ngoài mọi ngoặc thì chỉ là khai báo. */
+function queryProblem(rest, shown) {
+  let depth = 0;
+  const at = rest.findIndex((t) => {
+    if (t.kind === 'other') depth += { '(': 1, ')': -1 }[t.value] ?? 0;
+    return !depth && t.kind === 'word' && t.value === 'as';
+  });
+  if (at < 0) return null;
+  const query = rest.slice(at + 1);
+  if (query.some((t) => t.kind === 'word' && ['insert', 'update', 'delete', 'merge'].includes(t.value))) return `${shown} … AS: câu truy vấn bên trong sửa hay xóa dòng của bảng khác`;
+  return callProblem(query, shown);
 }
 
 /** Lý do một lệnh phải được duyệt; null là chỉ thêm. schema: bảng nào vừa tạo trong thay đổi này, tính tới ngay trước lệnh đó. */
@@ -74,7 +89,8 @@ function problemOf(tokens, schema) {
       const table = r.name();
       return unique && !isNew(table) ? `thêm chỉ mục duy nhất trên bảng đã có "${table}": dòng cũ trùng nhau thì hỏng` : null;
     }
-    if (takeTable(r) || ['type', 'sequence', 'view', 'materialized view', 'schema', 'extension', 'policy'].some((w) => r.take(w))) return null;
+    if (takeTable(r) || r.take('materialized view')) return queryProblem(r.rest(), shown);
+    if (['type', 'sequence', 'view','schema', 'extension', 'policy'].some((w) => r.take(w))) return null;
     if (r.take('trigger') || r.take('constraint trigger')) {
       const table = tableAfterOn(tokens);
       return isNew(table) ? null : `CREATE TRIGGER trên bảng đã có "${table}": bản code đang chạy ghi vào bảng này cũng bị nó sửa hay chặn`;
