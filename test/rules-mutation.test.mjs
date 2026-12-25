@@ -13,6 +13,9 @@ import { contentId } from '../core/lib/heavy.mjs';
 import { commitAll, gitIn, write } from './helpers.mjs';
 import { branchRepo, messages, runRule } from './run-rule.mjs';
 
+// Bộ khung chạy test này thì đã tự đặt DATABASE_URL. Còn biến đó thì mọi lời báo đều nói "do môi trường đặt".
+delete process.env.DATABASE_URL;
+
 function contextOf(root) {
   const { config } = parseConfig(fs.readFileSync(path.join(root, 'harness.json'), 'utf8'));
   return buildContext({ root, mode: 'full', ci: false, config, base: resolveBase(root, { mode: 'full', mainBranches: ['main'] }) });
