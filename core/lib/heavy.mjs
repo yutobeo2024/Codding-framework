@@ -72,10 +72,17 @@ export function heavyLevel({ changes, config, read }) {
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
+/** Nội dung để tính mã. Kho con (submodule) và liên kết tới thư mục không đọc được như tệp thì lấy bản nó đang trỏ tới. */
+function contentOf(ctx, file) {
+  let text = null;
+  try { text = ctx.read(file); } catch (e) { if (e.code !== 'EISDIR') throw e; }
+  return text ?? ctx.readFolder?.(file) ?? null;
+}
+
 /** Mã tính từ tên và nội dung hiện tại của các tệp, theo thứ tự được giao. Tệp đã xóa tính là null. */
-export function filesId(files, read) {
+export function filesId(files, ctx) {
   const parts = files.map((file) => {
-    const text = read(file);
+    const text = contentOf(ctx, file);
     return [file, text === null ? null : sha(text.replaceAll('\r\n', '\n'))];
   });
   return sha(JSON.stringify(parts)).slice(0, 16);
@@ -85,7 +92,7 @@ export function filesId(files, read) {
  * Mã của nội dung phần Nặng trong thay đổi này, hoặc null khi không Nặng. Báo cáo soát ghi mã này: không dùng mã commit,
  * vì commit gộp thử trên CI và gộp kiểu squash đổi mã commit dù code y nguyên.
  */
-export const contentId = ({ level, read }) => (level.heavy ? filesId(level.files, read) : null);
+export const contentId = (ctx) => (ctx.level.heavy ? filesId(ctx.level.files, ctx) : null);
 
 /** Mọi tệp Nặng đang có, không theo mốc: phần người soát phải đọc trước khi ra mắt. */
 export const wholeHeavy = ({ config, files }) => (config.heavy ? files().filter((f) => kindOf(f, config)).sort(byName) : []);
@@ -93,9 +100,7 @@ export const wholeHeavy = ({ config, files }) => (config.heavy ? files().filter(
 /** Mã nội dung của mọi tệp Nặng đang có, hoặc null khi không có tệp nào. Không đổi theo mốc nên sống qua các commit không Nặng. */
 export function wholeId(ctx) {
   const files = wholeHeavy(ctx);
-  // Mẫu rộng có thể khớp thư mục của kho con (submodule), đọc như tệp thì lỗi.
-  const read = (f) => { try { return ctx.read(f); } catch (e) { if (e.code === 'EISDIR') return null; throw e; } };
-  return files.length ? filesId(files, read) : null;
+  return files.length ? filesId(files, ctx) : null;
 }
 
 /** Dòng in ở đầu kết quả của --launch, thay cho mã của phần vừa đổi: in cả hai mã thì người soát dễ chép nhầm. */

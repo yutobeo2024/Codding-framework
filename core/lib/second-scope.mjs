@@ -73,11 +73,6 @@ function isQuiet(file, { level, config }) {
   return matchAny(file, config.protectedTests) || LOCKFILE.test(file) || DOCUMENT.test(file);
 }
 
-/** Đọc nội dung hiện tại; thư mục của kho con (submodule) thì coi như không có nội dung. */
-function readNow(ctx, file) {
-  try { return ctx.read(file); } catch (e) { if (e.code === 'EISDIR') return null; throw e; }
-}
-
 /**
  * Trả { changes, names, heavy, id, codeId }. changes: tệp phải soát; names: mọi tên, cả tên cũ của tệp dời chỗ.
  * id là mã phải khớp: mã nội dung khi việc Nặng, không thì mã của mọi tệp code. codeId luôn là mã của mọi tệp code.
@@ -85,9 +80,8 @@ function readNow(ctx, file) {
 export function secondScope(ctx) {
   const changes = ctx.changes.filter((c) => [c.oldPath, c.path].some((f) => f && !isQuiet(f, ctx)));
   const names = [...new Set(changes.flatMap((c) => [c.oldPath, c.path]).filter((f) => f && !isReport(f)))].sort(byName);
-  const read = (f) => readNow(ctx, f);
-  const codeId = names.length ? filesId(names, read) : null;
-  return { changes, names, heavy: ctx.level.heavy, id: ctx.level.heavy ? contentId({ level: ctx.level, read }) : codeId, codeId };
+  const codeId = names.length ? filesId(names, ctx) : null;
+  return { changes, names, heavy: ctx.level.heavy, id: ctx.level.heavy ? contentId(ctx) : codeId, codeId };
 }
 
 const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();

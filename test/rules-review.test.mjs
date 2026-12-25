@@ -92,6 +92,40 @@ test('thiếu báo cáo, hoặc báo cáo của bản cũ: đỏ, in mã đúng 
   assert.match((await run(root)).red, new RegExp(`soat/viec\\.md ghi mã ${id}.*${idOf(root)}`));
 });
 
+test('code Nặng trong kho con đổi sau khi soát: mã đổi, báo cáo cũ hết hiệu lực; bản tải không kèm kho con cho cùng mã', async () => {
+  const root = repo();
+  const sub = path.join(root, 'src', 'loi');
+  fs.mkdirSync(sub);
+  gitIn(sub, 'init', '-q', '-b', 'main');
+  gitIn(sub, 'config', 'user.name', 'Thử');
+  gitIn(sub, 'config', 'user.email', 'thu@example.invalid');
+  const save = (fee) => {
+    write(sub, { 'phi.ts': `export const phi = ${fee};\n` });
+    const dirty = idOf(root);
+    commitAll(sub);
+    gitIn(root, '-c', 'advice.addEmbeddedRepo=false', 'add', 'src/loi');
+    commitAll(root);
+    return dirty;
+  };
+  save(1);
+  const first = idOf(root);
+  write(root, { 'soat/a.md': report(first) });
+  commitAll(root);
+  assert.equal((await run(root)).status, 'ok');
+
+  assert.notEqual(save(999), first, 'sửa dở trong kho con cũng phải đổi mã');
+  const second = idOf(root);
+  assert.notEqual(second, first);
+  assert.match((await run(root)).red, /báo cáo soát là của bản khác/);
+
+  const bare = path.join(tmpDir('khong-kem'), 'kho');
+  gitIn(root, 'clone', '-q', '--no-recurse-submodules', root, bare);
+  gitIn(bare, 'checkout', '-q', '-B', 'main', gitIn(root, 'rev-parse', 'main').trim());
+  gitIn(bare, 'checkout', '-q', '-B', 'viec', gitIn(root, 'rev-parse', 'HEAD').trim());
+  gitIn(bare, 'update-ref', 'refs/remotes/origin/main', 'main');
+  assert.equal(idOf(bare), second, 'CI không tải kho con vẫn phải ra đúng mã đó');
+});
+
 test('chỉ thêm test, hay nhánh chính nhận việc khác: không phải soát lại', async () => {
   const root = repo();
   write(root, { 'soat/viec.md': report(idOf(root)), 'src/a.test.ts': 'x\n' });

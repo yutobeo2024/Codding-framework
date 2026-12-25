@@ -4,8 +4,8 @@ export const MASK = '<masked>';
 const WORDS = new Set(['pass', 'pw', 'psw', 'mk', 'cred', 'creds', 'authorization', 'pwd']);
 const PARTS = /password|passwd|passphrase|passcode|secret|token|credential|matkhau|apikey|privatekey|accesskey|authkey|signingkey|encryptionkey|secretkey|jwtkey|sessionkey|masterkey|hmackey|cookiekey/;
 const NOT_PASS = /^(?:by|com|sur|over|under|tres|encom)pass$/;
-/** "pass" là đạt, là cho qua: mustPass, passWithNoTests. */
-const PASS_VERB = /^(?:(?:must|should|can|did|does|has|will|all|tests?) pass(?:es)?|pass (?:with|if|when|through|rate|count)\b.*)$/;
+/** "pass" là đạt, là cho qua: mustPass, passWithNoTests. testPass, allPass thì không: hay là mật khẩu của tài khoản thử. */
+const PASS_VERB = /^(?:(?:must|should|can|did|does|has|will) pass(?:es)?|pass (?:with|if|when|through|rate|count)\b.*)$/;
 /** Tên quá ngắn hay nhiều nghĩa: chỉ tính khi giá trị ngay sau nó trông như mật khẩu. */
 const WEAK = /(?:^| )(?:pin|p|pepper|salt)$/;
 /** tokenType, passwordError, resetPasswordUrl: nói VỀ mật khẩu chứ không giữ mật khẩu. */

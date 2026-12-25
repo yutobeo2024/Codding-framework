@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONFIG_FILE, EVIDENCE_DIR, parseConfig } from './lib/config.mjs';
 import { checkConfigPaths } from './lib/config-paths.mjs';
 import { dropPages } from './lib/evidence-run.mjs';
-import { BaselineError, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
+import { BaselineError, folderVersion, git, listChanges, listFiles, listFilesAt, resolveBase, showFile } from './lib/git.mjs';
 import { applyExceptions, expiredNotes } from './lib/exceptions.mjs';
 import { contentId, declaredBefore, heavyLevel, levelLines, NEW_HEAVY, wholeLines } from './lib/heavy.mjs';
 import { EXIT, formatReport, LABEL, NEEDS_REASON, overall } from './lib/report.mjs';
@@ -98,13 +98,14 @@ const problem = (id, title, finding) => ({ id, title, status: 'fail', findings: 
 export function buildContext({ root, mode, task = null, staged = false, launch = false, ci, config, base }) {
   const changes = listChanges(root, base, staged);
   const readDisk = (p) => {
-    // git kể cả kho con và liên kết tới thư mục như một tệp; chúng không có nội dung để đọc.
+    // git kể cả kho con và liên kết tới thư mục như một tệp; chúng không có nội dung để đọc, mã nội dung hỏi readFolder.
     const abs = path.join(root, p);
     return fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory() === false ? fs.readFileSync(abs, 'utf8') : null;
   };
   const read = memo((p) => (staged ? showFile(root, '', p) : readDisk(p)));
   return {
     root, mode, task, staged, launch, ci, config, base, changes, read,
+    readFolder: memo((p) => folderVersion(root, p)),
     level: heavyLevel({ changes, config, read }),
     files: () => listFiles(root, staged),
     baseFiles: () => listFilesAt(root, base.sha),

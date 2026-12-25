@@ -40,6 +40,9 @@ const SURE = [
   ['a.sh', 'echo "{P}" | docker login -u a --password-stdin'],
   ['redis.conf', 'requirepass {P}'],
   ['a.ts', 'const JWT_KEY = "{P}";'],
+  ['a.ts', 'const testPass = "{P}";'],
+  ['a.ts', 'export const TEST_PASS = "{P}";'],
+  ['a.ts', 'const allPass = "{P}";'],
 ];
 
 /** Chỗ này chỉ gần tên nhạy cảm: che khi chuỗi trông như mật khẩu. */

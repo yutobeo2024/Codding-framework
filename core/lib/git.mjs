@@ -1,5 +1,8 @@
 // Mọi thứ hỏi git: mốc so sánh, danh sách tệp đổi (có dò đổi tên), nội dung tệp ở một mốc.
 // Đường dẫn trả về luôn dùng "/" và tính từ gốc repo.
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { runFile } from './run.mjs';
 
 export class BaselineError extends Error {
@@ -155,7 +158,27 @@ export function codeVersion(root, except = []) {
   return { commit: head.code === 0 ? head.stdout.trim() : null, dirty: changed.length };
 }
 
-/** Nội dung tệp ở một commit, hoặc trong index khi ref = ''. Không có thì trả null. */
+/**
+ * Thứ git kể như một tệp mà thật ra là thư mục: chữ cho biết nó đang ở bản nào, null khi không phải.
+ * Kho con (submodule) thì lấy mã commit, đang sửa dở thì thêm phần sửa dở; bản tải không kèm kho con thì lấy mã trong index,
+ * nên sạch là như nhau ở mọi máy. Liên kết tới thư mục thì lấy nơi nó trỏ tới.
+ */
+export function folderVersion(root, file) {
+  const abs = path.join(root, file);
+  const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) return `liên kết ${fs.readlinkSync(abs)}`;
+  if (!stat?.isDirectory()) return null;
+  // Không có .git thì không hỏi git ở trong đó: nó sẽ trả lời thay cho kho ngoài.
+  if (!fs.existsSync(path.join(abs, '.git'))) {
+    const entry = splitZ(mustRun(root, ['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file])).find((l) => l.startsWith('160000 ') && l.endsWith(`\t${file}`));
+    return entry ? `kho con ${entry.split(' ')[1]}` : null;
+  }
+  const head = revParse(abs, 'HEAD');
+  const status = mustRun(abs, ['status', '--porcelain', '--untracked-files=all']);
+  return `kho con ${head}${status ? `\n${status}${head ? mustRun(abs, ['diff', 'HEAD']) : ''}` : ''}`;
+}
+
+/** Nội dung tệp ở một commit,hoặc trong index khi ref = ''. Không có thì trả null. */
 export function showFile(root, ref, path) {
   const r = git(root, ['show', `${ref}:${path}`]);
   return r.code === 0 ? r.stdout : null;

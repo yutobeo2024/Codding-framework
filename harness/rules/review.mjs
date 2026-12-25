@@ -58,6 +58,7 @@ export default {
     // alarm, doubt: mục kiem-du của trang ra mắt chép riêng những dòng này. Đứng đầu để không bị cắt khỏi danh sách.
     const findings = signs.flatMap(({ file, severe }) => severe.map((s) => ({ ...finding(`người soát còn nêu, trong ${file}: ${s}`, FIX_ALARM), alarm: true })));
     notes.push(...signs.flatMap(({ file, doubts }) => doubts.map((s) => ({ file, message: `Cần anh xem: người soát ghi ${s}`, doubt: true }))));
+    notes.push(...signs.flatMap(({ file, settled }) => settled.map((s) => ({ file, message: `Không chặn vì báo cáo ghi phần này đã sửa, máy không kiểm lại: ${s}`, doubt: true }))));
     if (!active.length && ctx.launch) findings.push(unreviewed(wholeHeavy(ctx), id));
     else if (!active.length) {
       const old = reports.filter((r) => r.id).map((r) => `${r.file} ghi mã ${r.id}`).join(', ');

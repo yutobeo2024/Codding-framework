@@ -63,6 +63,40 @@ test('dấu hiệu đã ghi "đã sửa" ở dòng dưới, ở tiêu đề hay 
   ]) assert.deepEqual(launchSigns(text).severe, [], text);
 });
 
+test('chữ "đã sửa" nằm trong lời tả lỗi: vẫn là lỗi, ở cả trang ra mắt lẫn trang bằng chứng', () => {
+  for (const text of [
+    '- `src/a.ts:3` · Quan trọng · giá khách đã sửa ở trình duyệt vẫn được máy chủ tin\n',
+    '- `src/a.ts:3` · Quan trọng · giá khách đã sửa được máy chủ tin\n',
+    '### 1. Phiếu đã sửa vẫn tính phí cũ · Quan trọng\nMở là thấy.\n',
+    '### 1. Đã sửa giá mà phí không tính lại · Quan trọng\nMở là thấy.\n',
+    '### 1. Trả hộ · Quan trọng\nĐã sửa thử một cách nhưng không hết.\n',
+    '### 1. Trả hộ · Quan trọng\nĐã sửa, nhưng gọi thẳng thì vẫn trả được.\n',
+    '## Quan trọng\n1. phiếu đã sửa không tính lại phí\n',
+    '| Chỗ | Mức | Gặp gì |\n|---|---|---|\n| src/a.ts:3 | Quan trọng | phiếu đã vá tay thì mất phí |\n',
+  ]) {
+    assert.equal(launchSigns(text).severe.length, 1, `${text}→ ${JSON.stringify(launchSigns(text))}`);
+    assert.ok(alarmsOf(text).includes('1 phát hiện quan trọng'), text);
+  }
+  assert.equal(launchSigns(`${TABLE}| 0123456789 | có hại | src/a.ts:1 | giá khách đã sửa vẫn được tin |\n`).severe.length, 1);
+});
+
+test('các cách ghi đã sửa hay gặp vẫn được nhận, và trang kể ra điều đã bỏ qua vì lời ghi đó', async () => {
+  for (const text of [
+    '- `src/a.ts:3` · Quan trọng · lộ phí (đã sửa)\n', '- `src/a.ts:3` · Quan trọng · lộ phí — **đã sửa** ở `4013d1a`\n', '- `src/a.ts:3` · Quan trọng · lộ phí. Đã sửa rồi.\n',
+    '| Chỗ | Mức | Gặp gì | Nay |\n|---|---|---|---|\n| src/a.ts:3 | Quan trọng | lộ phí | đã sửa |\n', '## Các lỗi đã sửa\n- `src/a.ts:3` · Quan trọng · lộ phí\n',
+    '### 1. Lộ phí · Quan trọng\nĐã vá trong bản này, test cũ vẫn xanh.\n',
+  ]) {
+    const signs = launchSigns(text);
+    assert.deepEqual(signs.severe, [], text);
+    assert.equal(signs.settled.length, 1, `${text}→ ${JSON.stringify(signs)}`);
+  }
+  const { root, id, rulesDir } = await start();
+  write(root, { 'soat/ra-mat.md': report(id, '## Phát hiện\n- src/tien.ts:1 · Quan trọng · hoa hồng sai · đã sửa ở bản này') });
+  const r = await launch(root, { rulesDir });
+  assert.equal(r.of['kiem-du'].state, 'ok', r.text);
+  assert.match(r.html, /đã sửa, máy không kiểm lại.*hoa hồng sai/);
+});
+
 test('trang bằng chứng của --full không đổi cách kể', () => {
   assert.deepEqual(alarmsOf(`${TABLE}| 0123456789 | có hại | src/a.ts:1 | đã sửa ở bản này |\n`), ['1 chỗ có hại']);
 });

@@ -12,7 +12,11 @@ const count = (n, words) => (n ? [`${n} ${words}`] : []);
 const SERIOUS = /(?:·\s*\**|(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|\s[-–—]\s+|[[(])\**)(?:Quan trọng|Chặn gộp)(?:(?<=·\s*\**(?:Quan trọng|Chặn gộp))|\**\s*(?:$|[|:·\])]|[-–—]\s))/i;
 const SERIOUS_HEADING = /^#{1,6}\s+(?:\d+[.)]\s*)?\**(?:Quan trọng|Chặn gộp)\b/i;
 const NOTHING = /^[\s|:*·–—-]*(?:không (?:có|thấy|còn)|chưa thấy|0(?!\d))/i;
-const isFixed = (line) => /đã (?:sửa|vá)/i.test(line) && !/chưa (?:sửa|vá)|còn (?:lỗi|sót|hở)|một (?:nửa|phần)/i.test(line);
+// "Đã sửa" chỉ là lời báo khi đứng đầu một đoạn và nói trọn ở đó. "Giá khách đã sửa vẫn được tin", "Đã sửa thử nhưng không hết" là lời tả lỗi.
+const FIXED = /(?:^[\s>*_+#–—•-]*(?:\d+[.)]\s*)?|[·|:;.([–—]|\s-\s)[\s*_~]*đã (?:sửa|vá)(?=[\s*_~]*(?:$|[·|:;.,()\]–—]|-\s|(?:rồi|xong|hết|ngày)(?!\p{L})|(?:ở|trong|tại|từ|bằng) (?:bản|commit|nhánh|PR|lần|vòng|[`*]*[0-9a-f]{7,40}(?![\p{L}\d]))))/iu;
+const FIXED_GROUP = /^#{1,6}\s+(?:(?:các|những)\s+)?(?:lỗi|phát hiện|mục|điểm)\s+đã (?:sửa|vá)[\s*:.()\d]*$/i;
+const NOT_REALLY = /chưa (?:sửa|vá|hết)|còn (?:lỗi|sót|hở)|một (?:nửa|phần)|nhưng|không hết|vẫn (?!xanh|đạt|đúng|chạy)/i;
+const saysFixed = (line) => (FIXED.test(line) || FIXED_GROUP.test(line)) && !NOT_REALLY.test(line);
 
 /** "Không thấy chỗ nào còn lỗi chưa vá" là ổn; "Không push vì còn lỗi chưa vá" thì không. */
 const hasUnpatched = (text) => text.split(/[.!\n]/).some((s) => /chưa vá.*KHÔNG push/i.test(s) || (/còn lỗi chưa vá/i.test(s) && !/không (?:(?:thấy|có|phát hiện)\b.*)?\s*còn lỗi chưa vá/i.test(s)));
@@ -34,7 +38,7 @@ export function alarmsOf(text) {
 
 /** Dòng riêng ghi đã sửa: "Đã sửa.", "- Đã vá ở bản này", "**Trạng thái:** đã sửa". Câu kể "chỗ này đã sửa ở lần trước nhưng…" thì không tính. */
 const FIXED_LINE = /^[\s>*_+–—•-]*(?:(?:trạng thái|tình trạng|hiện trạng|kết quả)[\s*]*:[\s*]*)?đã (?:sửa|vá)(?!\p{L})/iu;
-const fixedIn = (lines) => lines.some((l) => FIXED_LINE.test(l) && isFixed(l)) && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l));
+const saysFixedIn = (lines) => lines.some((l) => FIXED_LINE.test(l) && saysFixed(l)) && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l));
 const headingLevel = (line) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
 const indentOf = (line) => /^\s*/.exec(line)[0].length;
 const WIDTH = 200;
@@ -55,9 +59,11 @@ function under(lines, i) {
 /**
  * Các phát hiện nặng chưa sửa, mỗi cái một câu. Mức có thể ghi ở từng dòng, ở cuối tiêu đề ("### 1. … · Quan trọng"), hay ở
  * tiêu đề nhóm "## Quan trọng": khi đó mỗi mục hay tiêu đề con là một phát hiện, không có mục nào thì cả đoạn là một.
- * Chữ "đã sửa" nhận ở chính dòng đó, ở dòng riêng ngay dưới, và ở tiêu đề bao ngoài.
+ * Chữ "đã sửa" nhận ở chính dòng đó, ở dòng riêng ngay dưới, và ở tiêu đề bao ngoài. all: kể cả cái đã ghi sửa.
  */
-function openFindings(text) {
+function openFindings(text, { all = false } = {}) {
+  const isFixed = (line) => !all && saysFixed(line);
+  const fixedIn = (some) => !all && saysFixedIn(some);
   const lines = text.split(/\r?\n/);
   const out = [];
   // Các tiêu đề đang bao dòng hiện tại: { level, fixed, group, item }. item: tiêu đề tự nó là một phát hiện; marks là các dòng
@@ -103,7 +109,8 @@ function openFindings(text) {
 }
 
 /**
- * Điều báo cáo toàn phần còn nêu, mỗi điều một câu cho người không đọc code: { severe, doubts }. severe chặn việc ra mắt.
+ * Điều báo cáo toàn phần còn nêu, mỗi điều một câu cho người không đọc code: { severe, settled, doubts }. severe chặn việc ra mắt.
+ * settled là điều không chặn vì báo cáo ghi đã sửa: vẫn kể ra, vì máy chỉ đọc chữ, đọc nhầm thì chủ dự án còn thấy.
  * doubts là chỗ người soát ghi "chưa rõ": chỉ kể ra, vì chặn thì người soát bị ép ghi "vô hại" cho xong.
  * Tệp chưa xem không nằm ở đây: luật review vốn đã đỏ vì nó.
  */
@@ -111,15 +118,19 @@ export function launchSigns(text) {
   const { verdicts, answers } = parseReport(text);
   const flat = text.normalize('NFC');
   const place = (v) => `${v.place ? ` ở ${v.place}` : ''}${v.reason ? `: ${v.reason}` : ''}`;
-  const said = (word) => verdicts.filter((v) => v.verdict === word && !isFixed(v.reason ?? ''));
+  const said = (word, fixed = false) => verdicts.filter((v) => v.verdict === word && saysFixed(v.reason ?? '') === fixed);
+  const harmful = (v) => `chỗ có hại${place(v)}`;
+  const reproduced = (fixed) => answers.filter((a) => a.said === 'tái hiện được' && saysFixed(a.reason) === fixed).map((a) => `nghi ngờ của người soát thứ hai đã tái hiện được: ${a.reason}`);
+  const open = openFindings(flat);
   const unpatched = hasUnpatched(flat.replace(/còn lỗi chưa vá[\s*]*[:?][\s*]*không(?: có)?[\s*.]*$/gimu, ''));
   return {
     severe: [
-      ...said('có hại').map((v) => `chỗ có hại${place(v)}`),
-      ...answers.filter((a) => a.said === 'tái hiện được' && !isFixed(a.reason)).map((a) => `nghi ngờ của người soát thứ hai đã tái hiện được: ${a.reason}`),
-      ...openFindings(flat).map((f) => `phát hiện quan trọng: ${f}`),
+      ...said('có hại').map(harmful),
+      ...reproduced(false),
+      ...open.map((f) => `phát hiện quan trọng: ${f}`),
       ...(unpatched ? ['còn lỗi chưa vá'] : []),
     ],
+    settled: [...said('có hại', true).map(harmful), ...reproduced(true), ...openFindings(flat, { all: true }).filter((f) => !open.includes(f))],
     doubts: said('chưa rõ').map((v) => `chỗ chưa rõ${place(v)}`),
   };
 }
