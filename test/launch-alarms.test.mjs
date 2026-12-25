@@ -97,6 +97,59 @@ test('các cách ghi đã sửa hay gặp vẫn được nhận, và trang kể 
   assert.match(r.html, /đã sửa, máy không kiểm lại.*hoa hồng sai/);
 });
 
+test('các cách báo đã sửa khác cũng nhận; lời tả lỗi đứng trước không làm hỏng lời báo ở cuối dòng', () => {
+  for (const said of [
+    'đã sửa bằng cách thêm kiểm quyền', 'đã sửa trong `src/a.ts`', 'đã sửa ở src/a.ts', 'đã sửa và có test', 'đã sửa, có test giữ', 'đã được sửa', '✅ đã sửa', '✔️ Đã vá', 'đã sửa ở lượt 2', 'đã sửa, không còn lỗi', 'đã sửa ở PR 12',
+  ]) assert.deepEqual(launchSigns(`- \`src/a.ts:3\` · Quan trọng · lộ phí · ${said}\n`).severe, [], said);
+  for (const text of [
+    '## Các lỗi quan trọng đã sửa\n- `src/a.ts:3` · Quan trọng · lộ phí\n', '- `src/a.ts:3` · Quan trọng · có khóa nhưng gọi thẳng vẫn trả được, chưa kiểm quyền · đã sửa\n',
+    '### 1. Lộ phí · Quan trọng\n✅ Đã sửa ở bản này.\n',
+  ]) assert.deepEqual(launchSigns(text).severe, [], text);
+});
+
+test('nói đã sửa mà cùng lời đó cho biết là chưa xong: vẫn chặn', () => {
+  for (const said of [
+    'đã sửa ở nhánh khác, chưa gộp', 'đã sửa ở nhánh khác', 'đã sửa. Gọi thẳng API thì phí sai như cũ', 'đã sửa trong lần trước, nay lại hỏng', 'đã sửa, tuy nhiên gọi thẳng thì lộ', 'đã sửa, cần kiểm lại',
+    'đã sửa tạm', 'đã sửa ở bản sau', 'phiếu (đã sửa) không tính lại phí', 'đã sửa bằng cách ẩn nút, gọi thẳng vẫn được', 'đã sửa ở trình duyệt', 'đã sửa ở `src/a.ts`, còn lỗi ở `src/b.ts`',
+  ]) assert.equal(launchSigns(`- \`src/a.ts:3\` · Quan trọng · lộ phí · ${said}\n`).severe.length, 1, said);
+});
+
+test('lỗi hai phần mới sửa một phần: vẫn chặn, trang bằng chứng vẫn đếm', () => {
+  for (const text of [
+    '- `src/a.ts:1` · Quan trọng · trả tiền hai lần · API: chưa sửa; giao diện: đã sửa\n', '- `src/a.ts:1` · Quan trọng · chỗ 1 chưa vá · chỗ 2: đã vá\n',
+    '| Chỗ | Mức | API | Giao diện |\n|---|---|---|---|\n| src/a.ts:1 | Quan trọng | chưa sửa | đã sửa |\n', '- `src/a.ts:1` · Quan trọng · mới sửa một nửa: màn hình: đã sửa\n',
+    '- `src/a.ts:1` · Quan trọng · API còn lỗi, màn hình: đã sửa\n', '- `src/a.ts:1` · Quan trọng · lộ phí · đã sửa và test đỏ\n', '- `src/a.ts:1` · Quan trọng · lộ phí · đã sửa rồi bị hoàn tác\n',
+    '### 1. Lộ phí · Quan trọng\nĐã sửa bằng cách ẩn nút.\nGọi thẳng API thì vẫn lộ.\n',
+  ]) {
+    assert.equal(launchSigns(text).severe.length, 1, `${text}→ ${JSON.stringify(launchSigns(text))}`);
+    assert.ok(alarmsOf(text).includes('1 phát hiện quan trọng'), text);
+  }
+  assert.equal(launchSigns(`${TABLE}| 0123456789 | có hại | src/a.ts:1 | API: chưa vá; giao diện: đã vá |\n`).severe.length, 1);
+});
+
+test('lời giải thích sau chữ đã sửa có "chưa", "tạm", "lần sau" mà không nói là dở dang: vẫn nhận', () => {
+  for (const said of [
+    'đã sửa: trả 401 khi chưa đăng nhập', 'đã sửa ở `abc1234`: trước đó chưa kiểm quyền', 'đã sửa, không còn chỗ nào chưa kiểm', 'đã sửa: phí tạm tính nay đúng',
+    'đã sửa ở bản này, bỏ bảng tạm', 'đã sửa: lần sau gọi lại không trừ tiền hai lần',
+  ]) assert.deepEqual(launchSigns(`- \`src/a.ts:3\` · Quan trọng · lộ phí · ${said}\n`).severe, [], said);
+  assert.deepEqual(launchSigns('### 1. Lộ phí · Quan trọng\nMở ra vẫn thấy phí.\nĐã sửa.\nThử lại, test cũ vẫn xanh.\n').severe, []);
+});
+
+test('trang không kể một lỗi còn mở là đã sửa, kể cả khi trùng chữ', () => {
+  const two = launchSigns('### 1. Tiền · Quan trọng\n- `src/a.ts:3` · Quan trọng · lộ phí\n- `src/b.ts:3` · Quan trọng · trả hộ · đã sửa\n');
+  assert.equal(two.severe.length, 1);
+  assert.equal(two.settled.length, 1);
+  assert.match(two.settled[0], /trả hộ/);
+  const same = launchSigns('### 1. Lộ phí · Quan trọng\nĐã sửa.\n\n### 1. Lộ phí · Quan trọng\nMở là thấy.\n');
+  assert.deepEqual([same.severe.length, same.settled.length], [1, 1]);
+});
+
+test('dòng dài toàn khoảng trắng hay dấu: đọc không chậm', () => {
+  const started = Date.now();
+  for (const line of [' '.repeat(100_000), '* '.repeat(50_000), '– '.repeat(50_000), '· đã sửa '.repeat(12_000), '✅ '.repeat(50_000), `a${' '.repeat(100_000)}b`]) alarmsOf(`## Phát hiện\n${line}x\n`);
+  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+});
+
 test('trang bằng chứng của --full không đổi cách kể', () => {
   assert.deepEqual(alarmsOf(`${TABLE}| 0123456789 | có hại | src/a.ts:1 | đã sửa ở bản này |\n`), ['1 chỗ có hại']);
 });

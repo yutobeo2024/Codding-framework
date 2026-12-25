@@ -8,7 +8,7 @@ import { launchSigns } from '../lib/review-alarms.mjs';
 import { isMerged, readReports } from '../lib/review-report.mjs';
 
 const HOW = 'Chạy /sdlc:review để một phiên mới soát, rồi lưu nguyên văn báo cáo vào soat/<tên>.md. Người viết code không tự viết báo cáo hay lời phân xử.';
-const FIX_ALARM = 'Sửa code rồi giao người soát mới đọc lại: code Nặng đổi là mã đổi, báo cáo này hết hiệu lực. Nếu thật ra đã sửa thì chính người soát ghi "đã sửa" vào dòng đó. Người viết code không tự sửa báo cáo.';
+const FIX_ALARM = 'Sửa code rồi giao người soát mới đọc lại: code Nặng đổi là mã đổi, báo cáo này hết hiệu lực. Nếu thật ra đã sửa thì chính người soát thêm " · đã sửa" vào cuối dòng đó, không viết gì sau chữ này. Người viết code không tự sửa báo cáo.';
 
 // Lỗi không có trường file: ngoại lệ trong harness.json miễn theo tệp, mà một dòng miễn cả việc soát thì quá rộng.
 const finding = (message, fix = HOW) => ({ message, fix });

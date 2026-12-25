@@ -34,7 +34,8 @@ export function sqlStatements(text) {
     const rest = text.slice(i, i + 80);
     const dollar = /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u.exec(rest)?.[0];
     const word = /^[\p{L}_][\p{L}\p{N}_$]*/u.exec(text.slice(i, i + 200))?.[0];
-    if (rest.startsWith('--')) { end = text.indexOf('\n', i); if (end < 0) end = text.length; } else if (rest.startsWith('/*')) end = endOfBlockComment(text, i);
+    // Với Postgres, một dấu CR đứng riêng cũng hết dòng chú thích.
+    if (rest.startsWith('--')) { end = i; while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++; } else if (rest.startsWith('/*')) end = endOfBlockComment(text, i);
     else if (/^e'/i.test(rest)) { end = endOfQuoted(text, i + 1, "'", true); push('string', ''); } else if (text[i] === "'") { end = endOfQuoted(text, i, "'", false); push('string', ''); } else if (text[i] === '"') {
       end = endOfQuoted(text, i, '"', false);
       push('name', text.slice(i + 1, end - 1).replaceAll('""', '"'));

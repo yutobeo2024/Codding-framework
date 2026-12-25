@@ -18,6 +18,9 @@ import { EVIDENCE, SPEC, VI_DU } from './evidence-helpers.mjs';
 import { commitAll, tmpDir, write } from './helpers.mjs';
 import { branchRepo, messages, runRule } from './run-rule.mjs';
 
+// Bộ khung chạy test này thì đã tự đặt DATABASE_URL. Còn biến đó thì mọi lời báo đều nói "do môi trường đặt".
+delete process.env.DATABASE_URL;
+
 const REAL = 'CSDL-THAT';
 const ENV = `DATABASE_URL=postgres://gia@127.0.0.1:2/${REAL}
 DIRECT_URL="postgresql://gia@127.0.0.1:2/${REAL}"
