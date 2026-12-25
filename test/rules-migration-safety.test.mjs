@@ -54,6 +54,8 @@ test('lệnh trông như chỉ thêm mà chạy hàm lạ hay xóa dòng ở bê
     ['alter table loans add column y int, add column x int not null default (1 + xoa_het(1));', /gọi hàm "xoa_het"/],
     ['create table t as with d as (delete from devices returning *) select * from d;', /sửa hay xóa dòng/],
     ['create table t as with d as (update devices set name = null returning *) select * from d;', /sửa hay xóa dòng/],
+    ['create table t (id int) partition by range (id); alter table t attach partition loans for values from (0) to (9); truncate t;', /gắn bảng đã có "loans"/],
+    ['-- ghi chú\rdrop table loans;', /xóa bảng đã có "loans"/],
   ]) assert.match(messages((await run(`${sql}\n`)).findings), pattern, sql);
   for (const sql of [
     'create table t as select distinct on (id) id, lower(name) from devices as d (id, name);', 'create materialized view v as select date(due_on), count(*) from loans group by 1;',
@@ -62,6 +64,10 @@ test('lệnh trông như chỉ thêm mà chạy hàm lạ hay xóa dòng ở bê
     'alter table loans add column x vector(3);', 'alter table loans add column x timestamptz default now(), add column y numeric(10, 2) default 0;',
     "insert into loans (id, due_on) select id, date(name) from devices;", "insert into devices (id, name) select id, regexp_substr(name, 'a') from devices;",
     'insert into loans (id) select g.n from generate_series(1, 2) g (n);',
+    'create table t (id int) partition by range (id); create table t1 (id int); alter table t attach partition t1 for values from (0) to (9);',
+    'alter table loans add column x uuid default extensions.uuid_generate_v4(), add column y uuid default auth.uid();', "alter table loans add column x vector(2) default '[0,0]'::vector(2);",
+    "create materialized view v as select stddev_pop(id), corr(id, id), max(ts_rank(setweight(to_tsvector(name), 'A'), to_tsquery('a'))) from devices where name similar to ('a|b');",
+    'create table t as select pg_size_pretty(id::bigint) from devices for update;', 'create table t as select a from unnest(array[1]) with ordinality t(a, n);',
   ]) {
     const r = await run(`${sql}\n`);
     assert.equal(r.status, 'ok', `${sql} → ${messages(r.findings)}`);

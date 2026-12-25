@@ -4,12 +4,13 @@
 /** Từ đứng trước "(" mà không phải gọi hàm, gồm cả tên kiểu như varchar(20). */
 const KEYWORDS = new Set(`values in and or not exists any all some select from where when then else case on using over filter as with by returning set
   distinct union except intersect group having limit offset fetch conflict is like ilike between row lateral join materialized array rollup cube sets within
-  varchar char character varying numeric decimal timestamp timestamptz time timetz bit float interval`.split(/\s+/));
+  to varchar char bpchar character varying numeric decimal timestamp timestamptz time timetz bit float interval`.split(/\s+/));
 const SAFE = new Set(`now clock_timestamp statement_timestamp transaction_timestamp current_timestamp current_time localtimestamp localtime
   timezone age date date_trunc date_part date_bin extract make_date make_time make_interval make_timestamp make_timestamptz isfinite justify_days justify_hours justify_interval
   to_char to_date to_timestamp to_number to_hex chr ascii starts_with string_to_table quote_nullable to_tsvector to_regclass pg_typeof current_setting
   gen_random_uuid uuid_generate_v1 uuid_generate_v4 uuidv4 uuidv7 random gen_random_bytes gen_salt crypt hmac md5 sha224 sha256 sha384 sha512 digest encode decode hashtext hashtextextended
-  nextval currval lastval pg_get_serial_sequence exp ln log width_bucket stddev variance percentile_cont percentile_disc bit_and bit_or any_value cume_dist grouping num_nulls num_nonnulls
+  nextval currval lastval pg_get_serial_sequence exp ln log width_bucket stddev stddev_pop stddev_samp variance var_pop var_samp corr covar_pop covar_samp mode
+  to_tsquery plainto_tsquery phraseto_tsquery websearch_to_tsquery setweight ts_rank ts_rank_cd pg_size_pretty percentile_cont percentile_disc bit_and bit_or any_value cume_dist grouping num_nulls num_nonnulls
   array_prepend array_cat array_replace array_positions array_ndims array_upper array_lower
   json_typeof json_each json_each_text json_object_keys jsonb_object_keys json_array_length jsonb_pretty jsonb_insert jsonb_extract_path jsonb_extract_path_text jsonb_path_query jsonb_path_exists
   json_to_record jsonb_to_record json_to_recordset jsonb_to_recordset jsonb_populate_recordset json_populate_recordset json_object jsonb_object
@@ -42,11 +43,15 @@ export function unknownCall(tokens) {
     const before = tokens[i - 1];
     if (is(before, 'other', '.')) {
       const schema = tokens[i - 2]?.value;
-      if (schema !== 'pg_catalog' || !SAFE.has(t.value)) return `${schema}.${t.value}`;
+      // extensions, auth: hai schema Supabase dựng sẵn, dự án không ghi hàm của mình vào đó.
+      const known = ['pg_catalog', 'extensions'].includes(schema) ? SAFE.has(t.value) : schema === 'auth' && ['uid', 'role', 'jwt', 'email'].includes(t.value);
+      if (!known) return `${schema}.${t.value}`;
       continue;
     }
+    // "x::vector(3)" là ép kiểu.
+    if (is(before, 'other', ':') && is(tokens[i - 2], 'other', ':')) continue;
     // "as t (a, b)" và "with t (a) as" là đặt tên cột.
-    if (['as', 'with', 'recursive'].some((w) => is(before, 'word', w))) continue;
+    if (['as', 'with', 'recursive', 'ordinality'].some((w) => is(before, 'word', w))) continue;
     if (t.kind === 'word' ? KEYWORDS.has(t.value) || SAFE.has(t.value) : SAFE.has(t.value)) continue;
     // "loans l (id)" hay "f(1) g (n)": tên bí danh đứng ngay sau một tên hay dấu đóng ngoặc.
     // Trừ "distinct on (…) f(": sau ngoặc đó là một biểu thức.

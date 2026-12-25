@@ -19,12 +19,17 @@ const FIXED = new RegExp([
   String.raw`(?:ở|trong|tại|từ|bằng) (?:bản|commit|nhánh|PR|lần|lượt|đợt|vòng)(?!\p{L})|(?:ở|trong|tại) [\x60*]*[\w@.-]*(?:\/|\.[a-z]{2,4}(?!\p{L}))|(?:ở|trong|tại|từ|bằng) [\x60*]*[0-9a-f]{7,40}(?![\p{L}\d])))`,
 ].join(''), 'giu');
 const FIXED_GROUP = /^#{1,6}\s+(?:(?:các|những)\s+)?(?:lỗi|phát hiện|mục|điểm)\s+(?:(?:quan trọng|chặn gộp|nặng)\s+)?đã (?:sửa|vá)[\s*:.()\d]*$/i;
-const NOT_REALLY = /chưa|(?<!không )còn (?:lỗi|sót|hở)|một (?:nửa|phần)|nhưng|tuy nhiên|không hết|tạm|lại (?:hỏng|lỗi|sai|lộ)|(?:sai|hỏng|lỗi|lộ|bị|được) như cũ|cần (?:kiểm|thử|xem|soát)|(?:bản|nhánh|PR|lần) (?:khác|sau)|vẫn (?!xanh|đạt|đúng|chạy)/i;
-/** Chỉ xét chữ đứng sau lời báo cuối cùng: "chưa kiểm quyền · đã sửa" là đã sửa, "đã sửa, chưa gộp" thì chưa. */
+/** Nói thẳng là còn dở: đứng đâu trong dòng cũng tính, vì "API: chưa sửa; giao diện: đã sửa" là chưa xong. */
+const HALF = /chưa (?:sửa|vá|hết)|(?<!không )còn (?:lỗi|sót|hở)|một (?:nửa|phần)/i;
+const STILL = /tuy nhiên|không hết|vẫn (?!xanh|đạt|đúng|chạy)/i;
+const NOT_REALLY = /chưa (?:gộp|xong|đủ|đẩy|commit|merge|phát hành|triệt để|hoàn|kiểm lại|thử|chạy|có test)|nhưng|tạm (?:thời|ổn|bợ|vá)|hoàn tác|revert|bị mở lại|test đỏ(?!.*xanh)|lại (?:hỏng|lỗi|sai|lộ)|(?:sai|hỏng|lỗi|lộ|bị|được) như cũ|cần (?:kiểm|thử|xem|soát)|(?:bản|nhánh|PR) (?:khác|sau)/i;
+/** Các chữ khác chỉ xét phần đứng sau lời báo cuối cùng: "gọi thẳng vẫn được · đã sửa" là đã sửa, "đã sửa, gọi thẳng vẫn được" thì chưa. */
 function saysFixed(line) {
+  if (HALF.test(line)) return false;
   if (FIXED_GROUP.test(line)) return true;
   const said = [...line.replace(/\s+/g, ' ').matchAll(FIXED)].at(-1);
-  return Boolean(said) && !NOT_REALLY.test(said.input.slice(said.index + said[0].length));
+  const rest = said?.input.slice(said.index + said[0].length);
+  return Boolean(said) && !NOT_REALLY.test(rest) && !STILL.test(rest);
 }
 
 /** "Không thấy chỗ nào còn lỗi chưa vá" là ổn; "Không push vì còn lỗi chưa vá" thì không. */
@@ -47,7 +52,11 @@ export function alarmsOf(text) {
 
 /** Dòng riêng ghi đã sửa: "Đã sửa.", "- Đã vá ở bản này", "**Trạng thái:** đã sửa". Câu kể "chỗ này đã sửa ở lần trước nhưng…" thì không tính. */
 const FIXED_LINE = /^[\s>*_+–—•✅✔☑\uFE0F-]*(?:(?:trạng thái|tình trạng|hiện trạng|kết quả)[\s*]*:[\s*✅✔☑\uFE0F]*)?đã (?:được )?(?:sửa|vá)(?!\p{L})/iu;
-const saysFixedIn = (lines) => lines.some((l) => FIXED_LINE.test(l) && saysFixed(l)) && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l));
+/** Dòng nói tiếp ngay sau lời báo mà cho biết còn lỗi thì lời báo không tính. */
+function saysFixedIn(lines) {
+  const at = lines.findLastIndex((l) => FIXED_LINE.test(l) && saysFixed(l));
+  return at >= 0 && !lines.some((l) => /chưa (?:sửa|vá)/i.test(l)) && !lines.slice(at + 1).some((l) => STILL.test(l));
+}
 const headingLevel = (line) => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
 const indentOf = (line) => /^\s*/.exec(line)[0].length;
 const WIDTH = 200;

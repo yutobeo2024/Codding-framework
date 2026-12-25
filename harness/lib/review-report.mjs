@@ -109,7 +109,7 @@ export function parseReport(raw) {
       return;
     }
     if (/^ma noi dung\b\W*(?:[:=]|[0-9a-f]{4,})/.test(plain)) { bad(line, `dòng "Mã nội dung" sai dạng: ${text.trim()}`, FIX.id); return; }
-    const name = SECTIONS.find((n) => fold(n) === plain.replace(/[\s:.*_]+$/, ''));
+    const name = SECTIONS.find((n) => fold(n) === plain.replace(/(?<![\s:.*_])[\s:.*_]+$/, ''));
     if (name) {
       if (text.trimEnd().toLowerCase() !== `## ${name}`.toLowerCase()) bad(line, `tiêu đề mục "${name}" sai dạng: ${text.trim()}`, FIX.heading);
       if (sections.has(name)) bad(line, `có hai mục "${name}"`, FIX.heading);

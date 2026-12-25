@@ -20,8 +20,8 @@ function configAt(root, sha) {
  * added: các migration đang xét. Thẻ đã chứa một trong số đó thì không phải bản cũ: so với nó là so bản mới với chính nó.
  */
 export function pickOldVersion(root, baseSha, released, added = []) {
-  // Khóa xếp ghi sau cùng là khóa chính. Hai thẻ cùng một giây thì số phiên bản cao hơn mới là bản mới hơn.
-  const tags = git(root, ['for-each-ref', '--sort=-version:refname', '--sort=-creatordate', '--format=%(refname:short)', `refs/tags/${released}`]).stdout.split('\n').map((t) => t.trim()).filter(Boolean);
+  // Khóa xếp ghi sau cùng là khóa chính. Hai thẻ cùng một giây thì số phiên bản cao hơn mới là bản mới hơn; suffix: 1.0.0-rc.1 đứng trước 1.0.0.
+  const tags = git(root, ['-c', 'versionsort.suffix=-', 'for-each-ref', '--sort=-version:refname', '--sort=-creatordate', '--format=%(refname:short)', `refs/tags/${released}`]).stdout.split('\n').map((t) => t.trim()).filter(Boolean);
   const commitOf = (tag) => git(root, ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).stdout.trim();
   const at = tags.findIndex((tag) => { const sha = commitOf(tag); return !added.some((file) => showFile(root, sha, file) !== null); });
   const tag = tags[at];

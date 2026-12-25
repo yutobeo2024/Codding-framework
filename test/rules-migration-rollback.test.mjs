@@ -263,6 +263,8 @@ test('hai thẻ phát hành cùng một giây: lấy số phiên bản cao hơn,
     gitIn(root, 'tag', tag);
     assert.equal(pickOldVersion(root, gitIn(root, 'rev-parse', 'HEAD'), 'v*').tag, tag);
   }
+  for (const tag of ['v1.0.10-rc.1', 'v1.0.10-beta']) gitIn(root, 'tag', tag);
+  assert.equal(pickOldVersion(root, gitIn(root, 'rev-parse', 'HEAD'), 'v*').tag, 'v1.0.10', 'bản thử không thắng bản chính');
 });
 
 test('đồ thử có từ trước: nói có thể của lần kiểm đang chạy, không xui xóa', () => {

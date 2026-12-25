@@ -69,7 +69,9 @@ function queryProblem(rest, shown) {
   });
   if (at < 0) return null;
   const query = rest.slice(at + 1);
-  if (query.some((t) => t.kind === 'word' && ['insert', 'update', 'delete', 'merge'].includes(t.value))) return `${shown} … AS: câu truy vấn bên trong sửa hay xóa dòng của bảng khác`;
+  // "for update", "for no key update" chỉ khóa dòng.
+  const writes = (t, i) => t.kind === 'word' && ['insert', 'update', 'delete', 'merge'].includes(t.value) && !['for', 'key'].includes(query[i - 1]?.value);
+  if (query.some(writes)) return `${shown} … AS: câu truy vấn bên trong sửa hay xóa dòng của bảng khác`;
   return callProblem(query, shown);
 }
 
@@ -102,7 +104,11 @@ function problemOf(tokens, schema) {
     r.take('only');
     const table = r.name();
     r.punct('*');
-    if (isNew(table)) return null;
+    if (isNew(table)) {
+      // Dòng của bảng cũ từ đây thuộc về bảng mới: xóa ở bảng mới là xóa chúng.
+      const part = r.take('attach partition') ? r.name() : null;
+      return part && !isNew(part) ? `gắn bảng đã có "${part}" vào "${table}": từ đó xóa hay sửa ở "${table}" là đụng dữ liệu cũ` : null;
+    }
     return splitCommas(r.rest()).map((part) => alterProblem(part, table, schema)).filter(Boolean).join('; ') || null;
   }
   if (r.take('alter type')) { r.name(); return r.take('add value') ? null : `${shown}: đổi kiểu dữ liệu đang dùng`; }
