@@ -102,9 +102,9 @@ test('chạy tay: có địa chỉ, chỉ nhận POST để làm lại; NODE_ENV
     const reset = (method) => fetch(`${origin}/__thu/lam-lai`, { method });
     assert.deepEqual(await (await reset('POST')).json(), { ok: true, run: null });
     assert.equal((await reset('GET')).status, 405);
-    const get = async (url) => { const r = await fetch(origin + url); return [r.status, r.headers.get('content-type')]; };
+    const get = async (url, accept = '*/*') => { const r = await fetch(origin + url, { headers: { accept } }); return [r.status, r.headers.get('content-type')]; };
     assert.deepEqual(await get('/anh/a.svg'), [200, 'image/svg+xml'], 'tệp trong public');
-    assert.deepEqual(await get('/gio-hang/3'), [200, 'text/html; charset=utf-8'], 'đường của app');
+    for (const url of ['/gio-hang/3', '/nguoi/nguyen.van.a']) assert.deepEqual(await get(url, 'text/html,*/*'), [200, 'text/html; charset=utf-8'], 'đường của app');
     assert.equal((await get('/khong-co.js'))[0], 404);
     assert.equal((await get('/%2e%2e/package.json'))[0], 404);
 
@@ -134,18 +134,52 @@ test('không chạm API thật: không lấy địa chỉ trong .env của app, 
     assert.doesNotMatch(js, /\.invalid/);
     assert.equal((await fetch(`${origin}/api/x`, { method: 'POST' })).status, 404);
     assert.equal(hits, 0);
-    assert.match((await fetch(`${origin}/`)).headers.get('content-security-policy'), /connect-src 'self'/);
   } finally { opened.child.kill(); real.close(); }
 });
 
-test('trình duyệt thật: app gọi thẳng địa chỉ thật viết trong code thì không tới nơi', async () => {
+test('base riêng, base là CDN, nhiều output, trang con, API giả viết async: đều chạy', async () => {
+  const start = async (files) => {
+    const root = uiRepo();
+    write(root, files);
+    const opened = await run(root, ['bang-chung/try.mjs'], START);
+    return { opened, origin: originOf(opened) };
+  };
+  const apps = await Promise.all([
+    start({ 'vite.config.js': "export default { base: '/app/' };\n", 'public/logo.svg': '<svg/>', 'public/gioi-thieu/index.html': 'trang con' }),
+    start({ 'vite.config.js': "export default { base: 'https://cdn.invalid/x/', build: { rollupOptions: { output: [{ format: 'es' }, { format: 'es', entryFileNames: 'hai/[name].js' }] } } };\n" }),
+    start({ 'bang-chung/try.mjs': TRY.replace('_res) { return false; }', "_res) { if (_url !== '/api/x') return false; let s = ''; for await (const c of _req) s += c; _res.end(s); return true; }") }),
+  ]);
+  try {
+    const [own, cdn, fake] = apps.map((a) => a.origin);
+    const text = async (url, options) => { const r = await fetch(url, options); return [r.status, await r.text()]; };
+    assert.match((await text(`${own}/`))[1], /src="\/app\//, 'vào "/" thì được đưa tới base');
+    assert.equal((await text(`${own}/app/logo.svg`))[0], 200);
+    assert.equal((await text(`${own}/logo.svg`))[0], 404, 'thiếu base là liên kết hỏng, phải lộ ra');
+    assert.deepEqual(await text(`${own}/app/gioi-thieu/`), [200, 'trang con']);
+    assert.doesNotMatch((await text(`${cdn}/`))[1], /cdn\.invalid/);
+    assert.match(await script(cdn), /Số lần/);
+    assert.deepEqual(await text(`${fake}/api/x`, { method: 'POST', body: 'gửi' }), [200, 'gửi']);
+    assert.match(await script(fake), /Số lần/);
+  } finally { for (const a of apps) a.opened.child.kill(); }
+});
+
+test('trình duyệt thật: gọi, tải ảnh, script từ địa chỉ thật đều không tới nơi; data: và worker của app vẫn chạy', async () => {
   const root = uiRepo();
   let hits = 0;
   const real = http.createServer((_req, res) => { hits += 1; res.setHeader('access-control-allow-origin', '*'); res.end('thật'); });
   await new Promise((resolve) => { real.listen(0, '127.0.0.1', resolve); });
   write(root, {
-    'main.js': `fetch('http://127.0.0.1:${real.address().port}/x', { method: 'POST' }).then(() => 'tới nơi', () => 'bị chặn').then((t) => { document.querySelector('#app').textContent = t; });\n`,
-    'bang-chung/dem/vi-du.md': '# Việc đếm\n\n## K1. Mở trang\n- Phải thấy: "bị chặn"\n',
+    'main.js': `const that = 'http://127.0.0.1:${real.address().port}/x';
+const tag = (name) => new Promise((ok) => { const el = document.createElement(name); el.onload = () => ok('tới nơi'); el.onerror = () => ok('chặn'); el.src = that; document.body.append(el); });
+const worker = new Promise((ok) => { new Worker('/tho.mjs', { type: 'module' }).onmessage = (e) => ok(e.data); });
+const all = await Promise.all([
+  fetch(that, { method: 'POST' }).then(() => 'tới nơi', () => 'chặn'), tag('img'), tag('script'),
+  fetch('data:text/plain,nhung').then((r) => r.text()), worker,
+]);
+document.querySelector('#app').textContent = 'Kết quả: ' + all.join(' ');
+`,
+    'public/tho.mjs': "postMessage('tho');\n",
+    'bang-chung/dem/vi-du.md': '# Việc đếm\n\n## K1. Mở trang\n- Phải thấy: "Kết quả: chặn chặn chặn nhung tho"\n',
     'bang-chung/dem/vi-du.spec.ts': FILES['bang-chung/dem/vi-du.spec.ts'].replace(/test\('K1[^]*$/, "test('K1 Mở trang', async ({ page }) => {\n  await step(page, 'Lan', 'mở trang', async () => { await page.goto('/'); });\n});\n"),
   });
   try {

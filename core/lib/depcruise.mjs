@@ -167,7 +167,8 @@ function groupByTsConfig(root, config, files) {
   return [...groups].map(([tsConfig, list]) => ({ tsConfig, files: list }));
 }
 
-const isTypeScript = (p) => /\.(?:[cm]?ts|tsx)$/.test(p);
+/** Tệp .d.ts chỉ khai kiểu, không dẫn tới code nào. */
+const isTypeScript = (p) => /\.(?:[cm]?ts|tsx)$/.test(p) && !/\.d\.[cm]?ts$/.test(p);
 
 /** Module này import một tệp TypeScript của repo, kể cả khi viết không đuôi nên công cụ không lần ra. */
 function leadsToTypeScript(root, { source, dependencies }) {

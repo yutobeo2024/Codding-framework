@@ -10,6 +10,8 @@ import { globEdges } from '../lib/import-glob.mjs';
 import { judge } from '../lib/known-violations.mjs';
 
 const ID = 'browser-safe';
+// Ảnh, phông trong public/ và biểu tượng do plugin sinh ra: không lần ra là chuyện thường, và không dẫn tới mã máy chủ.
+const NOT_CODE = /^~icons\/|\.(?:svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp[34]|webm|pdf|css|s[ac]ss|less)(?:\?.*)?$/i;
 
 function checkRoots(input) {
   const server = rootsOf(input.config, 'serverRoots');
@@ -63,7 +65,7 @@ export function collectBrowserUnsafe({ root, config, files, ctx }) {
         for (const edge of [...importsOf(file), ...globs.edges.get(file) ?? []]) {
           const { resolved, module, couldNotResolve } = edge;
           // Có tính năng thì luật 8 đã ghi chú các import này.
-          if (!hasFeatures && couldNotResolve && LOCAL_SPECIFIER.test(module) && !lost.has(`${file} ${module}`)) {
+          if (!hasFeatures && couldNotResolve && LOCAL_SPECIFIER.test(module) && !NOT_CODE.test(module) && !lost.has(`${file} ${module}`)) {
             lost.add(`${file} ${module}`);
             notes.push(lostImport(root, file, module));
           }

@@ -228,7 +228,7 @@ export async function planInstall(root, kit) {
     if (!example.reason) {
       measured = rootsOf(plan.config);
       const { reason } = hasScanner(root, plan.config) ? findTool(root, plan.config) : { reason: unfitTypeScript(root, plan.config) };
-      if (reason) plan.blockers.push(`${cannotScan(reason)}. Khi đó tính năng mẫu cũng không được chép, nên bỏ luôn các mục exampleFeature, evidence, heavy, migrations trong bản in ở dưới`);
+      if (reason) plan.blockers.push(`${cannotScan(reason)}. Khi đó tính năng mẫu cũng không được chép, nên bỏ luôn các mục exampleFeature, evidence, heavy, migrations trong bản in kèm theo`);
     } else if (!plan.blockers.length) measured = await knownViolations(root, kit, facts, plan.config, plan, null);
   } else {
     const { config, errors } = parseConfig(currentText);
