@@ -101,14 +101,26 @@ function installed(root, config, name) {
   return [...new Set(dirs)].map((d) => path.join(d, 'node_modules', name)).filter((d) => fs.existsSync(path.join(d, 'package.json')));
 }
 
-const TS7 = 'repo dùng TypeScript 7, công cụ quét chưa đọc chắc được; dùng TypeScript 6 (~6.0) để kiểm ranh giới';
+const versionIn = (dir) => readJson(path.join(dir, 'package.json')).version;
+
+/** Bản TypeScript mà công cụ quét đọc được: dưới 7 thì bản nào cũng được, 7.1 trở lên cần dependency-cruiser từ 18.8. */
+function canRead(typescript, cruiser) {
+  const [major, minor] = typescript.split('.').map(Number);
+  const [toolMajor, toolMinor] = cruiser.split('.').map(Number);
+  return major < 7 || (major === 7 && minor >= 1 && (toolMajor > 18 || (toolMajor === 18 && toolMinor >= 8)));
+}
 
 /** Trả { tool } hoặc kết quả dừng sớm { status, reason }. */
 export function findTool(root, config) {
   const [tool] = installed(root, config, 'dependency-cruiser');
   if (!tool) return { status: 'unchecked', reason: 'chưa cài dependency-cruiser trong repo' };
-  const majors = installed(root, config, 'typescript').map((d) => Number.parseInt(readJson(path.join(d, 'package.json')).version, 10));
-  if (majors.some((m) => m >= 7)) return { status: 'unchecked', reason: TS7 };
+  const unread = installed(root, config, 'typescript').map(versionIn).find((v) => !canRead(v, versionIn(tool)));
+  if (unread) {
+    return {
+      status: 'unchecked',
+      reason: `dependency-cruiser ${versionIn(tool)} không đọc được TypeScript ${unread}. TypeScript từ 7.1: cài dependency-cruiser@18 (từ 18.8). Bản khác: dùng TypeScript 6 (~6.0)`,
+    };
+  }
   return { tool };
 }
 

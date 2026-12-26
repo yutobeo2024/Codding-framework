@@ -211,6 +211,23 @@ test('repo đang chạy có tính năng mà chưa cài dependency-cruiser: dừn
   assert.match((await install(declared, kit)).text, /Chạy: npm install, rồi/);
 });
 
+test('có dependency-cruiser nhưng nó không đọc được bản TypeScript của repo: lần đầu thì dừng, đã cài rồi thì chỉ nhắc', async () => {
+  const stuck = fakeKit({ violations: "(() => { throw Object.assign(new Error('công cụ cũ quá'), { unchecked: true }); })()" });
+  const files = { ...RUNNING, 'node_modules/dependency-cruiser/package.json': '{}', '.gitignore': 'node_modules\n' };
+  const fresh = target({ ...files, 'src/features/x/index.ts': 'x' });
+  const { text, exitCode } = await install(fresh, stuck);
+  assert.equal(exitCode, 1);
+  assert.match(text, /PHẢI XỬ LÝ TRƯỚC[^]*công cụ cũ quá[^]*CI/);
+  assert.ok(!fs.existsSync(path.join(fresh, 'harness.json')));
+
+  const running = target(files);
+  await install(running, fakeKit());
+  write(running, { 'src/features/x/index.ts': 'x', 'harness.json': { ...json(running, 'harness.json'), featureRoots: ['src/features'] } });
+  const again = await install(running, stuck);
+  assert.equal(again.exitCode, 0);
+  assert.match(again.text, /CHƯA đo được.*công cụ cũ quá/);
+});
+
 test('luật ranh giới chưa áp dụng cho repo: không nói "0 vi phạm" như thể đã quét', async () => {
   const kit = fakeKit();
   write(kit, { 'core/rules/boundaries.mjs': 'export async function collectViolations() { return []; }\nexport default {};\n' });

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildContext } from '../core/check.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { resolveBase } from '../core/lib/git.mjs';
-import { commitAll, gitIn, makeRepo, tmpDir } from './helpers.mjs';
+import { commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 export const EXAMPLE = fileURLToPath(new URL('../examples/typescript/', import.meta.url));
 const MODULES = path.join(EXAMPLE, 'node_modules');
@@ -41,14 +41,18 @@ const BASE_FILES = {
 
 const link = (target, at) => fs.symlinkSync(target, at, 'junction');
 
-/** modules: 'all' mượn nguyên node_modules, 'none' để trống, hoặc { typescript: '7.0.2' } để giả bản TypeScript. */
+/**
+ * modules: 'all' mượn nguyên node_modules, 'none' để trống, hoặc { typescript: '7.0.2' } để giả số bản TypeScript.
+ * Thêm cruiser: '17.4.3' thì giả luôn số bản của công cụ quét; khi đó công cụ không chạy được, chỉ để thử chỗ xét số bản.
+ */
 export function featureRepo(files = {}, { config = {}, modules = 'all' } = {}) {
   const root = makeRepo({ ...BASE_FILES, ...files }, { featureRoots: ['src/features'], ...config });
   const at = path.join(root, 'node_modules');
   if (modules === 'all') link(MODULES, at);
   else if (modules !== 'none') {
     fs.mkdirSync(path.join(at, 'typescript'), { recursive: true });
-    link(path.join(MODULES, 'dependency-cruiser'), path.join(at, 'dependency-cruiser'));
+    if (modules.cruiser) write(at, { 'dependency-cruiser/package.json': { name: 'dependency-cruiser', version: modules.cruiser } });
+    else link(path.join(MODULES, 'dependency-cruiser'), path.join(at, 'dependency-cruiser'));
     fs.writeFileSync(path.join(at, 'typescript/package.json'), JSON.stringify({ name: 'typescript', version: modules.typescript }));
   }
   return root;

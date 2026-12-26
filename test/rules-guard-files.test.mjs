@@ -14,6 +14,7 @@ test('mẫu tệp canh gác: khớp đủ loại, không khớp code thường',
     '.husky/pre-commit', '.npmrc', 'packages/a/.npmrc', '.gitattributes', 'tsconfig.json', 'packages/a/tsconfig.build.json',
     'eslint.config.js', '.eslintrc.cjs', '.eslintignore', 'biome.json', 'vitest.config.ts', 'apps/web/vite.config.ts', 'playwright.config.ts',
     '.pnpmfile.cjs', 'patches/vitest@5.0.0.patch', '.yarn/patches/vitest.patch',
+    '.oxlintrc.json', 'apps/web/.oxlintrc.jsonc', 'oxlint.config.ts', '.oxfmtrc.json', 'oxfmt.config.ts',
   ];
   for (const p of hit) assert.ok(matchAny(p, GUARD_PATTERNS), p);
   for (const p of ['src/a.ts', 'package.json', 'README.md', 'src/harness/a.ts', 'src/config.ts', 'docs/eslint.md']) {

@@ -22,7 +22,7 @@ git clone --branch v1.0.0-beta.1 https://github.com/yutobeo2024/Codding-framewor
 node ../bo-khung-1.0/init/init.mjs --root .
 ```
 
-Thấy mục "PHẢI XỬ LÝ TRƯỚC" thì làm theo từng dòng rồi chạy lại. Repo TypeScript hay gặp hai việc: `package.json` thiếu lệnh kiểm kiểu, lint, test hoặc build, và chưa cài `dependency-cruiser`.
+Thấy mục "PHẢI XỬ LÝ TRƯỚC" thì làm theo từng dòng rồi chạy lại. Repo TypeScript hay gặp hai việc: `package.json` thiếu lệnh kiểm kiểu, lint, test hoặc build, và chưa cài `dependency-cruiser`. Dùng TypeScript từ 7.1 (mẫu Vite mới dùng bản này) thì cần `dependency-cruiser` từ 18.8: `npm install -D dependency-cruiser@18`.
 
 Đồng ý thì thêm `--apply`, rồi commit các tệp nó vừa thêm. Nên làm trong một PR riêng.
 
