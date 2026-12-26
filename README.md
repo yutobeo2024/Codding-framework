@@ -2,7 +2,7 @@
 
 > **Nhánh chính đang xây bản 1.0. Bản ổn định là thẻ [`v0.3.1`](https://github.com/yutobeo2024/Codding-framework/tree/v0.3.1). Các lệnh cài dưới đây đều lấy bản ổn định.**
 >
-> Muốn thử bản 1.0 (`v1.0.0-beta.1`) thì xem [Dùng thử bản 1.0](docs/thu-ban-1.0.md).
+> Muốn thử bản 1.0 (`v1.0.0-beta.2`) thì xem [Dùng thử bản 1.0](docs/thu-ban-1.0.md).
 >
 > Đã cài từ trước thì máy có thể đang theo nhánh chính. Muốn về bản ổn định: chạy `claude plugin marketplace remove sdlc-harness`
 > (gỡ luôn plugin `sdlc` và các tùy chọn đã lưu của nó, không đụng thư mục dự án), rồi cài lại theo bước 1.
