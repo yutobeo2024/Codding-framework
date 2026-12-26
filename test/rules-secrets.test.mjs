@@ -75,9 +75,12 @@ test('địa chỉ ở máy này, chỗ điền sau, biến và tên miền khô
 
 test('mật khẩu có ký tự đặc biệt trong địa chỉ vẫn là mật khẩu; biến và chỗ điền sau ở mọi kiểu viết thì không', async () => {
   const root = branch();
-  const real = ['Kh0%40Hang', 'Kh0%2FHang%23x', 'Kh0$Hang9', 'Kh0*Hang9', '%4Dat9x', 'Kh0{Hang9', 'Kh0$'];
+  const real = ['Kh0%40Hang', 'Kh0%2FHang%23x', 'Kh0$Hang9', 'Kh0*Hang9', '%4Dat9x', 'Kh0{Hang9', 'Kh0$',
+    '!Welcome2026!', '!WELCOME2026!', '[Kh0Hang9]', '[Password2026]', '__Kh0Hang9__', 'Kh0.+Hang9', 'Kh0.*Hang9', 'Kh0$HANG9', '$Kh0:Hang9', 'kh{9-}Hang', 'Kh0{}Hang9'];
   const blank = ['%DB_PASS%', '%s', '%(mat_khau)s', '$DB_PASS', '${DB_PASS}', '${DB_PASS:-x}', '$env:DB_PASS', '$row->pass', '$(cat', '{mat_khau}', '{{pw}}', '#{pw}', '{}', '********', 'ab***yz', '$1', '<mat-khau>',
-    '\\$DB_PASS', 'dev-$DB_PASS', '$DB_PASS-dev', '-app}:$DB_PASS', '$$DB_PASS', '$script:DbPass', '$global:pw', '$cfg::PASS', '%2$s', '%q', '%r', '%%DB_PASS%%', '%1', '.*', '(.*)', '[YOUR-PASSWORD]', 'YOUR_PASSWORD', '__DB_PASS__', '!DB_PASS!'];
+    '\\$DB_PASS', 'dev-$DB_PASS', '$DB_PASS-dev', '-app}:$DB_PASS', '$$DB_PASS', '$script:DbPass', '$global:pw', '$cfg::PASS', '%2$s', '%q', '%r', '%%DB_PASS%%', '%1', '.*', '(.*)', '[YOUR-PASSWORD]', 'YOUR_PASSWORD', '__DB_PASS__', '!DB_PASS!',
+    '[REDACTED]', '[mat-khau]', '[password]', '.+', '(.+?)', 'dev_$DB_PASS', '$env:DbPass', '__PASSWORD__', '$using:pw',
+    '{0}', '{cfg.db.pass}', 'dev-{mat_khau}', '{{.Values.pw}}-dev', 'dev#{pw}', '{mk!r}'];
   write(root, { 'that.md': real.map((p) => address(p)).join('\n'), 'mau.md': blank.map((p) => address(p)).join('\n') });
   assert.deepEqual(places(await run(root, 'fast')), real.map((_, i) => `that.md:${i + 1}`));
 });
@@ -85,7 +88,8 @@ test('mật khẩu có ký tự đặc biệt trong địa chỉ vẫn là mật
 test('dòng dài không có địa chỉ: dò không chậm', () => {
   const started = Date.now();
   for (const text of ['a.'.repeat(100_000), 'a://'.repeat(50_000), `a://b:${'x:'.repeat(50_000)}`]) assert.deepEqual(secretAddresses(text), []);
-  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  for (const long of [`[${'pass'.repeat(15_000)}`, `$A${'_A'.repeat(30_000)}a`, '{{'.repeat(30_000), '{a'.repeat(30_000), `__${'A_'.repeat(30_000)}.`]) secretAddresses(address(long));
+  assert.ok(Date.now() - started < 3000,`${Date.now() - started} ms`);
 });
 
 test('full: bí mật đã commit rồi gỡ ở commit sau vẫn đỏ',async () => {
