@@ -101,7 +101,13 @@ function installed(root, config, name) {
   return [...new Set(dirs)].map((d) => path.join(d, 'node_modules', name)).filter((d) => fs.existsSync(path.join(d, 'package.json')));
 }
 
-const versionIn = (dir) => readJson(path.join(dir, 'package.json')).version;
+/** Số bản của gói đã cài; package.json hỏng hay thiếu số bản thì null. */
+function versionIn(dir) {
+  try {
+    const { version } = readJson(path.join(dir, 'package.json'));
+    return typeof version === 'string' && /^\d+\.\d+/.test(version) ? version : null;
+  } catch { return null; }
+}
 
 /** Bản TypeScript mà công cụ quét đọc được: dưới 7 thì bản nào cũng được, 7.1 trở lên cần dependency-cruiser từ 18.8. */
 function canRead(typescript, cruiser) {
@@ -112,9 +118,17 @@ function canRead(typescript, cruiser) {
 
 /** Trả { tool } hoặc kết quả dừng sớm { status, reason }. */
 export function findTool(root, config) {
-  const [tool] = installed(root, config, 'dependency-cruiser');
-  if (!tool) return { status: 'unchecked', reason: 'chưa cài dependency-cruiser trong repo' };
-  const unread = installed(root, config, 'typescript').map(versionIn).find((v) => !canRead(v, versionIn(tool)));
+  const tools = installed(root, config, 'dependency-cruiser');
+  if (!tools.length) return { status: 'unchecked', reason: 'chưa cài dependency-cruiser trong repo' };
+  const compilers = installed(root, config, 'typescript');
+  const broken = [...tools, ...compilers].find((d) => !versionIn(d));
+  if (broken) {
+    return { status: 'unchecked', reason: `gói ${clean(path.relative(root, broken))} cài hỏng, không đọc được số bản. Xóa đúng thư mục gói đó rồi cài lại thư viện` };
+  }
+  const versions = compilers.map(versionIn);
+  // Repo nhiều package có thể có vài bản công cụ: lấy bản đọc được mọi TypeScript trong repo.
+  const tool = tools.find((t) => versions.every((v) => canRead(v, versionIn(t)))) ?? tools[0];
+  const unread = versions.find((v) => !canRead(v, versionIn(tool)));
   if (unread) {
     return {
       status: 'unchecked',
@@ -180,8 +194,15 @@ export function scan({ root, config, tool, files, typeImports }) {
   });
   if (r.code !== 0) throw new Error(`dependency-cruiser lỗi: ${(r.stderr || r.error?.message || '').trim().slice(0, 800)}`);
   const result = JSON.parse(r.stdout);
-  if (!result.typescript && files.some((f) => /\.([cm]?ts|tsx)$/.test(f))) {
-    return { status: 'unchecked', reason: 'dependency-cruiser không tìm thấy bản TypeScript nó đọc được; cài TypeScript 6 (~6.0)' };
+  // Tệp đầu vào toàn .jsx vẫn có thể import .ts: repo có cài TypeScript mà công cụ không dùng được thì đường đi bị đứt.
+  const [compiler] = installed(root, config, 'typescript');
+  if (!result.typescript && (compiler || files.some((f) => /\.([cm]?ts|tsx)$/.test(f)))) {
+    return {
+      status: 'unchecked',
+      reason: compiler
+        ? `dependency-cruiser ${manifest.version} không dùng được TypeScript ${versionIn(compiler)} đang có trong repo. Cài lại thư viện cho đủ (không dùng --omit=optional); vẫn vậy thì nâng lên dependency-cruiser@18`
+        : 'repo có tệp TypeScript mà chưa cài gói typescript; cài TypeScript 6 (~6.0), hoặc từ 7.1 với dependency-cruiser@18',
+    };
   }
   const readable = (p) => result.extensions.includes(path.posix.extname(p));
   return {

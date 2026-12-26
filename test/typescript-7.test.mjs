@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import { findTool } from '../core/lib/depcruise.mjs';
 import boundaries, { collectViolations } from '../core/rules/boundaries.mjs';
 import browserSafe from '../core/rules/browser-safe.mjs';
 import { configOf, featureRepo, runRule } from './feature-repo.mjs';
+import { tmpDir, write } from './helpers.mjs';
 
 const ORDERS = 'features/orders/data/orders';
 const BAD = {
@@ -40,6 +43,33 @@ test('TypeScript 7 thật: bắt đủ các lỗi ranh giới, trùng từng dò
   assert.equal(results['browser-safe'][0], 'fail', 'màn hình import mã máy chủ');
   const measure = (root) => collectViolations({ root, config: configOf(root) });
   assert.deepEqual(await measure(seven), await measure(six), 'init đo hiện trạng cũng như nhau');
+});
+
+test('TypeScript 7 cài thiếu gói của hệ máy, màn hình toàn .jsx: chưa kiểm, không xanh giả', async () => {
+  const files = {
+    'src/web/App.jsx': "import { x } from '../shared/x.ts';\nexport const App = () => <p>{x}</p>;\n",
+    'src/shared/x.ts': "import { db } from '../server/db.ts';\nexport const x = db;\n",
+    'src/server/db.ts': 'export const db = 1;\n',
+  };
+  const config = { featureRoots: [], browserRoots: ['src/web'], serverRoots: ['src/server'] };
+  assert.equal((await runRule(browserSafe, featureRepo(files, { config, modules: 'ts7' }))).status, 'fail', 'cài đủ thì bắt được');
+  const root = featureRepo(files, { config, modules: 'none' });
+  // Chép thật chứ không liên kết: gói liên kết vẫn tìm thấy phần còn thiếu ở chỗ gốc.
+  const from = fileURLToPath(new URL('./typescript-7/node_modules/', import.meta.url));
+  fs.cpSync(from, path.join(root, 'node_modules'), { recursive: true, filter: (p) => !/[\\/]node_modules[\\/](?:@typescript|\.bin)(?:[\\/]|$)/.test(p) });
+  const r = await runRule(browserSafe, root);
+  assert.equal(r.status, 'unchecked');
+  assert.match(r.reason, /TypeScript 7\.1\.2.*Cài lại.*--omit=optional.*dependency-cruiser@18/);
+});
+
+test('nhiều package có nhiều bản công cụ: dùng bản đọc được TypeScript của repo; gói cài hỏng thì nói rõ', () => {
+  const pkg = (version) => JSON.stringify({ version });
+  const root = tmpDir('nhieu-goi');
+  const config = { packages: [{ path: '.' }, { path: 'web' }] };
+  write(root, { 'node_modules/dependency-cruiser/package.json': pkg('17.4.3'), 'web/node_modules/dependency-cruiser/package.json': pkg('18.9.1'), 'web/node_modules/typescript/package.json': pkg('7.1.2') });
+  assert.equal(findTool(root, config).tool, path.join(root, 'web/node_modules/dependency-cruiser'));
+  write(root, { 'web/node_modules/typescript/package.json': '{}' });
+  assert.match(findTool(root, config).reason, /web\/node_modules\/typescript cài hỏng/);
 });
 
 test('TypeScript 7 thật, code sạch: xanh, không có ghi chú', async () => {
