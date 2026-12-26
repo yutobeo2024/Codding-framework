@@ -92,6 +92,22 @@ test('featureRoots trống: chưa áp dụng; thiếu công cụ hoặc TypeScri
   await assert.rejects(collectViolations(await repoArgs(featureRepo(bad, { modules: 'none' }))), /chưa đo được/);
 });
 
+// Chỉ thử chỗ xét số bản: công cụ mượn của app mẫu vẫn đọc bằng TypeScript 6. Bản 7.1 thật thì thử tay, xem hợp đồng.
+test('TypeScript 7.1 với dependency-cruiser từ 18.8: có kiểm; công cụ cũ hơn hoặc bản TypeScript lạ: chưa kiểm, nói rõ cách nâng',async () => {
+  const scanned = await runRule(boundaries, featureRepo(bad, { modules: { typescript: '7.1.2' } }));
+  assert.deepEqual([scanned.status, failed(scanned)], ['fail', ['src/features/stock/api/routes.ts:1']]);
+  assert.equal((await runRule(browserSafe, featureRepo(bad, { modules: { typescript: '7.1.2' } }))).status, 'ok');
+  for (const modules of [{ typescript: '7.1.2', cruiser: '17.4.3' }, { typescript: '7.1.2', cruiser: '18.7.2' }, { typescript: '8.0.0' }]) {
+    const root = featureRepo(bad, { modules });
+    for (const rule of [boundaries, browserSafe]) {
+      const r = await runRule(rule, root);
+      assert.equal(r.status, 'unchecked', JSON.stringify(modules));
+      assert.match(r.reason, new RegExp(`TypeScript ${modules.typescript.replaceAll('.', '\\.')}.*dependency-cruiser@18.*TypeScript 6`));
+    }
+    await assert.rejects(collectViolations(await repoArgs(root)), (e) => e.unchecked === true);
+  }
+});
+
 test('số tệp quét được lệch số tệp nguồn, hoặc featureRoots trỏ sai chỗ: đỏ',async () => {
   const unreadable = await runRule(boundaries, featureRepo({ 'src/features/stock/ui/Old.vue': '<template><p/></template>\n' }));
   assert.equal(unreadable.status, 'fail');

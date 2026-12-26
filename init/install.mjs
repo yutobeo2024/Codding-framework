@@ -54,8 +54,10 @@ function chooseExample(root, facts, kit) {
 
 /** Đo vi phạm ranh giới có từ trước rồi đưa vào kế hoạch. Trả các thư mục đã đo, để lưu vào installed.json. */
 async function knownViolations(root, kit, facts, config, plan, record) {
-  const { measured, added, list, error } = await measureKnown({ root, kit, config, measured: record?.measured });
-  if (error && hasScanner(root, config)) {
+  const { measured, added, list, error, unchecked } = await measureKnown({ root, kit, config, measured: record?.measured });
+  if (unchecked && !record && hasScanner(root, config)) {
+    plan.blockers.push(`${error}. Trên CI, phép kiểm chưa chạy được tính là đỏ, nên cài lúc này thì PR nào cũng đỏ. Xử lý xong thì chạy lại init`);
+  } else if (error && hasScanner(root, config)) {
     plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${error}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
   } else if (error) {
     const manager = facts.manager.name;
@@ -107,9 +109,16 @@ function pnpmOps(root, facts, plan) {
 function lintAdvice(root, facts, config, plan) {
   if (!config.packages.some((p) => p.path === '.')) return;
   const eslint = facts.files.find((f) => /^eslint\.config\.[cm]?[jt]s$/.test(f));
-  const text = eslint && (readText(root, eslint) ?? '');
-  const lacking = eslint ? [...(/(?<!\.)harness/.test(text) ? [] : ['harness']), ...(config.heavy ? HEAVY_DIRS.filter((d) => !text.includes(d)) : [])] : [];
-  if (lacking.length) plan.manual.push(`${eslint}: thêm { ignores: [${lacking.map((d) => `'${d}/**'`).join(', ')}] } để ESLint không soi code của bộ khung và bản chép tạm`);
+  const lackingIn = (file) => {
+    const text = readText(root, file) ?? '';
+    return [...(/(?<!\.)harness/.test(text) ? [] : ['harness']), ...(config.heavy ? HEAVY_DIRS.filter((d) => !text.includes(d)) : [])];
+  };
+  const why = 'không soi code của bộ khung và bản chép tạm';
+  const lacking = eslint ? lackingIn(eslint) : [];
+  if (lacking.length) plan.manual.push(`${eslint}: thêm { ignores: [${lacking.map((d) => `'${d}/**'`).join(', ')}] } để ESLint ${why}`);
+  const oxlint = facts.files.find((f) => /^(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/.test(f)) ?? (facts.rootPackage?.deps.oxlint && '.oxlintrc.json');
+  const open = oxlint ? lackingIn(oxlint) : [];
+  if (open.length) plan.manual.push(`${oxlint}: thêm "ignorePatterns": [${open.map((d) => `"${d}/**"`).join(', ')}] để oxlint ${why}`);
   if (config.packages.some((p) => p.format) && !readText(root, '.prettierignore')?.includes('harness')) plan.manual.push('nếu lệnh format là Prettier: thêm dòng harness/ vào .prettierignore');
 }
 

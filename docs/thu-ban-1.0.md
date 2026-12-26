@@ -1,6 +1,6 @@
 # Dùng thử bản 1.0
 
-Bản thử `v1.0.0-beta.1`. Chưa phải bản ổn định: cách khai trong `harness.json` còn có thể đổi trước 1.0. Cần chắc chắn thì dùng `v0.3.1` theo README.
+Bản thử `v1.0.0-beta.2`. Chưa phải bản ổn định: cách khai trong `harness.json` còn có thể đổi trước 1.0. Cần chắc chắn thì dùng `v0.3.1` theo README.
 
 Bản 1.0 khác hẳn 0.3.1: thay vì dặn agent, nó cài một bộ máy kiểm vào repo, chạy lúc commit và trên CI. Chưa thử cài cả hai bản vào cùng một repo, nên hãy thử trên repo chưa cài 0.3.1.
 
@@ -13,7 +13,7 @@ Bản 1.0 khác hẳn 0.3.1: thay vì dặn agent, nó cài một bộ máy ki�
 Tải bộ khung ra một thư mục nằm ngoài dự án:
 
 ```bash
-git clone --branch v1.0.0-beta.1 https://github.com/yutobeo2024/Codding-framework.git bo-khung-1.0
+git clone --branch v1.0.0-beta.2 https://github.com/yutobeo2024/Codding-framework.git bo-khung-1.0
 ```
 
 Đứng trong thư mục dự án, xem trước sẽ đổi những gì. Lệnh này chưa ghi gì:
@@ -22,7 +22,7 @@ git clone --branch v1.0.0-beta.1 https://github.com/yutobeo2024/Codding-framewor
 node ../bo-khung-1.0/init/init.mjs --root .
 ```
 
-Thấy mục "PHẢI XỬ LÝ TRƯỚC" thì làm theo từng dòng rồi chạy lại. Repo TypeScript hay gặp hai việc: `package.json` thiếu lệnh kiểm kiểu, lint, test hoặc build, và chưa cài `dependency-cruiser`.
+Thấy mục "PHẢI XỬ LÝ TRƯỚC" thì làm theo từng dòng rồi chạy lại. Repo TypeScript hay gặp hai việc: `package.json` thiếu lệnh kiểm kiểu, lint, test hoặc build, và chưa cài `dependency-cruiser`. Dùng TypeScript từ 7.1 (mẫu Vite mới dùng bản này) thì cần `dependency-cruiser` từ 18.8: `npm install -D dependency-cruiser@18`.
 
 Đồng ý thì thêm `--apply`, rồi commit các tệp nó vừa thêm. Nên làm trong một PR riêng.
 

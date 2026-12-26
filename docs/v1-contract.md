@@ -493,6 +493,7 @@ Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`,
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
+- Quét ranh giới (luật 8, 9) đọc được TypeScript dưới 7, và từ 7.1 khi repo có dependency-cruiser từ 18.8. Bản khác là `unchecked`, trên CI là đỏ, nên lần cài đầu `init` dừng lại. Test tự động chỉ thử chỗ xét số bản; ngày 26/12/2026 đã so tay TypeScript 7.1.2 với 6.0.3 trên cùng một repo: kết quả như nhau.
 - Chạy được trên Windows và Linux, đường dẫn có dấu cách và tiếng Việt. Đường dẫn trong kết quả dùng `/`.
 - Tên biến, hàm tiếng Anh; lời cho người đọc và chú thích tiếng Việt có dấu.
 - Test: `node --test`, đặt ở `test/<tên>.test.mjs`, dùng `test/helpers.mjs`. Mỗi luật có ít nhất một ca đỏ và một ca xanh.

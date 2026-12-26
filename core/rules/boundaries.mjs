@@ -73,7 +73,7 @@ export async function collectViolations({ root, config }) {
   const parts = [collect({ root, config, files }), collectBrowserUnsafe({ root, config, files })]
     .filter((p) => p.status !== 'not-applicable');
   for (const p of parts) {
-    if (p.status) throw new Error(`chưa đo được ranh giới tính năng: ${p.reason}`);
+    if (p.status) throw Object.assign(new Error(`chưa đo được ranh giới tính năng: ${p.reason}`), { unchecked: true });
     if (p.findings.length) throw new Error(`chưa đo được ranh giới tính năng: ${p.findings[0].file}: ${p.findings[0].message}`);
   }
   return parts.flatMap((p) => p.violations.map(({ rule, from, to }) => ({ rule, from, to })));

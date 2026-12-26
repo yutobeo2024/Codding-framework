@@ -23,7 +23,7 @@ function configAtBase(root, config) {
 /**
  * measured: các thư mục lần init trước đã đo, lưu trong installed.json.
  * Trả { measured, added, list, error }: list là danh sách mới cần ghi, null khi không đổi;
- * added là số vi phạm vừa nhận, null khi không có gì phải đo.
+ * added là số vi phạm vừa nhận, null khi không có gì phải đo. unchecked: công cụ thiếu hoặc không đọc được repo này.
  */
 export async function measureKnown({ root, kit, config, measured }) {
   const base = configAtBase(root, config);
@@ -38,7 +38,7 @@ export async function measureKnown({ root, kit, config, measured }) {
     const fresh = now.filter((v) => !skip.has(keyOf(v)));
     return { measured: all, added: fresh.length, list: fresh.length ? [...listed, ...fresh] : null, error: null };
   } catch (e) {
-    return { measured: before, added: null, list: null, error: e.message };
+    return { measured: before, added: null, list: null, error: e.message, unchecked: Boolean(e.unchecked) };
   }
 }
 

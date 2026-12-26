@@ -96,6 +96,15 @@ test('ESLint đã bỏ qua đủ thì không nhắc; chỉ bỏ qua .harness-moc
   assert.match(await lint("['.harness-moc', '.stryker-tmp']"), /ignores: \['harness\/\*\*'\]/);
 });
 
+test('oxlint: nhắc bỏ qua harness/ và hai thư mục tạm, kể cả khi chưa có tệp cấu hình; đã bỏ qua đủ thì không nhắc', async () => {
+  const lint = async (files) => manual((await install(target({ ...READY, ...files }), fakeKit())).text);
+  const full = /\.oxlintrc\.json: thêm "ignorePatterns": \["harness\/\*\*", "\.harness-moc\/\*\*", "\.stryker-tmp\/\*\*"\]/;
+  assert.match(await lint({ '.oxlintrc.json': '{"rules":{}}\n' }), full);
+  assert.match(await lint({ 'package.json': { ...READY['package.json'], devDependencies: { typescript: '^6.0.0', oxlint: '^1.98.0' } } }), full);
+  assert.doesNotMatch(await lint({ '.oxlintrc.json': '{"ignorePatterns":["harness/**",".harness-moc/**",".stryker-tmp/**"]}\n' }), /oxlint/);
+  assert.doesNotMatch(await lint({}), /oxlint/);
+});
+
 test('gỡ ra: bỏ đúng các dòng .gitignore của bộ khung, tệp mẫu ở lại, nói rõ không còn máy thử bảng quyền', async () => {
   const root = target({ ...READY, 'package.json': packageJson({ dependencies: { hono: '1', react: '1', pg: '8', vite: '8' } }), '.gitignore': 'node_modules/\n' });
   const kit = fakeKit();
