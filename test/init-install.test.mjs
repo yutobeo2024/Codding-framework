@@ -267,6 +267,47 @@ test('repo mới đủ gói để chép mẫu mà công cụ quét không hợp 
   assert.equal((await tryWith({ version: '18.9.1' }, { version: '7.1.2' })).exitCode, 0);
 });
 
+test('repo mới chưa cài công cụ quét mà TypeScript là bản không công cụ nào đọc được: dừng, không đợi tới CI', async () => {
+  const files = (version) => ({
+    ...TS, '.gitignore': 'node_modules\n', 'package.json': packageJson({ dependencies: { hono: '1', react: '1' } }), 'node_modules/typescript/package.json': { version },
+  });
+  const stuck = await install(target(files('7.0.2')), fakeKit());
+  assert.equal(stuck.exitCode, 1);
+  assert.match(stuck.text, /chưa bản dependency-cruiser nào đọc được TypeScript 7\.0\.2/);
+  for (const version of ['6.0.3', '7.1.2']) assert.equal((await install(target(files(version)), fakeKit())).exitCode, 0, version);
+});
+
+test('dừng ở repo mới được chép mẫu: làm đúng lối ra đã chỉ thì cài được và harness.json hợp lệ', async () => {
+  const kit = fakeKit({ realCore: true });
+  const root = target({
+    ...TS, '.gitignore': 'node_modules\n', 'package.json': packageJson({ dependencies: { hono: '1', react: '1', vite: '8', pg: '8' } }),
+    'node_modules/dependency-cruiser/package.json': { version: '18.9.1' }, 'node_modules/typescript/package.json': { version: '7.0.2' },
+  });
+  const { text, config } = await install(root, kit);
+  const dropped = /bỏ luôn các mục ([\w, ]+) trong bản in/.exec(text)?.[1].split(', ');
+  assert.deepEqual(dropped, ['exampleFeature', 'evidence', 'heavy', 'migrations']);
+  const shown = JSON.parse(text.slice(text.indexOf('harness.json sẽ là:') + 'harness.json sẽ là:'.length).match(/\{[^]*?\n\}/)[0]);
+  assert.ok(shown.heavy && shown.evidence, `bản in có mục của mẫu ${config ?? ''}`);
+  for (const k of dropped) delete shown[k];
+  write(root, { 'harness.json': { ...shown, featureRoots: [], browserRoots: [], serverRoots: [] } });
+  const second = await install(root, kit);
+  assert.equal(second.exitCode, 0, second.text);
+  const check = runFile(process.execPath, ['harness/check.mjs', '--validate'], { cwd: root });
+  assert.equal(check.code, 0, check.stdout);
+});
+
+test('bản cài cũ mất installed.json mà quét hỏng: không phải cài lần đầu nên không chặn, chỉ nhắc', async () => {
+  // Lần đầu repo chưa có thư mục nào phải quét nên bộ khung giả này chưa ném lỗi.
+  const kit = fakeKit({ violations: "(() => { throw new Error('quét hỏng'); })()" });
+  const root = target({ ...RUNNING, 'node_modules/dependency-cruiser/package.json': '{}', '.gitignore': 'node_modules\n' });
+  assert.equal((await install(root, kit)).exitCode, 0);
+  fs.unlinkSync(path.join(root, 'harness/installed.json'));
+  write(root, { 'src/features/x/index.ts': 'x', 'harness.json': { ...json(root, 'harness.json'), featureRoots: ['src/features'] } });
+  const { text } = await install(root, kit);
+  assert.match(text, /CHƯA đo được.*quét hỏng/);
+  assert.doesNotMatch(text, /để trống featureRoots/);
+});
+
 test('luật ranh giới chưa áp dụng cho repo: không nói "0 vi phạm" như thể đã quét', async () => {
   const kit = fakeKit();
   write(kit, { 'core/rules/boundaries.mjs': 'export async function collectViolations() { return []; }\nexport default {};\n' });

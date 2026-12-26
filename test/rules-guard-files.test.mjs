@@ -48,6 +48,9 @@ test('cài lần đầu: tệp khớp bản ghi gộp một dòng; tệp lạ, t
   const r = await compare(rule, {}, after);
   assert.match(messages(r.notes), /^harness\/ .*thêm 2 tệp.*không biết.*bản gốc/m);
   assert.deepEqual(r.notes.map((n) => n.file).sort(), ['.npmrc', '.oxlintrc.json', 'harness/', 'harness/installed.json', 'harness/la.mjs', 'harness/lib/c.mjs']);
+  const known = { ...kit, 'harness/known-violations.json': '[]\n' };
+  assert.deepEqual(await files({}, { ...known, 'harness/installed.json': record(known) }), ['harness/', 'harness/installed.json', 'harness/known-violations.json'],
+    'danh sách vi phạm cũ luôn hiện riêng, dù bản ghi có kê');
   assert.deepEqual(await files({ 'harness/check.mjs': 'cũ\n' }, { ...kit, 'harness/installed.json': record(kit) }),
     ['harness/check.mjs', 'harness/installed.json', 'harness/lib/b.mjs', 'harness/lib/c.mjs']);
   for (const broken of ['{', '[]', '{"files":["harness/check.mjs"]}']) {

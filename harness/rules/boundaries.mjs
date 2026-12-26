@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { emptyRoots, featureRoots, findTool, isSource, lineOf, locate, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
+import { LOCAL_SPECIFIER, emptyRoots, featureRoots, findTool, isSource, lineOf, locate, lostImport, scan, sourcesOnDisk } from '../lib/depcruise.mjs';
 import { DEFAULTS } from '../lib/config.mjs';
 import { listFiles } from '../lib/git.mjs';
 import { matchAny } from '../lib/glob.mjs';
@@ -12,8 +12,6 @@ import { collectBrowserUnsafe } from './browser-safe.mjs';
 
 const ID = 'boundaries';
 const DOORS = ['index.ts', 'ui/index.ts'];
-// Import không lần ra được mà trông như trỏ vào chính repo. Gói npm thiếu thì phép kiểm kiểu đã báo.
-const LOCAL_SPECIFIER = /^(?:\.{0,2}\/|[@~#]\/|[~#])/;
 
 /** Trả { violations, findings, notes }, hoặc { status, reason } khi không quét được. */
 function collect({ root, config, files, ctx }) {
@@ -45,9 +43,7 @@ function collect({ root, config, files, ctx }) {
       if (!tracked.has(from)) continue;
       const home = locate(from, roots)?.feature;
       for (const { module, resolved, couldNotResolve, line, glob } of [...graph.get(from) ?? [], ...globs.edges.get(from) ?? []]) {
-        if (couldNotResolve && LOCAL_SPECIFIER.test(module)) {
-          notes.push({ file: from, line: lineOf(root, from, module), message: `không lần ra "${module}" trỏ tới đâu nên chưa kiểm được import này` });
-        }
+        if (couldNotResolve && LOCAL_SPECIFIER.test(module)) notes.push(lostImport(root, from, module));
         const target = locate(resolved, roots);
         const outward = target && target.feature !== home && !DOORS.includes(target.inner);
         if (!outward && !importsTest(from, resolved, config)) continue;

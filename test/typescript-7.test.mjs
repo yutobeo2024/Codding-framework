@@ -62,6 +62,27 @@ test('TypeScript 7 cài thiếu gói của hệ máy, màn hình toàn .jsx: ch�
   assert.match(r.reason, /TypeScript 7\.1\.2.*Cài lại.*--omit=optional.*dependency-cruiser@18/);
 });
 
+test('repo không cài gói typescript, màn hình .jsx dẫn tới tệp .ts: chưa kiểm; toàn JavaScript thì vẫn kiểm được', async () => {
+  const config = { featureRoots: [], browserRoots: ['src/web'], serverRoots: ['src/server'] };
+  const scanWith = async (specifier, shared) => {
+    const root = featureRepo({
+      'src/web/App.jsx': `import { x } from '${specifier}';\nexport const App = () => <p>{x}</p>;\n`,
+      [shared]: "import { db } from '../server/db.js';\nexport const x = db;\n", 'src/server/db.js': 'export const db = 1;\n',
+    }, { config, modules: 'none' });
+    const from = fileURLToPath(new URL('./typescript-7/node_modules/', import.meta.url));
+    fs.cpSync(from, path.join(root, 'node_modules'), { recursive: true, filter: (p) => !/[\\/]node_modules[\\/](?:@typescript|typescript|\.bin)(?:[\\/]|$)/.test(p) });
+    return runRule(browserSafe, root);
+  };
+  for (const specifier of ['../shared/x.ts', '../shared/x']) {
+    const r = await scanWith(specifier, 'src/shared/x.ts');
+    assert.equal(r.status, 'unchecked', specifier);
+    assert.match(r.reason, /chưa cài gói typescript/);
+  }
+  const alias = await scanWith('@/shared/x', 'src/shared/x.ts');
+  assert.deepEqual([alias.status, alias.notes.map((n) => `${n.file}:${n.line}`)], ['ok', ['src/web/App.jsx:1']], 'bí danh không lần ra: người xem phải thấy');
+  assert.equal((await scanWith('../shared/x.js', 'src/shared/x.js')).status, 'fail', 'JavaScript thuần vẫn bắt được');
+});
+
 test('nhiều package có nhiều bản công cụ: dùng bản đọc được TypeScript của repo; gói cài hỏng thì nói rõ', () => {
   const pkg = (version) => JSON.stringify({ version });
   const root = tmpDir('nhieu-goi');

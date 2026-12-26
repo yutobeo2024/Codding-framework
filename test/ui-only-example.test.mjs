@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { EXAMPLE } from './feature-repo.mjs';
-import { makeRepo } from './helpers.mjs';
+import { makeRepo, write } from './helpers.mjs';
 
 const TRY = fs.readFileSync(new URL('../examples/chi-giao-dien/try.mjs', import.meta.url), 'utf8');
 const CHANNEL = process.platform === 'win32' ? 'msedge' : 'chrome';
@@ -48,7 +49,7 @@ export default defineConfig({
 function uiRepo() {
   const root = makeRepo(FILES, { evidence: { command: 'node node_modules/@playwright/test/cli.js test', screens: ['may-tinh'] } });
   fs.cpSync(fileURLToPath(new URL('../core/', import.meta.url)), path.join(root, 'harness'), { recursive: true, filter: () => true });
-  // node_modules là thư mục thật, chỉ mượn từng gói: bản chạy thử ghi kết quả dựng vào đây, không được ghi sang app mẫu.
+  // node_modules là thư mục thật, chỉ mượn từng gói: Vite ghi đồ tạm vào đây, không được ghi sang app mẫu.
   fs.mkdirSync(path.join(root, 'node_modules'));
   for (const name of ['vite', '@playwright']) fs.symlinkSync(path.join(EXAMPLE, 'node_modules', name), path.join(root, 'node_modules', name), 'junction');
   return root;
@@ -63,9 +64,21 @@ function run(root, args, { env = {}, until } = {}) {
       s.setEncoding('utf8');
       s.on('data', (text) => { out += text; if (until?.test(out)) resolve({ out, child }); });
     }
-    child.on('close', (code) => resolve({ code, out, child }));
+    // Hỏng thì phải đỏ chứ không treo cả bộ test.
+    const timer = setTimeout(() => { child.kill(); out += '\n(quá giờ)'; }, 90_000);
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, child }); });
   });
 }
+const originOf = (opened) => {
+  const origin = /(http:\/\/127\.0\.0\.1:\d+)/.exec(opened.out)?.[1];
+  assert.ok(origin, opened.out);
+  return origin;
+};
+const START = { until: /Ctrl\+C/ };
+const script = async (origin) => {
+  const html = await (await fetch(`${origin}/`)).text();
+  return (await fetch(origin + /src="([^"]+\.js)"/.exec(html)[1])).text();
+};
 
 test('check --evidence trên app chỉ có giao diện: đạt, bản chạy thử trả đúng mã lần chạy, không ghi vào dist', async () => {
   const root = uiRepo();
@@ -81,12 +94,74 @@ test('chạy tay: có địa chỉ, chỉ nhận POST để làm lại; NODE_ENV
   const refused = await run(root, ['bang-chung/try.mjs'], { env: { NODE_ENV: 'production' } });
   assert.notEqual(refused.code, 0);
   assert.match(refused.out, /NODE_ENV=production/);
-  const opened = await run(root, ['bang-chung/try.mjs'], { until: /Ctrl\+C/ });
+  fs.mkdirSync(path.join(root, 'public/anh'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'public/anh/a.svg'), '<svg/>');
+  const opened = await run(root, ['bang-chung/try.mjs'], START);
   try {
-    const origin = /(http:\/\/127\.0\.0\.1:\d+)/.exec(opened.out)?.[1];
-    assert.ok(origin, opened.out);
+    const origin = originOf(opened);
     const reset = (method) => fetch(`${origin}/__thu/lam-lai`, { method });
     assert.deepEqual(await (await reset('POST')).json(), { ok: true, run: null });
     assert.equal((await reset('GET')).status, 405);
+    const get = async (url) => { const r = await fetch(origin + url); return [r.status, r.headers.get('content-type')]; };
+    assert.deepEqual(await get('/anh/a.svg'), [200, 'image/svg+xml'], 'tệp trong public');
+    assert.deepEqual(await get('/gio-hang/3'), [200, 'text/html; charset=utf-8'], 'đường của app');
+    assert.equal((await get('/khong-co.js'))[0], 404);
+    assert.equal((await get('/%2e%2e/package.json'))[0], 404);
+
+    const port = new URL(origin).port;
+    const busy = await run(root, ['bang-chung/try.mjs'], { ...START, env: { HARNESS_EVIDENCE_PORT: port } });
+    assert.notEqual(busy.code ?? 0, 0, 'bộ khung đưa cổng bận thì hỏng, không tự đổi cổng');
+    assert.match(busy.out, /EADDRINUSE/);
   } finally { opened.child.kill(); }
+});
+
+test('không chạm API thật: không lấy địa chỉ trong .env của app, không theo proxy, trình duyệt bị chặn gọi ra ngoài', async () => {
+  const root = uiRepo();
+  let hits = 0;
+  const real = http.createServer((_req, res) => { hits += 1; res.end('thật'); });
+  await new Promise((resolve) => { real.listen(0, '127.0.0.1', resolve); });
+  const address = `http://127.0.0.1:${real.address().port}`;
+  write(root, {
+    '.env': 'VITE_API=http://that-1.invalid\n', '.env.production': 'VITE_API=http://that-2.invalid\n', 'bang-chung/.env.thu': 'VITE_TEN=gia-lap\n',
+    'vite.config.js': `export default { server: { proxy: { '/api': '${address}' } }, preview: { proxy: { '/api': '${address}' } } };\n`,
+    'main.js': "document.title = String(import.meta.env.VITE_API) + import.meta.env.VITE_TEN;\n",
+  });
+  const opened = await run(root, ['bang-chung/try.mjs'], START);
+  try {
+    const origin = originOf(opened);
+    const js = await script(origin);
+    assert.match(js, /gia-lap/);
+    assert.doesNotMatch(js, /\.invalid/);
+    assert.equal((await fetch(`${origin}/api/x`, { method: 'POST' })).status, 404);
+    assert.equal(hits, 0);
+    assert.match((await fetch(`${origin}/`)).headers.get('content-security-policy'), /connect-src 'self'/);
+  } finally { opened.child.kill(); real.close(); }
+});
+
+test('trình duyệt thật: app gọi thẳng địa chỉ thật viết trong code thì không tới nơi', async () => {
+  const root = uiRepo();
+  let hits = 0;
+  const real = http.createServer((_req, res) => { hits += 1; res.setHeader('access-control-allow-origin', '*'); res.end('thật'); });
+  await new Promise((resolve) => { real.listen(0, '127.0.0.1', resolve); });
+  write(root, {
+    'main.js': `fetch('http://127.0.0.1:${real.address().port}/x', { method: 'POST' }).then(() => 'tới nơi', () => 'bị chặn').then((t) => { document.querySelector('#app').textContent = t; });\n`,
+    'bang-chung/dem/vi-du.md': '# Việc đếm\n\n## K1. Mở trang\n- Phải thấy: "bị chặn"\n',
+    'bang-chung/dem/vi-du.spec.ts': FILES['bang-chung/dem/vi-du.spec.ts'].replace(/test\('K1[^]*$/, "test('K1 Mở trang', async ({ page }) => {\n  await step(page, 'Lan', 'mở trang', async () => { await page.goto('/'); });\n});\n"),
+  });
+  try {
+    const { code, out } = await run(root, ['harness/check.mjs', '--evidence']);
+    assert.equal(code, 0, out);
+    assert.equal(hits, 0);
+  } finally { real.close(); }
+});
+
+test('hai bản mở cùng lúc, code đổi ở giữa: bản nào vẫn trả đúng code của bản đó', async () => {
+  const root = uiRepo();
+  const first = await run(root, ['bang-chung/try.mjs'], START);
+  write(root, { 'main.js': "document.title = 'ban-hai';\n" });
+  const second = await run(root, ['bang-chung/try.mjs'], START);
+  try {
+    assert.match(await script(originOf(second)), /ban-hai/);
+    assert.match(await script(originOf(first)), /Số lần/);
+  } finally { first.child.kill(); second.child.kill(); }
 });
