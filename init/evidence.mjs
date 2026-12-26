@@ -40,7 +40,7 @@ export function evidenceNotes({ config, evidence, reason, upgradeFrom, addDev })
   }
   if (config.evidence || config.profile !== 'typescript') return notes;
   notes.push(`Bằng chứng chạy thật: chưa bật${reason ? ` (${reason})` : ''}. Muốn bật thì đi hai PR, vì CI đọc harness.json của nhánh chính. `
-    + `PR thứ nhất: ${addDev} ${specs(evidence.devDependencies)}; chép playwright.config.ts và src/server/try.ts trong examples/typescript của kho bộ khung rồi sửa theo app; khai "evidence" trong harness.json. `
+    + `PR thứ nhất: ${addDev} ${specs(evidence.devDependencies)}; chép playwright.config.ts và src/server/try.ts trong examples/typescript của kho bộ khung rồi sửa theo app (app Vite chỉ có giao diện: thay try.ts bằng examples/chi-giao-dien/try.mjs). Tự viết bản chạy thử thì nó phải trả lời POST /__thu/lam-lai, mẫu câu trả lời ở docs/v1-contract.md; khai "evidence" trong harness.json. `
     + `PR thứ hai: thêm ${EVIDENCE_DIR}/<việc>/ đầu tiên, theo ${evidence.example}/ ở cùng chỗ đó. `
     + `Nhớ giới hạn bộ test đơn vị vào thư mục code (Vitest: test.include), để nó không chạy nhầm kịch bản trong ${EVIDENCE_DIR}/.`);
   return notes;

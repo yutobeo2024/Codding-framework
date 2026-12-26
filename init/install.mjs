@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MAX_LINES, EVIDENCE_DIR, parseConfig } from '../core/lib/config.mjs';
 import { git } from '../core/lib/git.mjs';
+import { RECORD_FILE } from '../core/lib/installed.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { InitError, detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
@@ -13,7 +14,7 @@ import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, review
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 import { digest, forBranch, harnessState, hasHarnessFiles, recordedWorkflow, unsavedHarness, workflowPath, workflowState } from './ownership.mjs';
 
-export const RECORD = 'harness/installed.json';
+export const RECORD = RECORD_FILE;
 export const SETTINGS = '.claude/settings.json';
 
 const ADD_DEV = { npm: 'npm install -D', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' };
@@ -62,7 +63,7 @@ async function knownViolations(root, kit, facts, config, plan, record) {
   } else if (error) {
     const manager = facts.manager.name;
     const declared = [...facts.packages, facts.rootPackage].some((p) => p?.deps['dependency-cruiser']);
-    (record ? plan.manual : plan.blockers).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser`}, rồi chạy lại init${record ? ' trước khi commit harness.json' : ''}`);
+    (record ? plan.manual : plan.blockers).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser@18`}, rồi chạy lại init${record ? ' trước khi commit harness.json' : ''}`);
   } else if (list) {
     plan.notes.push(`Ranh giới trong code: ${added} vi phạm có từ trước, ghi vào danh sách, chỉ chặn vi phạm mới.`);
     plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${added} vi phạm ranh giới có từ trước`));

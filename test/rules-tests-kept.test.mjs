@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import rule from '../core/rules/tests-kept.mjs';
+import { digest } from '../core/lib/installed.mjs';
 import { readTests } from '../core/lib/test-scan.mjs';
 import { compare, messages } from './run-rule.mjs';
 
@@ -213,6 +214,16 @@ export const empty = {}; const s = 'TODO'; const noop = () => { /* cố ý */ };
   });
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.notes.map((n) => n.line), [3, 4, 5, 6], messages(r.notes));
+});
+
+test('code của chính bộ khung vừa cài: không kêu hàm rỗng hay TODO; tệp lạ trong harness/ và tệp ngoài harness/ vẫn kêu', async () => {
+  const text = '// TODO: x\nexport const f = () => {};\n';
+  const own = ['harness/a.mjs', 'src/b.mjs'];
+  const r = await compare(rule, {}, {
+    'harness/a.mjs': text, 'harness/la.mjs': text, 'src/b.mjs': text,
+    'harness/installed.json': { files: own, hashes: own.map(() => digest(text)) },
+  });
+  assert.deepEqual([...new Set(r.notes.map((n) => n.file))].sort(), ['harness/la.mjs', 'src/b.mjs'], messages(r.notes));
 });
 
 test('TODO và test rỗng mới thêm trong tệp test: ghi chú, không đỏ; hàm giả rỗng thì thôi', async () => {

@@ -205,7 +205,7 @@ test('repo đang chạy có tính năng mà chưa cài dependency-cruiser: dừn
   const root = target({ ...RUNNING, 'src/features/x/index.ts': 'x' });
   const { text, exitCode } = await install(root, kit);
   assert.equal(exitCode, 1);
-  assert.match(text, /npm install -D dependency-cruiser/);
+  assert.match(text, /npm install -D dependency-cruiser@18,/, 'không ghim thì Node 25 lấy bản 17, bản đó không đọc được TypeScript 7');
   assert.ok(!fs.existsSync(path.join(root, 'harness.json')));
   const declared = target({ ...RUNNING, 'src/features/x/index.ts': 'x', 'package.json': packageJson({ devDependencies: { typescript: '1', 'dependency-cruiser': '1' } }) });
   assert.match((await install(declared, kit)).text, /Chạy: npm install, rồi/);

@@ -92,7 +92,7 @@ test('featureRoots trống: chưa áp dụng; thiếu công cụ hoặc TypeScri
   await assert.rejects(collectViolations(await repoArgs(featureRepo(bad, { modules: 'none' }))), /chưa đo được/);
 });
 
-// Chỉ thử chỗ xét số bản: công cụ mượn của app mẫu vẫn đọc bằng TypeScript 6. Bản 7.1 thật thì thử tay, xem hợp đồng.
+// Chỉ thử chỗ xét số bản: công cụ mượn của app mẫu vẫn đọc bằng TypeScript 6. Bản 7.1 thật ở typescript-7.test.mjs.
 test('TypeScript 7.1 với dependency-cruiser từ 18.8: có kiểm; công cụ cũ hơn hoặc bản TypeScript lạ: chưa kiểm, nói rõ cách nâng',async () => {
   const scanned = await runRule(boundaries, featureRepo(bad, { modules: { typescript: '7.1.2' } }));
   assert.deepEqual([scanned.status, failed(scanned)], ['fail', ['src/features/stock/api/routes.ts:1']]);
