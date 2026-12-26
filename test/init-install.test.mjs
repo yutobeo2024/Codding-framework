@@ -205,7 +205,7 @@ test('repo đang chạy có tính năng mà chưa cài dependency-cruiser: dừn
   const root = target({ ...RUNNING, 'src/features/x/index.ts': 'x' });
   const { text, exitCode } = await install(root, kit);
   assert.equal(exitCode, 1);
-  assert.match(text, /npm install -D dependency-cruiser/);
+  assert.match(text, /npm install -D dependency-cruiser@18,/, 'không ghim thì Node 25 lấy bản 17, bản đó không đọc được TypeScript 7');
   assert.ok(!fs.existsSync(path.join(root, 'harness.json')));
   const declared = target({ ...RUNNING, 'src/features/x/index.ts': 'x', 'package.json': packageJson({ devDependencies: { typescript: '1', 'dependency-cruiser': '1' } }) });
   assert.match((await install(declared, kit)).text, /Chạy: npm install, rồi/);
@@ -226,6 +226,45 @@ test('có dependency-cruiser nhưng nó không đọc được bản TypeScript 
   const again = await install(running, stuck);
   assert.equal(again.exitCode, 0);
   assert.match(again.text, /CHƯA đo được.*công cụ cũ quá/);
+});
+
+test('lần cài đầu mà quét hỏng vì lý do bất kỳ, kể cả khi harness.json tự viết từ trước: dừng, có lối ra', async () => {
+  const stuck = fakeKit({ violations: "(() => { throw new Error('không đọc được tệp .vue'); })()" });
+  const files = { ...RUNNING, 'node_modules/dependency-cruiser/package.json': '{}', '.gitignore': 'node_modules\n', 'src/features/x/index.ts': 'x' };
+  const fresh = target(files);
+  const { text, exitCode } = await install(fresh, stuck);
+  assert.equal(exitCode, 1);
+  assert.match(text, /PHẢI XỬ LÝ TRƯỚC[^]*tệp \.vue[^]*để trống featureRoots/);
+
+  await install(fresh, fakeKit());
+  const written = json(fresh, 'harness.json');
+  const own = target({ ...files, 'harness.json': written });
+  assert.equal((await install(own, stuck)).exitCode, 1, 'có harness.json nhưng chưa từng cài');
+  assert.ok(!fs.existsSync(path.join(own, 'harness')));
+  const way = target({ ...files, 'harness.json': { ...written, featureRoots: [] } });
+  assert.equal((await install(way, stuck)).exitCode, 0, 'lối ra đã chỉ phải đi được');
+});
+
+test('repo mới đủ gói để chép mẫu mà công cụ quét không hợp TypeScript, hoặc cài hỏng: dừng trước khi ghi', async () => {
+  const tryWith = async (cruiser, typescript) => {
+    const root = target({
+      ...TS, '.gitignore': 'node_modules\n', 'package.json': packageJson({ dependencies: { hono: '1', react: '1' } }),
+      'node_modules/dependency-cruiser/package.json': cruiser, 'node_modules/typescript/package.json': typescript,
+    });
+    return { root, ...(await install(root, fakeKit())) };
+  };
+  for (const [cruiser, typescript, want] of [
+    [{ version: '18.7.2' }, { version: '7.1.2' }, /TypeScript 7\.1\.2.*dependency-cruiser@18/],
+    [{ version: '18.9.1' }, { version: '7.0.2' }, /TypeScript 7\.0\.2/],
+    ['{}', { version: '6.0.3' }, /node_modules\/dependency-cruiser cài hỏng/],
+    [{ version: '18.9.1' }, '{', /node_modules\/typescript cài hỏng/],
+  ]) {
+    const r = await tryWith(cruiser, typescript);
+    assert.equal(r.exitCode, 1, String(want));
+    assert.match(r.text, want);
+    assert.ok(!fs.existsSync(path.join(r.root, 'harness.json')) && !fs.existsSync(path.join(r.root, 'src/features')));
+  }
+  assert.equal((await tryWith({ version: '18.9.1' }, { version: '7.1.2' })).exitCode, 0);
 });
 
 test('luật ranh giới chưa áp dụng cho repo: không nói "0 vi phạm" như thể đã quét', async () => {

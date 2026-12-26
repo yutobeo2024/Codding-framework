@@ -124,7 +124,7 @@ Tệp `*.spec.ts` (hay `.test.`, và các đuôi JavaScript khác) trong thư m�
 
 Cấu hình không được nhắc tới `reuseExistingServer` (mặc định đã là không dùng lại).
 
-**Bản chạy thử** nghe ở cổng đó, chỉ có dữ liệu giả, và trả lời `POST /__thu/lam-lai` bằng `{ "ok": true, "run": "<HARNESS_EVIDENCE_RUN lúc nó được bật, không có thì null>" }` sau khi đưa dữ liệu về như ban đầu. `run` khác mã lần chạy nghĩa là đang xem nhầm app của bản code khác: đỏ. Đường này không được có trong app thật.
+**Bản chạy thử** nghe ở cổng đó, chỉ có dữ liệu giả, và trả lời `POST /__thu/lam-lai` bằng `{ "ok": true, "run": "<HARNESS_EVIDENCE_RUN lúc nó được bật, không có thì null>" }` sau khi đưa dữ liệu về như ban đầu. `run` khác mã lần chạy nghĩa là đang xem nhầm app của bản code khác: đỏ. Đường này không được có trong app thật. Mẫu: `examples/typescript/src/server/try.ts` cho app có máy chủ, `examples/chi-giao-dien/try.mjs` cho app Vite chỉ có giao diện. `init` không chép mẫu thứ hai, chỉ nhắc.
 
 ### `<dir>/ket-qua/ket-qua.json`
 Ranh giới giữa bộ khung và công cụ chạy: bộ nền khác chỉ cần ghi đúng tệp này. Thư mục `ket-qua/` không commit.
@@ -364,6 +364,7 @@ Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần c�
 
 **`init` không làm mất phần của người dùng**, không chắc thì dừng trước khi ghi và nêu tên tệp (`init/ownership.mjs`):
 - `harness/installed.json` lưu mã băm từng tệp đã ghi: `hashes` song song với `files`, và `workflows: [{ name, hash }]`. Không tính kiểu xuống dòng.
+- Lần cài đầu (mốc chưa có gì trong `harness/`), `guard-files` gộp các tệp khớp mã băm này thành một dòng; tệp lạ, tệp bị sửa và mọi lần nâng cấp vẫn kê từng tệp. `tests-kept` không ghi chú hàm rỗng hay TODO trong tệp khớp mã. Khớp mã không chứng minh là bản gốc: ai sửa được tệp cũng sửa được mã, và dòng gộp nói rõ điều đó.
 - CI trùng tên: chưa có thì tạo; đúng bản đã ghi, hay đúng một bản từng phát hành trước khi có mã, thì cập nhật; init ghi mà người dùng đã sửa thì giữ nguyên, nêu ở việc làm tay; còn lại thì dừng.
 - Tệp `harness/` đã sửa, hay tệp của người dùng trùng tên: dừng. Bản cài cũ chưa có mã: chỉ dừng khi tệp chưa vào git hay đang bị `.gitignore`, nói là chưa biết có ai sửa không và chỉ cách ra (commit `harness/`); đã vào git thì nhắc xem `git diff`. Prettier định dạng `harness/` cũng tính là đã sửa, lời dừng dặn thêm nó vào `.prettierignore`. Repo chưa cài mà có tệp trong `harness/`, kể cả đang bị `.gitignore`: dừng.
 - Phải sửa một tệp không phải UTF-8 (ANSI, UTF-16): dừng.
@@ -493,7 +494,7 @@ Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`,
 
 ## Quy ước chung
 - Node từ 22.12, chỉ dùng thư viện có sẵn của Node trong `core/` và `init/`. Công cụ ngoài (dependency-cruiser, gitleaks) lấy từ repo đích hoặc máy; thiếu thì `unchecked`, không tự tải.
-- Quét ranh giới (luật 8, 9) đọc được TypeScript dưới 7, và từ 7.1 khi repo có dependency-cruiser từ 18.8. Bản khác là `unchecked`, trên CI là đỏ, nên lần cài đầu `init` dừng lại. Test tự động chỉ thử chỗ xét số bản; ngày 26/12/2026 đã so tay TypeScript 7.1.2 với 6.0.3 trên cùng một repo: kết quả như nhau.
+- Quét ranh giới (luật 8, 9) đọc được TypeScript dưới 7, và từ 7.1 khi repo có dependency-cruiser từ 18.8. Bản khác, gói cài hỏng hay cài thiếu là `unchecked`, trên CI là đỏ. Lần cài đầu (chưa có `installed.json` và chưa có tệp nào trong `harness/`) mà không quét được vì bất kỳ lý do gì thì `init` dừng lại, và chỉ lối ra là tự viết `harness.json` để trống ba mục thư mục ranh giới. Riêng repo mới được chép tính năng mẫu thì `init` chỉ xét số bản, không quét. `test/typescript-7.test.mjs` quét bằng TypeScript 7.1.2 thật và đòi kết quả trùng với TypeScript 6; gói của nó cài bằng `npm ci` trong `test/typescript-7`. Lệnh cài mà `init` in ra ghim `dependency-cruiser@18`, vì npm trên Node 25 tự chọn bản 17, bản đó không đọc được TypeScript 7.
 - Chạy được trên Windows và Linux, đường dẫn có dấu cách và tiếng Việt. Đường dẫn trong kết quả dùng `/`.
 - Tên biến, hàm tiếng Anh; lời cho người đọc và chú thích tiếng Việt có dấu.
 - Test: `node --test`, đặt ở `test/<tên>.test.mjs`, dùng `test/helpers.mjs`. Mỗi luật có ít nhất một ca đỏ và một ca xanh.

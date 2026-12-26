@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MAX_LINES, EVIDENCE_DIR, parseConfig } from '../core/lib/config.mjs';
+import { findTool } from '../core/lib/depcruise.mjs';
 import { git } from '../core/lib/git.mjs';
+import { RECORD_FILE } from '../core/lib/installed.mjs';
 import { runFile } from '../core/lib/run.mjs';
 import { VERSION, buildConfig, configDifferences } from './config.mjs';
 import { InitError, detectRepo, filesOverLimit, readJson, readText, withExtraFiles } from './detect.mjs';
@@ -13,7 +15,7 @@ import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, review
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 import { digest, forBranch, harnessState, hasHarnessFiles, recordedWorkflow, unsavedHarness, workflowPath, workflowState } from './ownership.mjs';
 
-export const RECORD = 'harness/installed.json';
+export const RECORD = RECORD_FILE;
 export const SETTINGS = '.claude/settings.json';
 
 const ADD_DEV = { npm: 'npm install -D', pnpm: 'pnpm add -D', yarn: 'yarn add -D', bun: 'bun add -d' };
@@ -52,17 +54,21 @@ function chooseExample(root, facts, kit) {
   return { files: example.files, reason: null };
 }
 
+const cannotScan = (why) => `${why}. Trên CI, ranh giới chưa quét được tính là đỏ, nên cài lúc này thì PR nào cũng đỏ. Xử lý xong thì chạy lại init. Chưa xử lý được thì tự viết harness.json và để trống featureRoots, browserRoots, serverRoots, rồi chạy lại: khi đó ranh giới chưa được kiểm`;
+
 /** Đo vi phạm ranh giới có từ trước rồi đưa vào kế hoạch. Trả các thư mục đã đo, để lưu vào installed.json. */
 async function knownViolations(root, kit, facts, config, plan, record) {
-  const { measured, added, list, error, unchecked } = await measureKnown({ root, kit, config, measured: record?.measured });
-  if (unchecked && !record && hasScanner(root, config)) {
-    plan.blockers.push(`${error}. Trên CI, phép kiểm chưa chạy được tính là đỏ, nên cài lúc này thì PR nào cũng đỏ. Xử lý xong thì chạy lại init`);
+  const { measured, added, list, error } = await measureKnown({ root, kit, config, measured: record?.measured });
+  // harness.json tự viết trước khi cài vẫn là cài lần đầu; bản cài rất cũ không có bản ghi thì đã có tệp trong harness/.
+  const first = !record && !hasHarnessFiles(root);
+  if (error && first && hasScanner(root, config)) {
+    plan.blockers.push(cannotScan(error));
   } else if (error && hasScanner(root, config)) {
     plan.notes.push(`CHƯA đo được vi phạm ranh giới đang có: ${error}. Xử lý xong thì chạy lại init trước khi commit harness.json.`);
   } else if (error) {
     const manager = facts.manager.name;
     const declared = [...facts.packages, facts.rootPackage].some((p) => p?.deps['dependency-cruiser']);
-    (record ? plan.manual : plan.blockers).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser`}, rồi chạy lại init${record ? ' trước khi commit harness.json' : ''}`);
+    (first ? plan.blockers : plan.manual).push(`chưa cài dependency-cruiser nên chưa đo được vi phạm ranh giới đang có. Chạy: ${declared ? `${manager} install` : `${ADD_DEV[manager]} dependency-cruiser@18`}, rồi chạy lại init${first ? '' : ' trước khi commit harness.json'}`);
   } else if (list) {
     plan.notes.push(`Ranh giới trong code: ${added} vi phạm có từ trước, ghi vào danh sách, chỉ chặn vi phạm mới.`);
     plan.ops.push(fileOp(root, KNOWN, `${JSON.stringify(list, null, 2)}\n`, `${added} vi phạm ranh giới có từ trước`));
@@ -212,8 +218,12 @@ export async function planInstall(root, kit) {
     }
     plan.ops.push(fileOp(root, 'harness.json', `${JSON.stringify(built.config, null, 2)}\n`, 'repo tự khai'));
     // Vừa chép mẫu thì chưa có gì để đo: mẫu đã sạch, và tệp của nó chưa nằm trên đĩa.
-    if (!example.reason) measured = rootsOf(plan.config);
-    else if (!plan.blockers.length) measured = await knownViolations(root, kit, facts, plan.config, plan, null);
+    // Nhưng công cụ đã cài mà không hợp phiên bản thì vẫn phải dừng. Chưa cài thì đã có dòng nhắc cài ở trên.
+    if (!example.reason) {
+      measured = rootsOf(plan.config);
+      const { reason } = hasScanner(root, plan.config) ? findTool(root, plan.config) : {};
+      if (reason) plan.blockers.push(cannotScan(reason));
+    } else if (!plan.blockers.length) measured = await knownViolations(root, kit, facts, plan.config, plan, null);
   } else {
     const { config, errors } = parseConfig(currentText);
     if (errors.length) {
@@ -222,7 +232,7 @@ export async function planInstall(root, kit) {
     }
     plan.config = config;
     plan.notes.push(...configDifferences(config, buildConfig(facts).config));
-    measured = await knownViolations(root, kit, facts, config, plan, record ?? {});
+    measured = await knownViolations(root, kit, facts, config, plan, record);
   }
 
   coreOps(root, kit, record, plan);

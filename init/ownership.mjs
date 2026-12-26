@@ -1,10 +1,12 @@
 // Tệp trên đĩa có đúng là bản init đã ghi không. init chỉ được ghi đè hay xóa thứ do chính nó ghi và chưa ai sửa;
 // không chắc thì dừng trước khi ghi và nêu tên tệp.
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from '../core/lib/git.mjs';
+import { digest } from '../core/lib/installed.mjs';
 import { readText } from './detect.mjs';
+
+export { digest };
 
 // Mã băm các bản workflow từng phát hành trước khi init biết ghi mã vào installed.json. Bản sau đã có mã nên không thêm vào đây.
 const SHIPPED = {
@@ -16,8 +18,6 @@ const SHIPPED = {
   'harness-guard.yml': ['98442b17e3522409ee1edfc4cf594ee32e538fbce7ccc59f147f38910079e9fe'],
 };
 
-/** Mã của nội dung, không tính kiểu xuống dòng: git trên Windows tự đổi. */
-export const digest = (text) => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
 const spell = (branch) => (/^[\w./-]+$/.test(branch) ? branch : JSON.stringify(branch));
 const swap = (text, from, to) => text.split('\n').map((l) => {
   const [, head, name] = /^(\s*branches:\s*)\[\s*(.+?)\s*\]\s*$/.exec(l) ?? [];

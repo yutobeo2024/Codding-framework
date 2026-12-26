@@ -10,6 +10,7 @@ import { commitAll, gitIn, makeRepo, tmpDir, write } from './helpers.mjs';
 
 export const EXAMPLE = fileURLToPath(new URL('../examples/typescript/', import.meta.url));
 const MODULES = path.join(EXAMPLE, 'node_modules');
+const MODULES_TS7 = fileURLToPath(new URL('./typescript-7/node_modules/', import.meta.url));
 
 // Thiếu gói thì đỏ chứ không bỏ qua: bỏ qua là báo đạt cho phần chưa hề kiểm.
 if (!fs.existsSync(path.join(MODULES, 'dependency-cruiser'))) {
@@ -42,14 +43,18 @@ const BASE_FILES = {
 const link = (target, at) => fs.symlinkSync(target, at, 'junction');
 
 /**
- * modules: 'all' mượn nguyên node_modules, 'none' để trống, hoặc { typescript: '7.0.2' } để giả số bản TypeScript.
+ * modules: 'all' mượn nguyên node_modules, 'ts7' mượn bộ có TypeScript 7 thật, 'none' để trống, hoặc
+ * { typescript: '7.0.2' } để giả số bản TypeScript.
  * Thêm cruiser: '17.4.3' thì giả luôn số bản của công cụ quét; khi đó công cụ không chạy được, chỉ để thử chỗ xét số bản.
  */
 export function featureRepo(files = {}, { config = {}, modules = 'all' } = {}) {
   const root = makeRepo({ ...BASE_FILES, ...files }, { featureRoots: ['src/features'], ...config });
   const at = path.join(root, 'node_modules');
   if (modules === 'all') link(MODULES, at);
-  else if (modules !== 'none') {
+  else if (modules === 'ts7') {
+    if (!fs.existsSync(path.join(MODULES_TS7, 'typescript'))) throw new Error('chưa cài gói: chạy "npm ci" trong test/typescript-7 rồi chạy lại');
+    link(MODULES_TS7, at);
+  } else if (modules !== 'none') {
     fs.mkdirSync(path.join(at, 'typescript'), { recursive: true });
     if (modules.cruiser) write(at, { 'dependency-cruiser/package.json': { name: 'dependency-cruiser', version: modules.cruiser } });
     else link(path.join(MODULES, 'dependency-cruiser'), path.join(at, 'dependency-cruiser'));

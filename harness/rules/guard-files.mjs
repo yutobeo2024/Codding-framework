@@ -3,6 +3,7 @@ import { CONFIG_FILE, DEFAULTS, DEFAULT_MAX_LINES } from '../lib/config.mjs';
 import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
 import { declaredFiles } from '../lib/heavy.mjs';
+import { RECORD_FILE, kitFileCheck } from '../lib/installed.mjs';
 import { guardedParts } from '../lib/package-guard.mjs';
 import { packageDir } from '../lib/packages.mjs';
 
@@ -88,6 +89,26 @@ function packageNotes(oldText, newText) {
   } catch { return ['bị đổi nhưng không đọc được JSON, phải xem trực tiếp']; }
 }
 
+/**
+ * Lần cài đầu thêm cả trăm tệp vào harness/. Kê từng tệp thì chìm mất tệp canh gác khác, nên gộp thành một dòng.
+ * Chỉ gộp khi mốc chưa có gì trong harness/ và tệp khớp bản ghi của init; tệp lạ hay bị sửa sau khi cài vẫn kê riêng.
+ * Nâng cấp thì không gộp: ở đó mỗi tệp đổi là một chỗ luật có thể bị nới.
+ */
+function firstInstall(ctx) {
+  const added = ctx.changes.filter((c) => c.status === 'A' && c.path.startsWith('harness/'));
+  if (!added.length || ctx.baseFiles().some((p) => p.startsWith('harness/'))) return { kit: new Set() };
+  const isKitFile = kitFileCheck(ctx);
+  const own = added.filter((c) => isKitFile(c.path));
+  if (!own.length) return { kit: new Set() };
+  return {
+    kit: new Set(own.map((c) => c.path)),
+    note: {
+      file: 'harness/',
+      message: `cài lần đầu, thêm ${own.length} tệp máy kiểm, khớp mã băm trong ${RECORD_FILE}. Máy không biết chúng có đúng bản gốc không; muốn chắc thì chạy lại init từ kho bộ khung (không --apply), nó không đòi ghi tệp nào trong harness/ là đúng`,
+    },
+  };
+}
+
 const ACTION = { A: 'được thêm', M: 'bị sửa', D: 'bị xóa' };
 
 export default {
@@ -100,7 +121,10 @@ export default {
     // Cả bản ở mốc, để gỡ khai báo rồi sửa bảng trong cùng một thay đổi vẫn hiện ra.
     const declared = [ctx.config, parseObject(ctx.readBase(CONFIG_FILE))].flatMap((c) => declaredFiles(c?.heavy));
     const guarded = (p) => matchAny(p, GUARD_PATTERNS) || declared.includes(p);
+    const { kit, note } = firstInstall(ctx);
+    if (note) notes.push(note);
     for (const c of ctx.changes) {
+      if (kit.has(c.path)) continue;
       const oldPath = c.oldPath ?? c.path;
       const add = (file, list) => notes.push(...list.map((message) => ({ file, message })));
       if ([c.path, oldPath].some((p) => p === 'package.json' || p.endsWith('/package.json'))) {

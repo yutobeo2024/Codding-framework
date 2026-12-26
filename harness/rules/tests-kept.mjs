@@ -1,6 +1,7 @@
 // Test không bị bớt, không bị bỏ qua. Phần máy không phân biệt được đúng sai thì ghi chú cho người xem.
 import { addedOccurrences, bothSides, minus } from '../lib/added.mjs';
 import { matchAny } from '../lib/glob.mjs';
+import { kitFileCheck } from '../lib/installed.mjs';
 import { isJs, isSource, lineAt, splitSource } from '../lib/source.mjs';
 import { readTests, waitsForPostgres } from '../lib/test-scan.mjs';
 
@@ -122,7 +123,8 @@ export default {
     const patterns = [...ctx.config.protectedTests, ...ctx.config.concurrentTests];
     const isProtected = (p) => matchAny(p, patterns);
     const isTest = (p) => isProtected(p) && isJs(p);
-    const isPlainSource = (p) => isSource(p) && !isProtected(p) && !matchAny(p, ctx.config.maxLines.exclude);
+    const isKitFile = kitFileCheck(ctx); // code của chính bộ khung không phải việc dở của repo
+    const isPlainSource = (p) => isSource(p) && !isProtected(p) && !matchAny(p, ctx.config.maxLines.exclude) && !isKitFile(p);
 
     const onPostgres = (p) => matchAny(p, ctx.config.concurrentTests);
     const sides = bothSides(ctx, isTest, (text, path) => {

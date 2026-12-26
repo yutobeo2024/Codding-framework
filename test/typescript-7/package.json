@@ -1,0 +1,9 @@
+{
+  "name": "test-typescript-7",
+  "private": true,
+  "description": "Chỉ để test quét ranh giới bằng TypeScript 7 thật: test/typescript-7.test.mjs",
+  "devDependencies": {
+    "dependency-cruiser": "18.9.1",
+    "typescript": "7.1.2"
+  }
+}

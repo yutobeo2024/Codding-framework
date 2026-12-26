@@ -69,6 +69,8 @@ test('repo đang chạy: không thêm gói hay tệp nào, in cách bật theo h
   assert.ok(!fs.existsSync(path.join(root, 'bang-chung')));
   assert.match(text, /PR thứ nhất.*npm install -D "@playwright\/test@\^1\.66\.0".*PR thứ hai/s);
   assert.match(text, /bộ test đơn vị/);
+  assert.match(text, /chỉ có giao diện.*examples\/chi-giao-dien\/try\.mjs.*POST \/__thu\/lam-lai/);
+  assert.ok(fs.existsSync(new URL('../examples/chi-giao-dien/try.mjs', import.meta.url)));
   assert.doesNotMatch(text.split('Việc bạn cần làm tay:')[1] ?? '', /playwright/, 'không bắt cài thứ repo chưa dùng');
 });
 

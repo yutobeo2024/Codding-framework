@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import rule from '../core/rules/guard-files.mjs';
 import { GUARD_PATTERNS } from '../core/lib/guard-patterns.mjs';
 import { matchAny } from '../core/lib/glob.mjs';
+import { digest } from '../core/lib/installed.mjs';
 import { parseConfig } from '../core/lib/config.mjs';
 import { CONFIG, commitAll, write } from './helpers.mjs';
 import { branchRepo, compare, messages, runRule } from './run-rule.mjs';
@@ -34,6 +35,24 @@ test('tệp canh gác bị sửa, thêm, xóa, đổi tên đi chỗ khác: có 
   assert.match(text, /^\.github\/workflows\/x\.yml .*thêm/m);
   assert.match(text, /\.husky\/pre-commit.*cu\/pre-commit/);
   assert.doesNotMatch(text, /src\/a\.ts/);
+});
+
+test('cài lần đầu: tệp khớp bản ghi gộp một dòng; tệp lạ, tệp bị sửa, tệp canh gác khác vẫn kê riêng; nâng cấp thì không gộp', async () => {
+  const kit = { 'harness/check.mjs': 'a\n', 'harness/lib/b.mjs': 'b\n', 'harness/lib/c.mjs': 'c\n' };
+  const record = (files) => ({ files: Object.keys(files), hashes: Object.values(files).map(digest) });
+  const after = {
+    ...kit, 'harness/lib/c.mjs': 'đã sửa\n', 'harness/la.mjs': 'lạ\n', '.oxlintrc.json': '{}',
+    'harness/installed.json': record({ ...kit, 'src/ngoai.ts': 'x\n', '.npmrc': 'y\n' }), 'src/ngoai.ts': 'x\n', '.npmrc': 'y\n',
+  };
+  const files = async (before, change) => (await compare(rule, before, change)).notes.map((n) => n.file).sort();
+  const r = await compare(rule, {}, after);
+  assert.match(messages(r.notes), /^harness\/ .*thêm 2 tệp.*không biết.*bản gốc/m);
+  assert.deepEqual(r.notes.map((n) => n.file).sort(), ['.npmrc', '.oxlintrc.json', 'harness/', 'harness/installed.json', 'harness/la.mjs', 'harness/lib/c.mjs']);
+  assert.deepEqual(await files({ 'harness/check.mjs': 'cũ\n' }, { ...kit, 'harness/installed.json': record(kit) }),
+    ['harness/check.mjs', 'harness/installed.json', 'harness/lib/b.mjs', 'harness/lib/c.mjs']);
+  for (const broken of ['{', '[]', '{"files":["harness/check.mjs"]}']) {
+    assert.deepEqual(await files({}, { 'harness/check.mjs': 'a\n', 'harness/installed.json': broken }), ['harness/check.mjs', 'harness/installed.json'], broken);
+  }
 });
 
 test('package.json: chỉ tính khi mục scripts đổi', async () => {
