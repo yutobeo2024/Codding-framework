@@ -6,7 +6,7 @@ Bản 1.0 khác hẳn 0.3.1: thay vì dặn agent, nó cài một bộ máy ki�
 
 ## Cần có
 - Git và Node từ 22.12.
-- `gitleaks`, để tìm khóa và token trong code. Thiếu thì máy ghi là chưa kiểm phần đó.
+- `gitleaks`, để tìm khóa, token và mật khẩu trong code. Thiếu thì máy ghi "CHƯA KIỂM" phần bí mật và vẫn cho commit. CI tự cài công cụ này.
 - Kiểm được nhiều nhất với repo TypeScript một package. Repo khác vẫn cài được, nhưng ít phép kiểm hơn.
 
 ## Cài
@@ -21,6 +21,8 @@ git clone --branch v1.0.0-beta.1 https://github.com/yutobeo2024/Codding-framewor
 ```bash
 node ../bo-khung-1.0/init/init.mjs --root .
 ```
+
+Thấy mục "PHẢI XỬ LÝ TRƯỚC" thì làm theo từng dòng rồi chạy lại. Repo TypeScript hay gặp hai việc: `package.json` thiếu lệnh kiểm kiểu, lint, test hoặc build, và chưa cài `dependency-cruiser`.
 
 Đồng ý thì thêm `--apply`, rồi commit các tệp nó vừa thêm. Nên làm trong một PR riêng.
 
@@ -38,8 +40,8 @@ Hai phần phải tự bật trong `harness.json`, cách khai ở [`v1-contract.
 
 ## Cần biết trước
 - **Xanh không có nghĩa là hết lỗi.** Máy chỉ bắt những kiểu lỗi đã có luật. Việc chạm tiền, quyền và dữ liệu khách vẫn cần người xem.
-- **CI đỏ chưa chắc đã chặn được gộp.** Muốn chặn thì khóa nhánh chính trên GitHub và bắt buộc phép kiểm `kiem`.
-- **`tep-canh-gac` đỏ** nghĩa là PR sửa chính các tệp giữ luật, nên người phải xem rồi tự gộp. Đó không phải là lỗi.
+- **CI đỏ chưa chắc đã chặn được gộp.** Muốn chặn thì khóa nhánh chính trên GitHub và bắt buộc phép kiểm `kiem`. Kho riêng tư cần gói Pro trở lên mới khóa được.
+- **`tep-canh-gac` đỏ** nghĩa là PR sửa chính các tệp giữ luật, nên người phải xem rồi tự gộp. Đó không phải là lỗi. Ở kho công khai, GitHub có thể chặn phép kiểm này mà không báo; lệnh cài có in cách bật.
 - **Test Postgres và SQLite** chạy trên cơ sở dữ liệu trống, nên phải tự dựng cấu trúc trước. Tài khoản Postgres dùng để test cần quyền `CREATEDB`.
 - **Mới thử thật với Postgres.** MySQL, SQLite, yarn và bun chưa được thử đầy đủ.
 
@@ -48,4 +50,4 @@ Hai phần phải tự bật trong `harness.json`, cách khai ở [`v1-contract.
 node ../bo-khung-1.0/init/init.mjs --root . --remove
 ```
 
-Thêm `--apply` để gỡ thật. Phần bạn tự viết được giữ nguyên.
+Thêm `--apply` để gỡ thật. `harness.json` bị xóa cùng, kể cả phần bạn khai thêm, nên cần thì chép ra trước. Code và các tệp khác của bạn được giữ nguyên.
