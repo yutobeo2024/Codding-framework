@@ -52,10 +52,10 @@ export function parseAccepted(text, now) {
   text.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
-    const [, at, json] = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (".*")$/.exec(line) ?? [];
+    const [, at, json] = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (".*")$/s.exec(line) ?? [];
     const [time, name] = [Date.parse(at), json ? textOf(json) : null];
-    // Giờ ở tương lai sẽ tắt phép so của bảng đó, kể cả cho lần mất chưa xảy ra.
-    if (!name || !(time <= now)) errors.push(`dòng ${i + 1} sai; mỗi dòng phải chép nguyên văn dòng mà prune in ra, giờ đã qua, tệp lưu kiểu UTF-8`);
+    // Giờ ở tương lai sẽ tắt phép so của bảng đó, kể cả cho lần mất chưa xảy ra. Ngày không có thật (31/2) thì Date.parse tự dời đi.
+    if (!name || !(time <= now) || new Date(time).toISOString().slice(0, 10) !== at.slice(0, 10))errors.push(`dòng ${i + 1} sai; mỗi dòng phải chép nguyên văn dòng mà prune in ra, giờ đã qua, tệp lưu kiểu UTF-8`);
     else accepted.set(name, Math.max(time, accepted.get(name) ?? 0));
   });
   return { accepted, errors };

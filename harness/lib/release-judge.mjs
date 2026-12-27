@@ -7,6 +7,8 @@ const DAY = 24 * HOUR;
 const MAX_SKEW = HOUR;
 /** [tạm] Bản hỏng và kết quả thử cũ nằm lại bao lâu, để người còn xem được. */
 const LINGER = 7 * DAY;
+/** [tạm] Bản ngay trước một lần dữ liệu tụt mạnh được giữ thêm bao lâu, ngoài số trong keep. */
+const SPARE = 30 * DAY;
 /** [tạm] Còn dưới 1/20 của một mốc từ 20 trở lên là mất gần hết. Dưới 20 thì bảng cấu hình vài dòng cũng thành báo động. */
 const NEARLY_ALL = 20;
 const MIN_BASE = 20;
@@ -78,9 +80,10 @@ function keptIds(valid, keep) {
  * broken: Map(mã bản dữ liệu → vì sao phiếu của nó không dùng được). Các cặp đó không phải bản hợp lệ, nên không thay chỗ bản
  * tốt nào; cũng không bao giờ bị bỏ, vì có thể chỉ là một lần đọc hỏng. Mới tới trong 7 ngày thì ngừng dọn để người xem;
  * cũ hơn thì thôi, kẻo một phiếu hỏng làm kẹt kho mãi.
+ * spare: mã các bản dữ liệu giữ thêm ngoài số trong keep, lấy từ beforeDrops.
  * Trả { stopped, forget, valid, broken, invalid, drills, arrivals }. stopped khác null thì forget rỗng.
  */
-export function planPrune({ snapshots, arrivals, keep, project, now, broken = new Map() }) {
+export function planPrune({ snapshots, arrivals, keep, project, now, broken = new Map(), spare = new Set() }) {
   const { own, valid, ...rest } = pairUp(snapshots, project, arrivals);
   const isBroken = (p) => broken.has(p.data.id);
   const sorted = { ...rest, valid: valid.filter((p) => !isBroken(p)), broken: valid.filter(isBroken), arrivals };
@@ -91,7 +94,7 @@ export function planPrune({ snapshots, arrivals, keep, project, now, broken = ne
   const stale = (s) => now - arrivals.get(s.id) > LINGER;
   const spared = new Set([sorted.drills[0], sorted.drills.find((s) => has(s, TAGS.passed))]);
   const forget = [
-    ...sorted.valid.filter((p) => !kept.has(p.data.id)).flatMap((p) => [p.data, p.ticket]),
+    ...sorted.valid.filter((p) => !kept.has(p.data.id) && !spare.has(p.data.id)).flatMap((p) => [p.data, p.ticket]),
     ...sorted.invalid.filter(stale),
     ...sorted.drills.filter((s) => stale(s) && !spared.has(s)),
   ].map((s) => s.id);
@@ -104,19 +107,35 @@ const sizes = ({ tables, files }) => new Map([
   ...Object.entries(files?.dirs ?? {}).map(([name, { count }]) => [`thư mục ${name}`, count]),
 ]);
 
+/**
+ * Mã các bản ngay trước một lần tụt quá nửa (từ 20 trở lên) hoặc trước khi mất một tên, tới kho trong 30 ngày qua. Giữ thêm chúng
+ * để lần mất chỉ bị nhắc, chưa thành báo động, vẫn còn bản đủ mà lấy lại. copies: [{ id, arrived, content }], mới nhất trước.
+ */
+export function beforeDrops(copies, now) {
+  const all = copies.map((c) => ({ ...c, sizes: sizes(c.content) }));
+  const dropped = (older, newer) => [...older.sizes].some(([name, n]) => !newer.sizes.has(name) || (n >= MIN_BASE && newer.sizes.get(name) * 2 < n));
+  return new Set(all.filter((c, i) => i > 0 && now - c.arrived <= SPARE && dropped(c, all[i - 1])).map((c) => c.id));
+}
+
 /** Các số đếm để so với points[i]: mọi bản trong 7 ngày trước nó; không có bản nào thì bản liền trước. */
 const before = (points, i) => {
   const week = points.slice(i + 1).filter((p) => points[i].arrived - p.arrived <= LINGER);
   return (week.length ? week : points.slice(i + 1, i + 2)).map((p) => p.n);
+};
+/** Mốc của points[i]: lúc ít nhất trong 7 ngày, hoặc của hai bản liền trước nếu cao hơn; -Infinity khi chưa có bản nào trước đó. */
+const baseOf = (points, i) => {
+  const lastTwo = points.slice(i + 1, i + 3).map((p) => p.n);
+  return lastTwo.length ? Math.max(Math.min(...before(points, i)), Math.min(...lastTwo)) : -Infinity;
 };
 const nearlyGone = (n, base) => base >= MIN_BASE && n * NEARLY_ALL < base;
 
 /**
  * Chỗ nào mất dữ liệu. copies: [{ arrived, content: phiếu }], mới nhất trước. accepted: Map(tên → giờ chủ dự án đã xác nhận);
  * với tên đó chỉ so các bản tới từ giờ ấy trở đi. Trả hai danh sách { name, was, now }, now null là không còn trong phiếu:
- * - lost, ngừng dọn: từng có lúc còn dưới 1/20 của lúc ÍT nhất trong 7 ngày trước đó mà nay chưa về lại, hoặc nay không còn tên
- *   trong phiếu. So với lúc ít nhất để hàng đợi vọt lên rồi hết không bị báo. Không tự hết theo ngày: máy chủ cứ gửi bản thiếu
- *   đều đặn thì không thể thành bình thường.
+ * - lost, ngừng dọn: từng có lúc còn dưới 1/20 của mốc (baseOf) mà nay chưa về lại, hoặc nay không còn tên trong phiếu. So với lúc
+ *   ÍT nhất để hàng đợi vọt lên rồi hết không bị báo; thêm mốc hai bản liền trước vì một bản gần rỗng trong tuần (app mới mở, vừa
+ *   xóa có xác nhận) kéo mốc 7 ngày xuống gần 0. Không tự hết theo ngày: máy chủ cứ gửi bản thiếu đều đặn thì không thể thành
+ *   bình thường.
  * - dipped, chỉ nhắc: nay còn dưới nửa lúc NHIỀU nhất trong 7 ngày.
  */
 export function shrinkage(copies, accepted = new Map()) {
@@ -129,7 +148,7 @@ export function shrinkage(copies, accepted = new Map()) {
     if (!points.length) continue;
     const { n: now } = points[0];
     if (!since[0].sizes.has(name)) { lost.push({ name, was: now, now: null }); continue; }
-    const bases = points.map((p, i) => [p.n, Math.min(...before(points, i))]).filter(([n, base]) => Number.isFinite(base) && nearlyGone(n, base) && nearlyGone(now, base)).map(([, base]) => base);
+    const bases = points.map((p, i) => [p.n, baseOf(points, i)]).filter(([n, base]) => nearlyGone(n, base) && nearlyGone(now, base)).map(([, base]) => base);
     const most = Math.max(0, ...before(points, 0));
     if (bases.length) lost.push({ name, was: Math.max(...bases), now });
     else if (now * 2 < most) dipped.push({ name, was: most, now });
@@ -149,7 +168,7 @@ export function statusOf({ plan, project, now, lost, dipped, disk }) {
   return {
     version: 1, project, at: iso(now),
     valid: { count: plan.valid.filter((p) => !gone.has(p.data.id)).length, newestAt: plan.valid.length ? iso(plan.valid[0].arrived) : null },
-    invalid: bad.length, invalidRecent: bad.filter((s) => now - at(s) <= LINGER).length,
+    invalid: bad.length, invalidRecent: bad.filter((s) => now - at(s) <= LINGER).length, unreadable: plan.broken.length,
     pruneStopped: plan.stopped, shrunk: lost, dipped, disk,
     drill: { passedAt: passed ? iso(at(passed)) : null, lastFailed: plan.drills.length > 0 && !has(plan.drills[0], TAGS.passed) },
   };
@@ -162,7 +181,7 @@ const percentOrNull = (v) => v === null || (typeof v === 'number' && v >= 0);
 const areChanges = (v) => Array.isArray(v) && v.every((c) => typeof c?.name === 'string' && isCount(c.was) && (c.now === null || isCount(c.now)));
 /** Tệp trạng thái đi qua mạng và do máy khác ghi: sai một chỗ là coi như không đọc được, chứ không đoán. */
 const readable = (s) => s !== null && typeof s === 'object' && s.version === 1 && isTime(s.at) && isCount(s.valid?.count) && timeOrNull(s.valid.newestAt)
-  && isCount(s.invalid) && isCount(s.invalidRecent) && (s.pruneStopped === null || typeof s.pruneStopped === 'string') && areChanges(s.shrunk) && areChanges(s.dipped)
+  && isCount(s.invalid) && isCount(s.invalidRecent) && isCount(s.unreadable) && (s.pruneStopped === null || typeof s.pruneStopped === 'string') && areChanges(s.shrunk) && areChanges(s.dipped)
   && percentOrNull(s.disk?.repository) && percentOrNull(s.disk.server) && timeOrNull(s.drill?.passedAt) && typeof s.drill.lastFailed === 'boolean';
 
 /** "public.khach (1000 → 3), …": tên và hai con số. */
@@ -174,6 +193,7 @@ export function reminders(status) {
   const out = [];
   if (status.dipped.length) out.push(`Dữ liệu tụt quá nửa trong 7 ngày: ${sayChanges(status.dipped)}. Không phải do app tự dọn thì xem lại.`);
   if (status.invalidRecent && status.valid.count) out.push(`Có ${status.invalidRecent} bản hỏng tới kho trong 7 ngày qua, xen với bản tốt: có lần sao lưu hỏng giữa chừng, xem lại nhật ký của máy chủ.`);
+  if (status.unreadable) out.push(`Kho có ${status.unreadable} phiếu không đọc được. Không so được số dòng với các bản đó, nên một lần mất dữ liệu cũ có thể không bị báo; các bản đó cũng không bị tự bỏ.`);
   return out;
 }
 

@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { parseConfig } from '../core/lib/config.mjs';
 import { acceptLine, parseAccepted, readMachine } from '../core/lib/release-config.mjs';
-import { alarms, pairUp, planPrune, reminders, shrinkage, statusOf } from '../core/lib/release-judge.mjs';
+import { alarms, beforeDrops, pairUp, planPrune, reminders, shrinkage, statusOf } from '../core/lib/release-judge.mjs';
 import { watch } from '../core/lib/release-watch.mjs';
 import { CONFIG, tmpDir, write } from './helpers.mjs';
 
@@ -173,7 +173,7 @@ test('tệp trạng thái chỉ có giờ, số đếm, tên bảng; giờ là g
   const status = statusOf({ plan: k.plan(), project: 'cua-hang', now: NOW, lost, dipped, disk: { repository: 40, server: 51 } });
   assert.deepEqual(status, {
     version: 1, project: 'cua-hang', at: '2026-12-27T12:00:00.000Z',
-    valid: { count: 2, newestAt: '2026-12-26T12:01:01.000Z' }, invalid: 2, invalidRecent: 2, pruneStopped: null, shrunk: lost, dipped,
+    valid: { count: 2, newestAt: '2026-12-26T12:01:01.000Z' }, invalid: 2, invalidRecent: 2, unreadable: 0, pruneStopped: null, shrunk: lost, dipped,
     disk: { repository: 40, server: 51 }, drill: { passedAt: '2026-12-22T12:00:00.000Z', lastFailed: false },
   });
 });
@@ -218,18 +218,58 @@ test('xác nhận theo từng tên: chỉ che đúng tên đó và chỉ tới g
   assert.deepEqual(lost([copy(0, { b: 1 }), copy(0.5, { a: 5, b: 1 }), ...gone], new Map([['a', NOW - DAY]])), [{ name: 'a', was: 5, now: null }]);
 });
 
+test('★ vừa có lúc gần rỗng rồi đầy lại từ hai bản trở lên thì mất hết vẫn báo; vọt lên đúng một bản thì không', () => {
+  assert.deepEqual(lost([copy(0, { a: 0 }), copy(1, { a: 900 }), copy(2, { a: 1000 }), copy(3, { a: 0 })]), [{ name: 'a', was: 900, now: 0 }]);
+  assert.deepEqual(lost([copy(0, { a: 0 }), copy(1, { a: 900 }), copy(2, { a: 0 })]), []);
+});
+
+test('bản ngay trước mỗi lần tụt quá nửa, hay trước khi mất tên, được giữ riêng 30 ngày', () => {
+  const named = (name, ...rest) => ({ id: id(name), ...copy(...rest) });
+  const copies = [named('nay', 1, { a: 100 }), named('truoc-mat-b', 2, { a: 100, b: 1 }), named('sau', 3, { a: 100, b: 1 }), named('truoc-tut', 4, { a: 201, b: 1 }), named('dung-nua', 5, { a: 400, b: 1 }), named('qua-han', 31, { a: 9000, b: 1 })];
+  assert.deepEqual(names([...beforeDrops(copies, NOW)]), ['truoc-mat-b', 'truoc-tut']);
+  assert.deepEqual([...beforeDrops([named('moi', 0, { a: 0 }), named('it', 1, { a: 19 })], NOW)], [], 'bảng vài dòng thì không');
+});
+
+test('★ mọi lịch: ít dòng, rồi đủ dữ liệu vài ngày, rồi mất hết: 30 ngày sau vẫn còn bản đủ, và đủ từ hai ngày thì báo động ngay', () => {
+  for (let start = 0; start < 31; start += 3) {
+    for (const [full, confirmed] of [1, 2, 3, 5, 6, 7, 10].flatMap((n) => [[n, false], [n, true]])) {
+      const early = confirmed ? [1000, 1000, 1000, 0] : [0];
+      const rows = [...early, ...Array(full).fill(1001), ...Array(29).fill(0)];
+      const accepted = new Map();
+      let kept = [];
+      let alarm = null;
+      rows.forEach((n, day) => {
+        const time = NOW + (start + day) * DAY;
+        if (confirmed && day === early.length - 1) accepted.set('a', time);
+        kept.push({ name: `n${day}`, id: id(`n${day}`), arrived: time, content: { tables: { a: { rows: String(n) } }, files: { dirs: {} } } });
+        const k = store();
+        for (const c of kept) k.pair(c.name, c.arrived - 1000);
+        const copies = kept.toReversed();
+        const spare = beforeDrops(copies, time);
+        if (shrinkage(copies, accepted).lost.length) { alarm ??= day; return; }
+        const { forget } = planPrune({ snapshots: k.snapshots, arrivals: k.arrivals, keep: KEEP, project: 'cua-hang', now: time, spare });
+        kept = kept.filter((c) => !forget.includes(c.id));
+      });
+      const where = `bắt đầu ${start}, đủ ${full} ngày, ${confirmed ? 'đã xác nhận' : 'app mới'}`;
+      assert.ok(kept.some((c) => c.content.tables.a.rows === '1001'), `mất hết bản tốt: ${where}`);
+      if (full >= 2) assert.equal(alarm, early.length + full, `không báo ngay: ${where}`);
+    }
+  }
+});
+
 test('nhắc: tụt quá nửa và bản hỏng xen lẫn bản tốt được in ra mà không thành báo động', () => {
   const status = {
     version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
-    invalid: 5, invalidRecent: 2, pruneStopped: null, shrunk: [], dipped: [{ name: 'public.khach', was: 100, now: 40 }], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - DAY).toISOString(), lastFailed: false },
+    invalid: 5, invalidRecent: 2, unreadable: 3, pruneStopped: null, shrunk: [], dipped: [{ name: 'public.khach', was: 100, now: 40 }], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - DAY).toISOString(), lastFailed: false },
   };
   assert.deepEqual(alarms(status, { limits: LIMITS, project: 'cua-hang', now: NOW }), []);
   const said = reminders(status).join('\n');
   assert.match(said, /public\.khach.*100.*40/);
   assert.match(said, /2 bản.*7 ngày/);
-  assert.deepEqual(reminders({ ...status, invalidRecent: 0, dipped: [] }), []);
+  assert.match(said, /3 phiếu không đọc được/, 'phiếu hỏng thì nhắc mãi, dù cũ: không so được với bản đó');
+  assert.deepEqual(reminders({ ...status, invalidRecent: 0, unreadable: 0, dipped: [] }), []);
   assert.deepEqual(reminders(null), []);
-  assert.match(alarms({ ...status, dipped: undefined }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join(), /không đọc được/);
+  for (const missing of ['dipped', 'unreadable']) assert.match(alarms({ ...status, [missing]: undefined }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join(), /không đọc được/);
 });
 
 test('phiếu hỏng: mới thì ngừng dọn; cũ thì không làm kẹt kho, không thay chỗ bản tốt cùng ngày, và cũng không bị bỏ', () => {
@@ -242,7 +282,8 @@ test('phiếu hỏng: mới thì ngừng dọn; cũ thì không làm kẹt kho, 
   assert.equal(old.stopped, null);
   assert.deepEqual(old.forget, []);
   assert.deepEqual(names(old.valid.map((p) => p.data.id)), ['moi', 'tot']);
-  assert.equal(statusOf({ plan: old, project: 'cua-hang', now: NOW, lost: [], dipped: [], disk: {} }).invalid, 1);
+  const status = statusOf({ plan: old, project: 'cua-hang', now: NOW, lost: [], dipped: [], disk: {} });
+  assert.deepEqual([status.invalid, status.invalidRecent, status.unreadable], [1, 0, 1]);
   assert.match(plan('moi').stopped, /phiếu không đọc được/);
   assert.deepEqual(plan('moi').forget, []);
 });
@@ -250,7 +291,7 @@ test('phiếu hỏng: mới thì ngừng dọn; cũ thì không làm kẹt kho, 
 test('watch in lời nhắc mà vẫn thoát êm, và ghi lời nhắc vào tệp kết quả', async () => {
   const dir = tmpDir('nhac');
   const status = {
-    version: 1, project: 'cua-hang', at: new Date(NOW).toISOString(), valid: { count: 1, newestAt: new Date(NOW).toISOString() }, invalid: 1, invalidRecent: 1, pruneStopped: null,
+    version: 1, project: 'cua-hang', at: new Date(NOW).toISOString(), valid: { count: 1, newestAt: new Date(NOW).toISOString() }, invalid: 1, invalidRecent: 1, unreadable: 0, pruneStopped: null,
     shrunk: [], dipped: [], disk: { repository: 1, server: 1 }, drill: { passedAt: new Date(NOW).toISOString(), lastFailed: false },
   };
   write(dir, { 'tt.json': status });
@@ -264,10 +305,10 @@ test('watch in lời nhắc mà vẫn thoát êm, và ghi lời nhắc vào tệ
 
 test('tệp xác nhận: chép nguyên dòng prune in ra là được; trùng tên lấy giờ mới nhất; giờ tương lai hay dòng sai thì nêu số dòng', () => {
   const [a, b] = ['2026-12-20T00:00:00.000Z', '2026-12-21T00:00:00.000Z'];
-  const odd = 'riêng."lạ"\nthư mục # x';
+  const odd = 'riêng."lạ"\nthư mục # x\u2028y';
   const text = `\uFEFF# ghi chú\r\n\r\n${acceptLine('public.khach', Date.parse(b))}\r\n${acceptLine('public.khach', Date.parse(a))}\n  ${acceptLine(odd, Date.parse(a))}  \n`;
   assert.deepEqual(parseAccepted(text, NOW), { accepted: new Map([['public.khach', Date.parse(b)], [odd, Date.parse(a)]]), errors: [] });
-  for (const bad of ['hôm qua "a"', '2999-01-01T00:00:00.000Z "a"', `${a}`, `${a} a`, `${a} "a" "b"`, `${a} ""`, '2026-13-41T00:00:00.000Z "a"']) {
+  for (const bad of ['hôm qua "a"', '2999-01-01T00:00:00.000Z "a"', `${a}`, `${a} a`, `${a} "a" "b"`, `${a} ""`, '2026-13-41T00:00:00.000Z "a"', '2026-02-31T00:00:00.000Z "a"']) {
     const { errors } = parseAccepted(`# x\n${bad}`, NOW);
     assert.equal(errors.length, 1, bad);
     assert.match(errors[0], /dòng 2/);
@@ -277,7 +318,7 @@ test('tệp xác nhận: chép nguyên dòng prune in ra là được; trùng t�
 test('báo động khi thiếu số đo ổ đĩa, hay giờ của bản mới nhất, của lần thử nằm ở tương lai', () => {
   const good = {
     version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
-    invalid: 0, invalidRecent: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
+    invalid: 0, invalidRecent: 0, unreadable: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
   };
   const of = (change) => alarms({ ...good, ...change }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join('\n');
   const later = new Date(NOW + 5 * HOUR).toISOString();
@@ -301,7 +342,7 @@ test('tệp máy phía kho: thư mục cạnh tệp máy thắng tên ổ đĩa 
 test('báo động: ngừng sao lưu, chỉ bản hỏng là mới, trạng thái cũ, chưa thử khôi phục, ngừng dọn, tụt dòng, đầy ổ', () => {
   const good = {
     version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
-    invalid: 0, invalidRecent: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 85 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
+    invalid: 0, invalidRecent: 0, unreadable: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 85 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
   };
   const of = (change) => alarms({ ...good, ...change }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join('\n');
   assert.equal(of({}), '');
