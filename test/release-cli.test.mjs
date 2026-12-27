@@ -88,6 +88,20 @@ test('ra mắt: có khai release.backup mới đòi mục cất khóa sao lưu; 
   assert.match((await launch(repo({ 'ra-mat.md': row }))).text, /"khoa-sao-luu" không có thật/);
 });
 
+test('init: khai release.backup thì .gitignore có chỗ restore đổ tệp khách ra; không khai thì như cũ', async () => {
+  const kit = fakeKit();
+  const ignored = async (release) => {
+    const root = target({ 'package.json': packageJson({}), 'tsconfig.json': '{}', 'src/a.ts': 'x\n' });
+    await runInit({ root, sourceDir: kit, apply: true });
+    const file = path.join(root, 'harness.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...(release ? { release } : {}) }));
+    await runInit({ root, sourceDir: kit, apply: true });
+    return fs.existsSync(path.join(root, '.gitignore')) ? fs.readFileSync(path.join(root, '.gitignore'), 'utf8') : '';
+  };
+  assert.match(await ignored({ backup: {} }), /^khoi-phuc-\*\/$/m);
+  assert.doesNotMatch(await ignored(null), /khoi-phuc/);
+});
+
 test('init: repo có Postgres mà chưa khai thì nhắc và nêu điều phải hỏi chủ dự án; không có Postgres hay đã khai thì im', async () => {
   const kit = fakeKit();
   const notes = async (extra, files = {}) => (await runInit({ root: target({ 'package.json': packageJson(extra), 'tsconfig.json': '{}', 'src/a.ts': 'x\n', ...files }), sourceDir: kit })).text;
