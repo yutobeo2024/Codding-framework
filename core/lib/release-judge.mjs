@@ -1,0 +1,151 @@
+// Phần chấm của sao lưu, toàn hàm thuần: ghép bản dữ liệu với phiếu, soát giờ, chọn bản giữ, tệp trạng thái, báo động.
+// arrivals: Map(mã bản → mili giây tệp tới kho), lấy ở phía kho. Kẻ chiếm máy chủ ghi được giờ tùy ý trong bản,
+// nhưng không sửa được giờ này, nên mọi câu "mới hay cũ" đều dựa vào nó.
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+/** [tạm] Giờ ghi trong bản được lệch bao nhiêu so với giờ tới kho. */
+const MAX_SKEW = HOUR;
+/** [tạm] Bản hỏng và kết quả thử cũ nằm lại bao lâu, để người còn xem được. */
+const LINGER = 7 * DAY;
+/** [tạm] Ổ đĩa dùng quá mức này thì báo. */
+const MAX_DISK = 85;
+
+export const TAGS = { data: 'du-lieu', ticket: 'phieu', drill: 'khoi-phuc-thu', passed: 'dat', failed: 'khong-dat', of: (id) => `cua-${id}` };
+
+const short = (id) => id.slice(0, 8);
+const has = (s, tag) => (s.tags ?? []).includes(tag);
+
+/**
+ * snapshots: kết quả "restic snapshots --json". Không có arrivals (máy chủ không xem được) thì tạm dùng giờ ghi trong bản.
+ * Trả { own, valid: [{ data, ticket, arrived }] mới nhất trước, invalid, drills mới nhất trước }.
+ */
+export function pairUp(snapshots, project, arrivals = null) {
+  const at = (s) => arrivals?.get(s.id) ?? Date.parse(s.time);
+  const newest = (a, b) => at(b) - at(a);
+  const own = snapshots.filter((s) => s.hostname === project);
+  const drills = own.filter((s) => has(s, TAGS.drill)).sort(newest);
+  const tickets = own.filter((s) => has(s, TAGS.ticket)).sort((a, b) => at(a) - at(b));
+  const valid = own.filter((s) => has(s, TAGS.data)).flatMap((data) => {
+    // Phiếu tới sớm nhất: phiếu gửi thêm sau không được làm bản cũ trông như mới.
+    const ticket = tickets.find((t) => has(t, TAGS.of(data.id)));
+    return ticket ? [{ data, ticket, arrived: at(ticket) }] : [];
+  }).sort((a, b) => b.arrived - a.arrived);
+  const used = new Set([...drills, ...valid.flatMap((p) => [p.data, p.ticket])].map((s) => s.id));
+  return { own, valid, drills, invalid: own.filter((s) => !used.has(s.id)) };
+}
+
+/** Vì sao không tin được giờ của các bản; null là tin được. */
+function clockProblem(own, arrivals) {
+  const unknown = own.filter((s) => !arrivals.has(s.id));
+  if (unknown.length) return `không rõ giờ tới kho của ${unknown.length} bản: ${unknown.slice(0, 5).map((s) => short(s.id)).join(', ')}`;
+  const wrong = own.filter((s) => {
+    const late = arrivals.get(s.id) - Date.parse(s.time);
+    // Giờ ghi trong bản dữ liệu là lúc bắt đầu gửi. Thời gian gửi do máy chủ khai, chỉ nới cho bản dữ liệu: không chỗ nào dùng giờ đó để chọn.
+    const took = has(s, TAGS.data) && s.summary ? Math.max(0, Date.parse(s.summary.backup_end) - Date.parse(s.summary.backup_start)) || 0 : 0;
+    return !(late >= -MAX_SKEW && late <= MAX_SKEW + took);
+  });
+  if (!wrong.length) return null;
+  return `giờ ghi trong ${wrong.length} bản lệch quá ${MAX_SKEW / HOUR} giờ so với lúc tới kho, có thể là bản giả hoặc đồng hồ sai: ${wrong.slice(0, 5).map((s) => short(s.id)).join(', ')}`;
+}
+
+const BUCKETS = {
+  daily: (t) => Math.floor(t / DAY),
+  weekly: (t) => Math.floor((t / DAY + 3) / 7), // 1/1/1970 là thứ năm; cộng 3 để tuần bắt đầu từ thứ hai
+  monthly: (t) => new Date(t).toISOString().slice(0, 7),
+};
+
+/** Mã các bản dữ liệu được giữ: bản mới nhất của mỗi ngày, tuần, tháng có sao lưu. */
+function keptIds(valid, keep) {
+  const kept = new Set();
+  const byTime = valid.map((p) => ({ id: p.data.id, time: Date.parse(p.ticket.time) })).sort((a, b) => b.time - a.time);
+  for (const [kind, bucketOf] of Object.entries(BUCKETS)) {
+    const seen = new Set();
+    for (const { id, time } of byTime) {
+      const bucket = bucketOf(time);
+      if (seen.has(bucket)) continue;
+      if (seen.size === keep[kind]) break;
+      seen.add(bucket);
+      kept.add(id);
+    }
+  }
+  return kept;
+}
+
+/** Trả { stopped, forget, valid, invalid, drills, arrivals }. stopped khác null thì forget rỗng. */
+export function planPrune({ snapshots, arrivals, keep, project, now }) {
+  const { own, ...pairs } = pairUp(snapshots, project, arrivals);
+  const sorted = { ...pairs, arrivals };
+  const stopped = clockProblem(own, arrivals);
+  if (stopped) return { ...sorted, stopped, forget: [] };
+  const kept = keptIds(sorted.valid, keep);
+  const stale = (s) => now - arrivals.get(s.id) > LINGER;
+  const spared = new Set([sorted.drills[0], sorted.drills.find((s) => has(s, TAGS.passed))]);
+  const forget = [
+    ...sorted.valid.filter((p) => !kept.has(p.data.id)).flatMap((p) => [p.data, p.ticket]),
+    ...sorted.invalid.filter(stale),
+    ...sorted.drills.filter((s) => stale(s) && !spared.has(s)),
+  ].map((s) => s.id);
+  return { ...sorted, stopped: null, forget };
+}
+
+/** Các cặp dùng để so số dòng: những bản tới kho trong 7 ngày tính tới bản mới nhất. */
+export const recentPairs = (valid) => valid.filter((p) => valid[0].arrived - p.arrived <= LINGER);
+
+/** Tên các bảng còn dưới một nửa số dòng so với lúc nhiều nhất. tickets: nội dung phiếu, mới nhất trước. */
+export function shrunkTables(tickets) {
+  if (!tickets.length) return [];
+  const most = new Map();
+  for (const { tables } of tickets) for (const [name, { rows }] of Object.entries(tables)) most.set(name, Math.max(most.get(name) ?? 0, Number(rows)));
+  return [...most].filter(([name, n]) => Number(tickets[0].tables[name]?.rows ?? 0) * 2 < n).map(([name]) => name).sort();
+}
+
+const iso = (t) => new Date(t).toISOString();
+
+/** Tệp trạng thái: chỉ giờ, số đếm, tên bảng. plan: kết quả planPrune, trước khi dọn. */
+export function statusOf({ plan, project, now, shrunk, disk }) {
+  // Bản đã dọn không còn trong kho nữa, nên không tính.
+  const gone = new Set(plan.forget);
+  const passed = plan.drills.find((s) => has(s, TAGS.passed));
+  const at = (s) => plan.arrivals.get(s.id) ?? Date.parse(s.time);
+  return {
+    version: 1, project, at: iso(now),
+    valid: { count: plan.valid.filter((p) => !gone.has(p.data.id)).length, newestAt: plan.valid.length ? iso(plan.valid[0].arrived) : null },
+    invalid: plan.invalid.filter((s) => !gone.has(s.id)).length,
+    pruneStopped: plan.stopped, shrunk, disk,
+    drill: { passedAt: passed ? iso(at(passed)) : null, lastFailed: plan.drills.length > 0 && !has(plan.drills[0], TAGS.passed) },
+  };
+}
+
+const isTime = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const timeOrNull = (v) => v === null || isTime(v);
+const isCount = (v) => Number.isInteger(v) && v >= 0;
+const percentOrNull = (v) => v === null || (typeof v === 'number' && v >= 0);
+/** Tệp trạng thái đi qua mạng và do máy khác ghi: sai một chỗ là coi như không đọc được, chứ không đoán. */
+const readable = (s) => s !== null && typeof s === 'object' && s.version === 1 && isTime(s.at) && isCount(s.valid?.count) && timeOrNull(s.valid.newestAt)
+  && isCount(s.invalid) && (s.pruneStopped === null || typeof s.pruneStopped === 'string') && Array.isArray(s.shrunk)
+  && percentOrNull(s.disk?.repository) && percentOrNull(s.disk.server) && timeOrNull(s.drill?.passedAt) && typeof s.drill.lastFailed === 'boolean';
+
+/** Các câu báo động; rỗng là ổn. limits: release.backup của harness.json. */
+export function alarms(status, { limits, project, now }) {
+  if (!readable(status)) return ['Tệp trạng thái của kho không đọc được hoặc không đúng dạng, nên không biết sao lưu còn chạy không.'];
+  if (status.project !== project) return [`Tệp trạng thái là của dự án "${status.project}", không phải "${project}".`];
+  const age = (t) => now - Date.parse(t);
+  const hours = (t) => `${Math.floor(age(t) / HOUR)} giờ`;
+  const maxAge = limits.maxAgeHours * HOUR;
+  const out = [];
+  if (age(status.at) > maxAge) out.push(`Tệp trạng thái đã ${hours(status.at)} chưa được ghi lại: việc dọn ở phía kho ngừng chạy.`);
+  if (age(status.at) < -MAX_SKEW) out.push('Tệp trạng thái ghi giờ ở tương lai: đồng hồ của phía kho hoặc của máy này sai.');
+  const broken = status.invalid ? ` Kho có ${status.invalid} bản không hợp lệ: sao lưu có chạy nhưng hỏng giữa chừng.` : '';
+  if (!status.valid.count || !status.valid.newestAt) out.push(`Kho chưa có bản sao lưu hợp lệ nào.${broken}`);
+  else if (age(status.valid.newestAt) > maxAge) out.push(`Bản sao lưu hợp lệ mới nhất đã ${hours(status.valid.newestAt)}, hạn là ${limits.maxAgeHours} giờ.${broken}`);
+  const { passedAt, lastFailed } = status.drill;
+  if (lastFailed) out.push('Lần khôi phục thử gần nhất không đạt: bản sao lưu có thể không dùng được.');
+  if (!passedAt) out.push('Bản sao lưu chưa từng khôi phục thử thành công.');
+  else if (age(passedAt) > limits.drillDays * DAY) out.push(`Lần khôi phục thử đạt gần nhất đã ${Math.floor(age(passedAt) / DAY)} ngày, hạn là ${limits.drillDays} ngày.`);
+  if (status.pruneStopped) out.push(`Kho đang ngừng dọn: ${status.pruneStopped}.`);
+  if (status.shrunk.length) out.push(`Số dòng tụt quá nửa trong 7 ngày ở bảng: ${status.shrunk.join(', ')}.`);
+  for (const [name, percent] of [['kho', status.disk.repository], ['máy chủ', status.disk.server]]) {
+    if (percent > MAX_DISK) out.push(`Ổ đĩa của ${name} đã dùng ${percent}%, hạn là ${MAX_DISK}%.`);
+  }
+  return out;
+}

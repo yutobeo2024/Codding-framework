@@ -520,7 +520,7 @@ Ba loại bản, phân biệt bằng nhãn, `host` là `project`:
 | `phieu`, `cua-<mã bản dữ liệu>` | `phieu.json` |
 | `khoi-phuc-thu`, `dat` hoặc `khong-dat` | `ket-qua.json`: mã bản, tên bảng lệch. Không có dữ liệu khách |
 
-**Hợp lệ** là bản dữ liệu có đúng một điều: một bản phiếu chỉ tới nó. Phiếu chỉ được gửi sau khi `pg_dump` thoát 0, `pg_restore --list` đọc được tệp, và restic thoát đúng 0 (mã 3, thiếu tệp nguồn, là hỏng).
+**Hợp lệ** là bản dữ liệu có một bản phiếu chỉ tới nó. Nhiều phiếu cùng chỉ một bản thì chỉ phiếu tới kho sớm nhất có tác dụng, để phiếu gửi thêm sau không làm bản cũ trông như mới. Phiếu chỉ được gửi sau khi `pg_dump` thoát 0, `pg_restore --list` đọc được tệp, và restic thoát đúng 0 (mã 3, thiếu tệp nguồn, là hỏng).
 
 `phieu.json`: `{ version, project, backup, at, postgres, database, tables, constraints, indexes, sequences, roles, files, diskPercent }`.
 - Đếm trong một giao dịch `repeatable read` đã xuất ảnh chụp, và `pg_dump --snapshot` dùng đúng ảnh chụp đó, nên có người đang ghi vẫn khớp **[đo]**.
