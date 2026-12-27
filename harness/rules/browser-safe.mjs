@@ -4,12 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { emptyRoots, featureRoots, findTool, isSource, lineOf, rootsOf, scan, zoneOf } from '../lib/depcruise.mjs';
+import { LOCAL_SPECIFIER, emptyRoots, featureRoots, findTool, isSource, lineOf, lostImport, rootsOf, scan, zoneOf } from '../lib/depcruise.mjs';
 import { matchAny } from '../lib/glob.mjs';
 import { globEdges } from '../lib/import-glob.mjs';
 import { judge } from '../lib/known-violations.mjs';
 
 const ID = 'browser-safe';
+// Ảnh, phông trong public/ và biểu tượng do plugin sinh ra: không lần ra là chuyện thường, và không dẫn tới mã máy chủ.
+const NOT_CODE = /^~icons\/|\.(?:svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp[34]|webm|pdf|css|s[ac]ss|less)(?:\?.*)?$/i;
 
 function checkRoots(input) {
   const server = rootsOf(input.config, 'serverRoots');
@@ -43,6 +45,7 @@ export function collectBrowserUnsafe({ root, config, files, ctx }) {
   const globs = globEdges({ root, files });
   if (!hasFeatures) notes.push(...globs.notes.filter((n) => zone(n.file) !== 'server')); // có tính năng thì luật 8 đã ghi chú
   const starts = new Set(entries);
+  const lost = new Set();
   // Tệp dùng chung lấy bằng glob cũng phải quét, vì nó có thể import tiếp sang máy chủ.
   const globbed = [...globs.edges.values()].flat().map((e) => e.resolved).filter((f) => zone(f) !== 'server' && scannable(f));
   const result = scan({ root, config, tool, files: [...new Set([...entries, ...globbed])], typeImports: false });
@@ -60,7 +63,12 @@ export function collectBrowserUnsafe({ root, config, files, ctx }) {
       const queue = [{ file: from, chain: [from], first: null }];
       for (const { file, chain, first } of queue) {
         for (const edge of [...importsOf(file), ...globs.edges.get(file) ?? []]) {
-          const { resolved } = edge;
+          const { resolved, module, couldNotResolve } = edge;
+          // Có tính năng thì luật 8 đã ghi chú các import này.
+          if (!hasFeatures && couldNotResolve && LOCAL_SPECIFIER.test(module) && !NOT_CODE.test(module) && !lost.has(`${file} ${module}`)) {
+            lost.add(`${file} ${module}`);
+            notes.push(lostImport(root, file, module));
+          }
           if (seen.has(resolved)) continue;
           seen.add(resolved);
           const step = { file: resolved, chain: [...chain, resolved], first: first ?? edge };

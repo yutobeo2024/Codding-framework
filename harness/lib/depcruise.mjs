@@ -116,6 +116,9 @@ function canRead(typescript, cruiser) {
   return major < 7 || (major === 7 && minor >= 1 && (toolMajor > 18 || (toolMajor === 18 && toolMinor >= 8)));
 }
 
+/** Bản TypeScript đang cài mà chưa bản dependency-cruiser nào đọc được (7.0), hoặc null. Xét được cả khi chưa cài công cụ. */
+export const hopelessTypeScript = (root, config) => installed(root, config, 'typescript').map(versionIn).find((v) => v && !canRead(v, '18.8.0')) ?? null;
+
 /** Trả { tool } hoặc kết quả dừng sớm { status, reason }. */
 export function findTool(root, config) {
   const tools = installed(root, config, 'dependency-cruiser');
@@ -164,6 +167,19 @@ function groupByTsConfig(root, config, files) {
   return [...groups].map(([tsConfig, list]) => ({ tsConfig, files: list }));
 }
 
+/** Tệp .d.ts chỉ khai kiểu, không dẫn tới code nào. */
+const isTypeScript = (p) => /\.(?:[cm]?ts|tsx)$/.test(p) && !/\.d\.[cm]?ts$/.test(p);
+
+/** Module này import một tệp TypeScript của repo, kể cả khi viết không đuôi nên công cụ không lần ra. */
+function leadsToTypeScript(root, { source, dependencies }) {
+  return dependencies.some(({ module, resolved, couldNotResolve }) => {
+    if (!couldNotResolve) return isTypeScript(resolved) && !resolved.includes('node_modules/');
+    if (!module.startsWith('.')) return false;
+    const at = path.join(root, path.dirname(source), module);
+    return ['', '.ts', '.tsx', '.mts', '/index.ts', '/index.tsx'].some((end) => isTypeScript(at + end) && fs.existsSync(at + end));
+  });
+}
+
 /**
  * Quét files. typeImports: có tính "import type" hay không (luật 8 có, luật 9 không).
  * Trả { groups: [{ files, graph }] }, graph là Map(tệp -> dependencies), hoặc { status, reason } khi công cụ
@@ -194,13 +210,13 @@ export function scan({ root, config, tool, files, typeImports }) {
   });
   if (r.code !== 0) throw new Error(`dependency-cruiser lỗi: ${(r.stderr || r.error?.message || '').trim().slice(0, 800)}`);
   const result = JSON.parse(r.stdout);
-  // Tệp đầu vào toàn .jsx vẫn có thể import .ts: repo có cài TypeScript mà công cụ không dùng được thì đường đi bị đứt.
+  // Tệp đầu vào toàn .jsx vẫn có thể import .ts, và Vite chạy được .ts mà không cần gói typescript: đường đi bị đứt ở đó.
   const [compiler] = installed(root, config, 'typescript');
-  if (!result.typescript && (compiler || files.some((f) => /\.([cm]?ts|tsx)$/.test(f)))) {
+  if (!result.typescript && (compiler || files.some(isTypeScript) || result.scans.flat().some((m) => leadsToTypeScript(root, m)))) {
     return {
       status: 'unchecked',
       reason: compiler
-        ? `dependency-cruiser ${manifest.version} không dùng được TypeScript ${versionIn(compiler)} đang có trong repo. Cài lại thư viện cho đủ (không dùng --omit=optional); vẫn vậy thì nâng lên dependency-cruiser@18`
+        ? `dependency-cruiser ${manifest.version} không dùng được TypeScript ${versionIn(compiler)} đang có trong repo. Cài lại thư viện cho đủ (không dùng --omit=optional). Repo nhiều package thì cài typescript ở cùng package với dependency-cruiser. Công cụ cũ hơn 18.8 thì nâng lên dependency-cruiser@18`
         : 'repo có tệp TypeScript mà chưa cài gói typescript; cài TypeScript 6 (~6.0), hoặc từ 7.1 với dependency-cruiser@18',
     };
   }
@@ -212,6 +228,10 @@ export function scan({ root, config, tool, files, typeImports }) {
     })),
   };
 }
+
+/** Import không lần ra được mà trông như trỏ vào chính repo. Gói npm thiếu thì phép kiểm kiểu đã báo. */
+export const LOCAL_SPECIFIER = /^(?:\.{0,2}\/|[@~#]\/|[~#])/;
+export const lostImport = (root, file, module) => ({ file, line: lineOf(root, file, module), message: `không lần ra "${module}" trỏ tới đâu nên chưa kiểm được import này` });
 
 /** Dòng đầu tiên có ghi đúng tên module đang import. */
 export function lineOf(root, file, specifier) {

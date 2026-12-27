@@ -4,6 +4,7 @@ import { matchAny } from '../lib/glob.mjs';
 import { GUARD_PATTERNS } from '../lib/guard-patterns.mjs';
 import { declaredFiles } from '../lib/heavy.mjs';
 import { RECORD_FILE, kitFileCheck } from '../lib/installed.mjs';
+import { KNOWN_FILE } from '../lib/known-violations.mjs';
 import { guardedParts } from '../lib/package-guard.mjs';
 import { packageDir } from '../lib/packages.mjs';
 
@@ -98,13 +99,14 @@ function firstInstall(ctx) {
   const added = ctx.changes.filter((c) => c.status === 'A' && c.path.startsWith('harness/'));
   if (!added.length || ctx.baseFiles().some((p) => p.startsWith('harness/'))) return { kit: new Set() };
   const isKitFile = kitFileCheck(ctx);
-  const own = added.filter((c) => isKitFile(c.path));
+  // Danh sách vi phạm cũ do repo mà có, không phải máy kiểm: bản ghi có kê nó thì vẫn phải hiện riêng.
+  const own = added.filter((c) => c.path !== KNOWN_FILE && isKitFile(c.path));
   if (!own.length) return { kit: new Set() };
   return {
     kit: new Set(own.map((c) => c.path)),
     note: {
       file: 'harness/',
-      message: `cài lần đầu, thêm ${own.length} tệp máy kiểm, khớp mã băm trong ${RECORD_FILE}. Máy không biết chúng có đúng bản gốc không; muốn chắc thì chạy lại init từ kho bộ khung (không --apply), nó không đòi ghi tệp nào trong harness/ là đúng`,
+      message: `cài lần đầu, thêm ${own.length} tệp máy kiểm, khớp mã băm trong ${RECORD_FILE}. Máy không biết chúng có đúng bản gốc không; muốn chắc thì chạy lại init từ kho bộ khung (không --apply), nó không đòi thêm, sửa hay xóa tệp nào trong harness/ là đúng`,
     },
   };
 }

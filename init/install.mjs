@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_MAX_LINES, EVIDENCE_DIR, parseConfig } from '../core/lib/config.mjs';
-import { findTool } from '../core/lib/depcruise.mjs';
+import { findTool, hopelessTypeScript } from '../core/lib/depcruise.mjs';
 import { git } from '../core/lib/git.mjs';
 import { RECORD_FILE } from '../core/lib/installed.mjs';
 import { runFile } from '../core/lib/run.mjs';
@@ -55,6 +55,12 @@ function chooseExample(root, facts, kit) {
 }
 
 const cannotScan = (why) => `${why}. Trên CI, ranh giới chưa quét được tính là đỏ, nên cài lúc này thì PR nào cũng đỏ. Xử lý xong thì chạy lại init. Chưa xử lý được thì tự viết harness.json và để trống featureRoots, browserRoots, serverRoots, rồi chạy lại: khi đó ranh giới chưa được kiểm`;
+
+/** Chưa cài công cụ quét nhưng đã biết cài vào cũng không đọc được: nói ngay, không đợi tới CI. */
+function unfitTypeScript(root, config) {
+  const version = hopelessTypeScript(root, config);
+  return version && `chưa bản dependency-cruiser nào đọc được TypeScript ${version}. Đổi sang TypeScript 6 (~6.0), hoặc từ 7.1`;
+}
 
 /** Đo vi phạm ranh giới có từ trước rồi đưa vào kế hoạch. Trả các thư mục đã đo, để lưu vào installed.json. */
 async function knownViolations(root, kit, facts, config, plan, record) {
@@ -221,8 +227,8 @@ export async function planInstall(root, kit) {
     // Nhưng công cụ đã cài mà không hợp phiên bản thì vẫn phải dừng. Chưa cài thì đã có dòng nhắc cài ở trên.
     if (!example.reason) {
       measured = rootsOf(plan.config);
-      const { reason } = hasScanner(root, plan.config) ? findTool(root, plan.config) : {};
-      if (reason) plan.blockers.push(cannotScan(reason));
+      const { reason } = hasScanner(root, plan.config) ? findTool(root, plan.config) : { reason: unfitTypeScript(root, plan.config) };
+      if (reason) plan.blockers.push(`${cannotScan(reason)}. Khi đó tính năng mẫu cũng không được chép, nên bỏ luôn các mục exampleFeature, evidence, heavy, migrations trong bản in kèm theo`);
     } else if (!plan.blockers.length) measured = await knownViolations(root, kit, facts, plan.config, plan, null);
   } else {
     const { config, errors } = parseConfig(currentText);
