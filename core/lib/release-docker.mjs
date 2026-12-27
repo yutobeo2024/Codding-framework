@@ -41,7 +41,8 @@ export function serviceFile(address, platform) {
   const { host, args } = route(url.hostname, platform);
   const fields = { host, port: url.port || '5432', user, password, dbname, sslmode: url.searchParams.get('sslmode') };
   if (Object.values(fields).some((v) => /[\r\n\0]/.test(v ?? ''))) bad('có ký tự xuống dòng');
-  return { args, dbname, text: `[harness]\n${Object.entries(fields).filter(([, v]) => v).map(([k, v]) => `${k}=${v}\n`).join('')}` };
+  const dropped = [...new Set(url.searchParams.keys())].filter((k) => k !== 'sslmode').map((k) => (/^\w{1,40}$/.test(k) ? k : 'một tham số tên lạ'));
+  return { args, dbname, dropped, text: `[harness]\n${Object.entries(fields).filter(([, v]) => v).map(([k, v]) => `${k}=${v}\n`).join('')}` };
 }
 
 export function repositoryAddress(address, platform) {
@@ -56,10 +57,17 @@ export function repositoryAddress(address, platform) {
 /** source không có dấu gạch chéo là ổ đĩa ảo của Docker. Dùng --mount: khác với -v, nguồn không có thì báo lỗi chứ không tự tạo. */
 export function mount(source, target, { write = false } = {}) {
   const type = /[\\/]/.test(source) ? 'bind' : 'volume';
-  return ['--mount', `type=${type},"source=${source.replaceAll('"', '""')}",target=${target}${write ? '' : ',readonly'}`];
+  const quoted = (field) => `"${field.replaceAll('"', '""')}"`;
+  const to = `target=${target}`;
+  return ['--mount', `type=${type},${quoted(`source=${source}`)},${/[",]/.test(to) ? quoted(to) : to}${write ? '' : ',readonly'}`];
 }
 
 const PREFIX = `harness-sl-${randomBytes(4).toString('hex')}`;
+/** Tên các container đang chạy mà lần chạy khác tạo. Không hỏi được Docker thì coi như không có: bước sau sẽ báo Docker hỏng. */
+export function boxesOfOthers() {
+  const r = spawnSync('docker', ['ps', '--filter', 'name=harness-sl-', '--format', '{{.Names}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  return (r.stdout ?? '').split('\n').map((n) => n.trim()).filter((n) => n && !n.startsWith(PREFIX));
+}
 let made = 0;
 const running = new Set();
 
@@ -125,8 +133,10 @@ export async function box(image, { args = [], command = [] } = {}) {
   await mustDocker('docker', ['run', '--rm', '-d', '--name', name, ...args, image, ...command]);
   return (cmd) => ['exec', '-i', name, ...cmd];
 }
-/** Hộp công cụ chỉ ngồi chờ lệnh. Tự hết sau một ngày, phòng khi tiến trình này bị giết ngang không kịp dừng nó. */
-export const toolBox = (image, args) => box(image, { args: [...args, '--entrypoint', 'sleep'], command: ['86400'] });
+/** Giây. Mọi container tự tắt sau một ngày, phòng khi tiến trình này bị giết ngang không kịp dừng nó. */
+export const LIFE = 86_400;
+/** Hộp công cụ chỉ ngồi chờ lệnh. */
+export const toolBox = (image, args) => box(image, { args: [...args, '--entrypoint', 'sleep'], command: [String(LIFE)] });
 
 /** Dừng mọi container của lần chạy này; dữ liệu trong đó mất theo. Đồng bộ, để gọi được cả khi bị ngắt giữa chừng. */
 export function stopAll() {

@@ -16,7 +16,7 @@ export const TASKS = Object.keys(NEEDS);
 
 const SECRET_FILES = ['databaseUrlFile', 'repositoryUrlFile', 'passwordFile'];
 const FOLDERS = ['filesRoot', 'workDir'];
-const FIELDS = ['project', 'repositoryPath', 'status', 'postgresImage', ...SECRET_FILES, ...FOLDERS];
+const FIELDS = ['project', 'repositoryPath', 'status', 'postgresImage', 'shrinkAcceptedAt', ...SECRET_FILES, ...FOLDERS];
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 /** Tên ổ đĩa ảo của Docker: không có dấu gạch chéo nào. */
 const isVolume = (v) => /^[A-Za-z0-9][\w.-]+$/.test(v);
@@ -55,6 +55,9 @@ export function readMachine(file, task, root) {
   }
   if (raw.project && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(raw.project)) bad('project', 'chỉ gồm chữ thường không dấu, số và gạch nối, ví dụ "cua-hang"');
   if (raw.postgresImage && !/^[\w./:-]+@sha256:[0-9a-f]{64}$/.test(raw.postgresImage)) bad('postgresImage', 'phải ghim kèm @sha256:<mã>');
+  const accepted = raw.shrinkAcceptedAt;
+  // Giờ ở tương lai sẽ tắt hẳn phép so tụt dữ liệu, kể cả cho những lần tụt chưa xảy ra.
+  if (accepted && !(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(accepted) && Date.parse(accepted) <= Date.now())) bad('shrinkAcceptedAt', 'phải là một giờ đã qua, chép đúng giờ mà prune in ra');
   const isWeb = /^[a-z][a-z0-9+.-]+:\/\//i.test(raw.status ?? '');
   if (isWeb && (task !== 'watch' || !isPlainWeb(raw.status))) bad('status', 'chỉ watch dùng được địa chỉ web, phải là https:// và không kèm mật khẩu hay tham số');
 
@@ -63,7 +66,8 @@ export function readMachine(file, task, root) {
   const machine = { ...raw, file: path.resolve(file), filesRoot: root, workDir: os.tmpdir() };
   for (const f of [...SECRET_FILES, ...FOLDERS]) if (raw[f]) machine[f] = abs(raw[f]);
   if (raw.status && !isWeb) machine.status = abs(raw.status);
-  if (raw.repositoryPath && !isVolume(raw.repositoryPath)) machine.repositoryPath = abs(raw.repositoryPath);
+  // Chỉ là một tên mà cạnh tệp máy có thư mục đó thì hiểu là thư mục; không thì Docker sẽ lẳng lặng tạo một ổ đĩa ảo rỗng.
+  if (raw.repositoryPath && (!isVolume(raw.repositoryPath) || fs.existsSync(abs(raw.repositoryPath)))) machine.repositoryPath = abs(raw.repositoryPath);
   for (const f of SECRET_FILES.filter((x) => machine[x] && NEEDS[task].flat().includes(x))) {
     const problem = secretFileProblem(machine[f]);
     if (problem) bad(f, problem);

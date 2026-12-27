@@ -14,10 +14,44 @@ export const INSIDE = '/sao-luu';
 
 const parse = (text, what) => { try { return JSON.parse(text); } catch { throw new ReleaseError(`${what}: nội dung không phải JSON`); } };
 
-/** secrets: thư mục tạm quyền hạn chế của lần chạy này. local: dùng thẳng thư mục kho, chỉ ở phía kho. args: thư mục gắn thêm. */
-export async function openStore(machine, secrets, { local = !machine.repositoryUrlFile, args: extra = [] } = {}) {
+/** Chủ của thư mục kho trên Linux; null là không cần đổi người chạy. Ổ đĩa ảo thì rest-server cũng ở trong container nên không lệch. */
+export function ownerOf(repositoryPath, platform = process.platform) {
+  if (platform !== 'linux' || !path.isAbsolute(repositoryPath)) return null;
+  const { uid, gid } = fs.statSync(repositoryPath);
+  return { uid, gid };
+}
+
+/** Khóa mà chủ của kho đọc được: tệp khóa thường chỉ tài khoản đang chạy việc này đọc được. */
+function keyFor(owner, file, secrets) {
+  if (process.getuid() === owner.uid) return file;
+  const copy = path.join(secrets, 'khoa-kho');
+  fs.copyFileSync(file, copy);
+  fs.chmodSync(copy, 0o600);
+  try { fs.chownSync(copy, owner.uid, owner.gid); } catch { throw new ReleaseError('repositoryPath thuộc tài khoản khác; chạy việc này bằng chính tài khoản đó hoặc root'); }
+  return copy;
+}
+
+/** Đọc kết quả "restic backup --json". Chỉ mã thoát đúng 0 mới là xong: mã 3 vẫn để lại một bản thiếu tệp trong kho. */
+export function readSent(r) {
+  if (r.code !== 0) throw new ReleaseError(r.code === 3 ? 'restic: có tệp nguồn không đọc được, nên bản này thiếu và không được tính là hợp lệ' : explain('restic', r));
+  const last = r.stdout.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m?.message_type === 'summary');
+  if (!FULL_ID.test(last?.snapshot_id ?? '')) throw new ReleaseError('restic: gửi xong mà không báo mã bản');
+  return { id: last.snapshot_id, files: last.total_files_processed };
+}
+
+/** Một dòng lệnh trên Windows dài tối đa 32.767 ký tự, mỗi mã dài 64. */
+export const forgetBatches = (ids, size = 200) => Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, (i + 1) * size));
+
+/**
+ * secrets: thư mục tạm quyền hạn chế của lần chạy này. local: dùng thẳng thư mục kho, chỉ ở phía kho. args: thư mục gắn thêm.
+ * writes: việc này có để lại tệp trong kho; khi đó chạy bằng chủ của kho, để rest-server còn đọc được tệp mới.
+ */
+export async function openStore(machine, secrets, { local = !machine.repositoryUrlFile, args: extra = [], writes = true } = {}) {
+  const owner = local && writes ? ownerOf(machine.repositoryPath) : null;
+  const key = owner ? keyFor(owner, machine.passwordFile, secrets) : machine.passwordFile;
   // Gửi lâu mà restic in tiến độ liên tục thì đầu ra phình mãi; một phút một dòng là đủ.
-  const options = [...mount(machine.passwordFile, '/bi-mat/khoa'), '-e', 'RESTIC_PASSWORD_FILE=/bi-mat/khoa', '-e', 'RESTIC_PROGRESS_FPS=0.016', ...extra];
+  const options = [...mount(key, '/bi-mat/khoa'), '-e', 'RESTIC_PASSWORD_FILE=/bi-mat/khoa', '-e', 'RESTIC_PROGRESS_FPS=0.016', ...extra];
+  if (owner) options.push('--user', `${owner.uid}:${owner.gid}`);
   if (local) options.push('--network', 'none', ...mount(machine.repositoryPath, '/kho', { write: true }), '-e', 'RESTIC_REPOSITORY=/kho');
   else {
     const { text, args } = repositoryAddress(fs.readFileSync(machine.repositoryUrlFile, 'utf8'));
@@ -30,17 +64,18 @@ export async function openStore(machine, secrets, { local = !machine.repositoryU
   const shell = (script, ...params) => inBox(['sh', '-c', script, 'sh', ...params]);
   const { project } = machine;
 
-  /** Gửi một bản. Chỉ mã thoát đúng 0 mới là xong: mã 3 vẫn để lại một bản thiếu tệp trong kho. */
-  async function send(tags, source, input) {
-    const r = await docker(restic(['backup', '--json', '--host', project, ...tags.flatMap((t) => ['--tag', t]), ...source]), { input });
-    if (r.code !== 0) throw new ReleaseError(r.code === 3 ? 'restic: có tệp nguồn không đọc được, nên bản này thiếu và không được tính là hợp lệ' : explain('restic', r));
-    const last = r.stdout.trim().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((m) => m?.message_type === 'summary');
-    if (!FULL_ID.test(last?.snapshot_id ?? '')) throw new ReleaseError('restic: gửi xong mà không báo mã bản');
-    return { id: last.snapshot_id, files: last.total_files_processed };
-  }
+  const send = async (tags, source, input) => readSent(await docker(restic(['backup', '--json', '--host', project, ...tags.flatMap((t) => ['--tag', t]), ...source]), { input }));
 
   return {
-    ping: () => mustDocker('restic', restic(['cat', 'config']), { timeoutMs: ASK_MS }),
+    /**
+     * Đếm liên kết, tệp và byte của một thư mục tệp đã gắn vào INSIDE. Hỏi trong container vì đó đúng là thứ restic sẽ thấy,
+     * và tài khoản chạy việc này có thể không đọc được thư mục của app.
+     */
+    async scan(folder) {
+      const script = 'cd "$1" && find . -type l | wc -l && find . ! -type d ! -type l | wc -l && find . -type f -exec stat -c %s {} + | awk \'{ s += $1 } END { printf "%.0f\\n", s }\'';
+      const [links, count, bytes] = (await mustDocker('restic', shell(script, `${INSIDE}/files/${folder}`))).trim().split('\n').map(Number);
+      return { links, count, bytes };
+    },
     /** Gửi thứ đã gắn vào INSIDE lúc mở kho. */
     sendFolder: () => send([TAGS.data], [INSIDE]),
     sendJson: (tags, name, value) => send(tags, ['--stdin', '--stdin-filename', name], JSON.stringify(value)),
@@ -59,8 +94,8 @@ export async function openStore(machine, secrets, { local = !machine.repositoryU
     restoreFiles: (id, target) => mustDocker('restic', restic(['restore', `${id}:${INSIDE}/files`, '--target', target])),
     /** Lấy mọi tệp ra trong chính container rồi đếm: restic kiểm mã từng khúc khi lấy, và tệp của khách mất theo container. */
     async countFiles(id) {
-      await this.restoreFiles(id, '/tam');
-      return Number(await mustDocker('restic', shell('find /tam ! -type d | wc -l')));
+      await this.restoreFiles(id, '/tmp/tam'); // /tmp: chỗ duy nhất ghi được khi container không chạy bằng root
+      return Number(await mustDocker('restic', shell('find /tmp/tam ! -type d | wc -l')));
     },
     /** Chỉ ở phía kho: giờ từng bản tới, và ổ đĩa của kho đã dùng bao nhiêu phần trăm. */
     async arrivals() {
@@ -70,7 +105,8 @@ export async function openStore(machine, secrets, { local = !machine.repositoryU
     },
     async forget(ids) {
       if (!ids.every((id) => FULL_ID.test(id))) throw new ReleaseError('mã bản sai dạng, không dọn');
-      if (ids.length) await mustDocker('restic', restic(['forget', '--prune', ...ids]));
+      for (const batch of forgetBatches(ids)) await mustDocker('restic', restic(['forget', ...batch]));
+      if (ids.length) await mustDocker('restic', restic(['prune']));
     },
   };
 }

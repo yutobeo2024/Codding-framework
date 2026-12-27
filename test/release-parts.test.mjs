@@ -1,10 +1,16 @@
 // Các mảnh thuần của sao lưu: đường tới máy chủ từ container, tệp dịch vụ của libpq, dịch lỗi, vai trò, đối chiếu phiếu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
+import * as count from '../core/lib/release-count.mjs';
 import { compareCounts, createDatabaseSql, missingRoles, settingsSql } from '../core/lib/release-count.mjs';
 import { mount, postgresImage, repositoryAddress, route, serviceFile } from '../core/lib/release-docker.mjs';
 import { explain, explainPg } from '../core/lib/release-errors.mjs';
+import { drillNeed } from '../core/lib/release-restore.mjs';
+import { forgetBatches, ownerOf, readSent } from '../core/lib/release-store.mjs';
+import { cleanUp } from '../core/release.mjs';
+import { tmpDir } from './helpers.mjs';
 
 const SECRET = ['mat', 'khau', 'gia'].join('-');
 
@@ -81,6 +87,66 @@ test('vai trò: chỉ tạo vai trò chưa có, không đổi quyền của vai 
   assert.equal(missingRoles(dump, ['postgres', 'app']), [
     '\\restrict abc', 'SET client_encoding = \'UTF8\';', 'CREATE ROLE "Tên ""lạ""";', 'ALTER ROLE "Tên ""lạ""" WITH NOSUPERUSER LOGIN;', 'GRANT nhom TO "Tên ""lạ""";', '\\unrestrict abc', '',
   ].join('\n'));
+});
+
+test('nhóm vừa được tạo thì giữ cả dòng cấp nhóm cho tài khoản đã có; quyền theo nhóm còn thiếu thì kê ra', () => {
+  const dump = ['CREATE ROLE nhom;', 'CREATE ROLE cu;', 'CREATE ROLE app;', 'GRANT nhom TO app GRANTED BY postgres;', 'GRANT cu TO app WITH INHERIT TRUE GRANTED BY postgres;', ''].join('\n');
+  assert.equal(count.missingRoles(dump, ['postgres', 'app', 'cu']), ['CREATE ROLE nhom;', 'GRANT nhom TO app;', ''].join('\n'));
+  assert.deepEqual(count.lackingGrants(dump, [['nhom', 'app']]), ['cu cho app']);
+  assert.deepEqual(count.lackingGrants(dump, [['nhom', 'app'], ['cu', 'app']]), []);
+});
+
+test('tên mới của cơ sở dữ liệu: không quá 63 byte, không cắt giữa một chữ, luôn khác tên đang dùng', () => {
+  const stamp = '20261227010203';
+  assert.equal(count.siblingName('app', 'kp', stamp), 'app_kp_20261227010203');
+  for (const name of ['ầ'.repeat(21), 'a'.repeat(63), `a${'😀'.repeat(15)}`]) {
+    const made = count.siblingName(name, 'cu', stamp);
+    assert.ok(Buffer.byteLength(made) <= 63, made);
+    assert.ok(made.endsWith(`_cu_${stamp}`) && !made.includes('\ufffd') && made.isWellFormed(), made);
+  }
+});
+
+test('đích gắn có dấu phẩy cũng là một trường; tham số địa chỉ không dùng tới thì nêu tên, không nêu giá trị', () => {
+  assert.deepEqual(mount('/a', '/b, c'), ['--mount', 'type=bind,"source=/a","target=/b, c",readonly']);
+  const { dropped } = serviceFile(`postgres://a:b@db.invalid/x?sslmode=verify-full&sslrootcert=/${SECRET}&schema=public`, 'linux');
+  assert.deepEqual(dropped, ['sslrootcert', 'schema']);
+  assert.deepEqual(serviceFile('postgres://a:b@db.invalid/x', 'linux').dropped, []);
+});
+
+test('gửi một bản: chỉ mã thoát 0 là xong; mã 3 có báo mã bản vẫn là hỏng', () => {
+  const id = 'a'.repeat(64);
+  const stdout = `{"message_type":"status"}\n${JSON.stringify({ message_type: 'summary', snapshot_id: id, total_files_processed: 6 })}\n`;
+  assert.deepEqual(readSent({ code: 0, stdout, stderr: '' }), { id, files: 6 });
+  assert.throws(() => readSent({ code: 3, stdout, stderr: '' }), /không đọc được/);
+  assert.throws(() => readSent({ code: 1, stdout, stderr: '' }), /mã thoát 1/);
+  assert.throws(() => readSent({ code: 0, stdout: '', stderr: '' }), /không báo mã/);
+});
+
+test('dọn nhiều bản: chia thành các lệnh ngắn hơn trần dòng lệnh của Windows, không sót bản nào', () => {
+  const ids = Array.from({ length: 770 }, (_, i) => i.toString(16).padStart(64, '0'));
+  const batches = forgetBatches(ids);
+  assert.deepEqual(batches.flat(), ids);
+  assert.ok(batches.every((b) => b.join(' ').length < 20_000));
+  assert.deepEqual(forgetBatches([]), []);
+});
+
+test('chỗ trống khôi phục thử cần: hai lần cỡ cơ sở dữ liệu cộng byte của mọi thư mục tệp', () => {
+  assert.equal(drillNeed({ database: { bytes: '1000' }, files: { count: 3, dirs: { a: { count: 1, bytes: 7 }, b: { count: 2, bytes: 5 } } } }), 2012);
+});
+
+test('thư mục kho trên Linux: container chạy bằng chủ của thư mục; ổ đĩa ảo và máy khác thì không', () => {
+  const dir = tmpDir('kho');
+  const { uid, gid } = fs.statSync(dir);
+  assert.deepEqual(ownerOf(dir, 'linux'), { uid, gid });
+  assert.equal(ownerOf(dir, 'win32'), null);
+  assert.equal(ownerOf('kho_1', 'linux'), null);
+});
+
+test('dọn thư mục tạm không được: nêu đường dẫn, không báo xong', (t) => {
+  const said = t.mock.method(console, 'error', () => {});
+  assert.equal(cleanUp({ dir: '/tam/harness-sl-1', drop: () => { throw new Error('bận'); } }), false);
+  assert.match(said.mock.calls[0].arguments[0], /chưa mã hóa.*\/tam\/harness-sl-1/);
+  assert.equal(cleanUp({ dir: '/tam/x', drop: () => {} }), true);
 });
 
 test('dựng cơ sở dữ liệu mới giống cái cũ: chủ sở hữu, bảng mã, thiết lập riêng', () => {

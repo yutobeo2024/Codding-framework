@@ -16,12 +16,18 @@ const USER = "n.nspname <> 'information_schema' and n.nspname not like 'pg\\_%'"
 const NOT_EXTENSION = "not exists (select 1 from pg_depend e where e.classid = 'pg_class'::regclass and e.objid = c.oid and e.deptype = 'e')";
 const ON_TABLE = `join pg_class c on c.oid = %s join pg_namespace n on n.oid = c.relnamespace where ${USER} and ${NOT_EXTENSION}`;
 
-const TABLES = `select coalesce(jsonb_agg(jsonb_build_array(n.nspname, c.relname) order by n.nspname, c.relname), '[]')::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and ${USER} and ${NOT_EXTENSION}`;
+const tablesOf = (kinds) => `select coalesce(jsonb_agg(jsonb_build_array(n.nspname, c.relname) order by n.nspname, c.relname), '[]')::text from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in (${kinds}) and ${USER} and ${NOT_EXTENSION}`;
+const TABLES = tablesOf("'r'");
+/** Các bảng phải khóa trước khi chụp: cả bảng mẹ của bảng chia phần, tuy nó không có dòng nào để đếm. */
+export const LOCKABLE = tablesOf("'r', 'p'");
 const ROLES = "select coalesce(jsonb_agg(rolname order by rolname), '[]')::text from pg_roles where rolname not like 'pg\\_%'";
+const GRANTS = "select coalesce(jsonb_agg(jsonb_build_array(g.rolname, m.rolname)), '[]')::text from pg_auth_members a join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member";
 const TOTALS = [
   `select to_jsonb(count(*))::text from pg_constraint k ${ON_TABLE.replace('%s', 'k.conrelid')} and k.contype <> 'n'`, // bản 18 ghi not null thành ràng buộc
-  `select to_jsonb(count(*))::text from pg_index i ${ON_TABLE.replace('%s', 'i.indrelid')}`,
-  `select coalesce(jsonb_object_agg(schemaname || '.' || sequencename, jsonb_build_object('last', last_value::text, 'up', increment_by > 0)), '{}')::text from pg_sequences n where ${USER.replaceAll('nspname', 'schemaname')}`,
+  // pg_dump bỏ chỉ mục hỏng (dựng dở), nhưng vẫn ghi chỉ mục của bảng mẹ chia phần dù chưa đủ phần.
+  `select to_jsonb(count(*))::text from pg_index i ${ON_TABLE.replace('%s', 'i.indrelid')} and (i.indisvalid or c.relkind = 'p')`,
+  `select coalesce(jsonb_object_agg(s.schemaname || '.' || s.sequencename, jsonb_build_object('last', s.last_value::text, 'up', s.increment_by > 0)), '{}')::text from pg_sequences s join pg_namespace n on n.nspname = s.schemaname join pg_class c on c.relnamespace = n.oid and c.relname = s.sequencename where ${USER} and ${NOT_EXTENSION}`,
+  'select to_jsonb(count(*))::text from pg_largeobject_metadata',
   ROLES,
 ];
 // Tên cột về locale đổi theo số bản, nên đọc qua to_jsonb.
@@ -31,19 +37,23 @@ const DATABASE = `select jsonb_build_object('name', d.datname, 'encoding', pg_en
   from pg_database d where d.datname = current_database()`.replace(/\s+/g, ' ');
 
 /** Băm từng dòng rồi cộng: không phụ thuộc thứ tự, không ghép cả bảng thành một chuỗi. row(x.*) để không nhầm với cột tên x. */
-const tableSql = ([schema, table]) => `select jsonb_build_object('rows', count(*)::text, 'hash', coalesce(sum(('x' || substr(md5(row(x.*)::text), 1, 16))::bit(64)::bigint), 0)::text)::text from only ${ident(schema)}.${ident(table)} x`;
+const tableSql = (table) => `select jsonb_build_object('rows', count(*)::text, 'hash', coalesce(sum(('x' || substr(md5(row(x.*)::text), 1, 16))::bit(64)::bigint), 0)::text)::text from only ${fullName(table)} x`;
+const fullName = (table) => table.map(ident).join('.');
+export const lockSql = (tables) => `lock table ${tables.map((t) => `only ${fullName(t)}`).join(', ')} in access share mode`;
 
 /**
  * ask: (danh sách câu lệnh) → danh sách giá trị đã đọc từ JSON, trong một phiên đã chạy SESSION.
  * Đọc sequence trước khi đếm và trước pg_dump: nó không nằm trong ảnh chụp nên bản sao lưu chỉ có thể lớn hơn.
  */
 export async function countAll(ask) {
-  const [constraints, indexes, sequences, roles, tables] = await ask([...TOTALS, TABLES]);
+  const [constraints, indexes, sequences, largeObjects, roles, tables] = await ask([...TOTALS, TABLES]);
   const counted = tables.length ? await ask(tables.map(tableSql)) : [];
-  return { tables: Object.fromEntries(tables.map((t, i) => [t.join('.'), counted[i]])), constraints, indexes, sequences, roles };
+  return { tables: Object.fromEntries(tables.map((t, i) => [t.join('.'), counted[i]])), constraints, indexes, sequences, largeObjects, roles };
 }
 export const readDatabase = async (ask) => (await ask([DATABASE]))[0];
 export const readRoles = async (ask) => (await ask([ROLES]))[0];
+/** Các cặp [nhóm, thành viên] đang có. */
+export const readGrants = async (ask) => (await ask([GRANTS]))[0];
 
 /** want: phiếu. got: bản khôi phục. Trả các câu nêu chỗ lệch, chỉ gồm tên và số đếm; rỗng là khớp. */
 export function compareCounts(want, got) {
@@ -55,7 +65,7 @@ export function compareCounts(want, got) {
     else if (g.hash !== w.hash) out.push(`bảng ${name}: đủ số dòng nhưng nội dung khác`);
   }
   for (const name of Object.keys(got.tables)) if (!want.tables[name]) out.push(`bảng ${name}: không có trong phiếu`);
-  for (const [key, label] of [['constraints', 'ràng buộc'], ['indexes', 'chỉ mục']]) if (got[key] !== want[key]) out.push(`${label}: ${got[key]}, phiếu ghi ${want[key]}`);
+  for (const [key, label] of [['constraints', 'ràng buộc'], ['indexes', 'chỉ mục'], ['largeObjects', 'large object']]) if (got[key] !== want[key]) out.push(`${label}: ${got[key]}, phiếu ghi ${want[key]}`);
   for (const [name, { last, up }] of Object.entries(want.sequences)) {
     const now = got.sequences[name];
     const behind = now && last !== null && (now.last === null || (up ? BigInt(now.last) < BigInt(last) : BigInt(now.last) > BigInt(last)));
@@ -87,11 +97,33 @@ export function settingsSql(name, { settings }) {
 
 const ROLE = '("(?:[^"]|"")+"|[^\\s;]+)';
 const bare = (name) => (name.startsWith('"') ? name.slice(1, -1).replaceAll('""', '"') : name);
-/** Bỏ khỏi kết quả pg_dumpall mọi dòng nói về vai trò đã có; bỏ cả "GRANTED BY", vì người cấp có thể không có ở cụm mới. */
+const ABOUT_ROLE = new RegExp(`^(CREATE|ALTER) ROLE ${ROLE}(?=[\\s;])`);
+const ROLE_GRANT = new RegExp(`^GRANT ${ROLE} TO ${ROLE}(?=[\\s;])`);
+/**
+ * Bỏ khỏi kết quả pg_dumpall mọi dòng nói về vai trò đã có; bỏ cả "GRANTED BY", vì người cấp có thể không có ở cụm mới.
+ * Dòng cấp nhóm thì giữ khi nhóm hoặc thành viên vừa được tạo ở đây.
+ */
 export function missingRoles(sql, existing) {
-  const about = new RegExp(`^(?:(?:CREATE|ALTER) ROLE ${ROLE}(?=[\\s;])|GRANT ${ROLE} TO ${ROLE}(?=[\\s;]))`);
-  return sql.split(/\r?\n/).filter((line) => {
-    const m = about.exec(line);
-    return !m || !existing.includes(bare(m[1] ?? m[3]));
+  const lines = sql.split(/\r?\n/);
+  const made = new Set(lines.map((l) => ABOUT_ROLE.exec(l)).filter((m) => m?.[1] === 'CREATE').map((m) => bare(m[2])).filter((name) => !existing.includes(name)));
+  return lines.filter((line) => {
+    const [, group, member] = ROLE_GRANT.exec(line) ?? [];
+    if (group) return made.has(bare(group)) || made.has(bare(member));
+    const role = ABOUT_ROLE.exec(line)?.[2];
+    return !role || !existing.includes(bare(role));
   }).map((line) => (line.startsWith('GRANT ') ? line.replace(new RegExp(` GRANTED BY ${ROLE};$`), ';') : line)).join('\n');
+}
+
+/** Các quyền theo nhóm có trong bản sao lưu mà cụm này chưa có, dạng "nhóm cho thành viên". grants: kết quả readGrants. */
+export function lackingGrants(sql, grants) {
+  const have = new Set(grants.map((g) => JSON.stringify(g)));
+  const wanted = sql.split(/\r?\n/).map((l) => ROLE_GRANT.exec(l)).filter(Boolean).map((m) => [bare(m[1]), bare(m[2])]);
+  return [...new Set(wanted.filter((g) => !have.has(JSON.stringify(g))).map((g) => g.join(' cho ')))];
+}
+
+/** Tên cho bản mới (kp) hay bản cũ (cu). Postgres cắt tên ở 63 byte chứ không phải 63 chữ, và đuôi bị cắt thì trùng tên đang dùng. */
+export function siblingName(name, tag, stamp) {
+  const letters = [...name];
+  while (Buffer.byteLength(letters.join('')) > 44) letters.pop();
+  return `${letters.join('')}_${tag}_${stamp}`;
 }

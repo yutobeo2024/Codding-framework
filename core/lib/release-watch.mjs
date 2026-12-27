@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { ReleaseError } from './release-errors.mjs';
-import { alarms, planPrune, recentPairs, shrunkTables, statusOf } from './release-judge.mjs';
+import { alarms, planPrune, shrunkSince, statusOf } from './release-judge.mjs';
 import { openStore } from './release-store.mjs';
 
 /** Ghi sang tệp cạnh nó rồi đổi tên: watch đọc đúng lúc đang ghi cũng không thấy tệp dở. */
@@ -20,13 +20,17 @@ export async function prune({ config, machine, temp, now = Date.now }) {
   const { times, diskPercent } = await store.arrivals();
   const at = now();
   const plan = planPrune({ snapshots, arrivals: times, keep: config.release.backup.keep, project: machine.project, now: at });
-  const tickets = [];
-  try { for (const pair of recentPairs(plan.valid)) tickets.push(await store.readTicket(pair)); } catch (e) {
+  const stop = (why) => Object.assign(plan, { stopped: plan.stopped ?? why, forget: [] });
+  const accepted = Date.parse(machine.shrinkAcceptedAt ?? 0);
+  const copies = [];
+  try { for (const pair of plan.valid.filter((p) => p.arrived >= accepted)) copies.push({ arrived: pair.arrived, content: await store.readTicket(pair) }); } catch (e) {
     if (!(e instanceof ReleaseError)) throw e;
-    Object.assign(plan, { stopped: plan.stopped ?? e.message, forget: [] });
+    stop(e.message);
   }
+  const shrunk = shrunkSince(copies);
+  if (shrunk.length) stop(`dữ liệu tụt quá nửa ở ${shrunk.join(', ')}. Chủ dự án xem lại; đúng là cố ý xóa thì tự thêm vào tệp máy ở phía kho: "shrinkAcceptedAt": "${new Date(plan.valid[0].arrived).toISOString()}"`);
   await store.forget(plan.forget);
-  const status = statusOf({ plan, project: machine.project, now: at, shrunk: shrunkTables(tickets), disk: { repository: diskPercent, server: tickets[0]?.diskPercent ?? null } });
+  const status = statusOf({ plan, project: machine.project, now: at, shrunk, disk: { repository: diskPercent, server: copies[0]?.content.diskPercent ?? null } });
   writeWhole(machine.status, `${JSON.stringify(status, null, 2)}\n`);
   const text = plan.stopped ? `NGỪNG DỌN, không bỏ bản nào: ${plan.stopped}.` : `Đã dọn ${plan.forget.length} bản. Còn ${status.valid.count} bản hợp lệ, ${status.invalid} bản không hợp lệ.`;
   return { ok: !plan.stopped, text };

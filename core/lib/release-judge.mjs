@@ -88,15 +88,32 @@ export function planPrune({ snapshots, arrivals, keep, project, now }) {
   return { ...sorted, stopped: null, forget };
 }
 
-/** Các cặp dùng để so số dòng: những bản tới kho trong 7 ngày tính tới bản mới nhất. */
-export const recentPairs = (valid) => valid.filter((p) => valid[0].arrived - p.arrived <= LINGER);
+/** Số dòng từng bảng và số tệp từng thư mục, trong một phiếu. */
+const sizes = ({ tables, files }) => new Map([
+  ...Object.entries(tables).map(([name, { rows }]) => [name, Number(rows)]),
+  ...Object.entries(files?.dirs ?? {}).map(([name, { count }]) => [`thư mục ${name}`, count]),
+]);
 
-/** Tên các bảng còn dưới một nửa số dòng so với lúc nhiều nhất. tickets: nội dung phiếu, mới nhất trước. */
+/** Tên các bảng, thư mục tệp còn dưới một nửa so với lúc nhiều nhất. tickets: nội dung phiếu, mới nhất trước. */
 export function shrunkTables(tickets) {
   if (!tickets.length) return [];
+  const [last, ...older] = tickets.map(sizes);
   const most = new Map();
-  for (const { tables } of tickets) for (const [name, { rows }] of Object.entries(tables)) most.set(name, Math.max(most.get(name) ?? 0, Number(rows)));
-  return [...most].filter(([name, n]) => Number(tickets[0].tables[name]?.rows ?? 0) * 2 < n).map(([name]) => name).sort();
+  for (const t of older) for (const [name, n] of t) most.set(name, Math.max(most.get(name) ?? 0, n));
+  return [...most].filter(([name, n]) => (last.get(name) ?? 0) * 2 < n).map(([name]) => name).sort();
+}
+
+/**
+ * Các chỗ đã có lần tụt quá nửa trong vòng 7 ngày, hoặc so với bản liền trước, mà tới nay vẫn chưa về lại. Không tự hết theo
+ * ngày: máy chủ cứ gửi bản thiếu đều đặn thì không thể thành bình thường. copies: [{ arrived, content: phiếu }], mới nhất trước.
+ */
+export function shrunkSince(copies) {
+  const found = copies.flatMap((copy, i) => {
+    const before = copies.slice(i + 1).filter((c, n) => n === 0 || copy.arrived - c.arrived <= LINGER).map((c) => c.content);
+    const still = shrunkTables([copies[0].content, ...before]);
+    return shrunkTables([copy.content, ...before]).filter((name) => still.includes(name));
+  });
+  return [...new Set(found)].sort();
 }
 
 const iso = (t) => new Date(t).toISOString();
@@ -137,14 +154,17 @@ export function alarms(status, { limits, project, now }) {
   if (age(status.at) < -MAX_SKEW) out.push('Tệp trạng thái ghi giờ ở tương lai: đồng hồ của phía kho hoặc của máy này sai.');
   const broken = status.invalid ? ` Kho có ${status.invalid} bản không hợp lệ: sao lưu có chạy nhưng hỏng giữa chừng.` : '';
   if (!status.valid.count || !status.valid.newestAt) out.push(`Kho chưa có bản sao lưu hợp lệ nào.${broken}`);
+  else if (age(status.valid.newestAt) < -MAX_SKEW) out.push('Bản sao lưu mới nhất ghi giờ ở tương lai: đồng hồ của phía kho hoặc của máy này sai, nên không biết nó cũ hay mới.');
   else if (age(status.valid.newestAt) > maxAge) out.push(`Bản sao lưu hợp lệ mới nhất đã ${hours(status.valid.newestAt)}, hạn là ${limits.maxAgeHours} giờ.${broken}`);
   const { passedAt, lastFailed } = status.drill;
   if (lastFailed) out.push('Lần khôi phục thử gần nhất không đạt: bản sao lưu có thể không dùng được.');
   if (!passedAt) out.push('Bản sao lưu chưa từng khôi phục thử thành công.');
+  else if (age(passedAt) < -MAX_SKEW) out.push('Lần khôi phục thử đạt gần nhất ghi giờ ở tương lai: đồng hồ của phía kho hoặc của máy này sai.');
   else if (age(passedAt) > limits.drillDays * DAY) out.push(`Lần khôi phục thử đạt gần nhất đã ${Math.floor(age(passedAt) / DAY)} ngày, hạn là ${limits.drillDays} ngày.`);
   if (status.pruneStopped) out.push(`Kho đang ngừng dọn: ${status.pruneStopped}.`);
-  if (status.shrunk.length) out.push(`Số dòng tụt quá nửa trong 7 ngày ở bảng: ${status.shrunk.join(', ')}.`);
+  if (status.shrunk.length) out.push(`Dữ liệu tụt quá nửa ở: ${status.shrunk.join(', ')}.`);
   for (const [name, percent] of [['kho', status.disk.repository], ['máy chủ', status.disk.server]]) {
+    if (percent === null && (name === 'kho' || status.valid.count)) out.push(`Không đo được ổ đĩa của ${name} đã dùng bao nhiêu.`); // số của máy chủ nằm trong phiếu, chưa có bản nào thì câu trên đã báo
     if (percent > MAX_DISK) out.push(`Ổ đĩa của ${name} đã dùng ${percent}%, hạn là ${MAX_DISK}%.`);
   }
   return out;

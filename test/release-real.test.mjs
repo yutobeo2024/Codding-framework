@@ -5,22 +5,16 @@ import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { parseConfig } from '../core/lib/config.mjs';
 import { loadPg } from '../core/lib/pg-temp.mjs';
 import { backup } from '../core/lib/release-backup.mjs';
-import { readMachine } from '../core/lib/release-config.mjs';
-import { mount, stopAll } from '../core/lib/release-docker.mjs';
-import { restore } from '../core/lib/release-restore.mjs';
+import { mount, postgresImage } from '../core/lib/release-docker.mjs';
+import { blankCluster, restore } from '../core/lib/release-restore.mjs';
 import { openStore } from '../core/lib/release-store.mjs';
 import { runFile } from '../core/lib/run.mjs';
-import { tempFolder } from '../core/release.mjs';
 import { tmpDir, write } from './helpers.mjs';
-import { noDocker, SECRETS, startStage } from './release-helpers.mjs';
+import { customers, noDocker, PERSON, SECRETS, sleep, startStage, tools } from './release-helpers.mjs';
 
-const RELEASE = fileURLToPath(new URL('../core/release.mjs', import.meta.url));
-const PERSON = 'Nguyễn Thị Giả';
 const SCHEMA = `
 create role app_ghi login password 'gia'; create role nhom; grant nhom to app_ghi; alter role app_ghi set work_mem to '8MB';
 create database app owner app_ghi;
@@ -38,33 +32,21 @@ insert into rieng."Lịch hẹn" values (1, 1, '1 day 02:00');
 `;
 
 let stage;
+let t;
 let printed = '';
-const temps = [];
 before(async () => {
   assert.equal(noDocker(), null, 'tệp test này cần Docker chạy được container Linux');
   stage = await startStage();
+  t = tools(stage);
   stage.sql(SCHEMA, 'postgres');
 });
-afterEach(() => { stopAll(); for (const t of temps.splice(0)) t.drop(); });
+afterEach(() => { t?.clean(); });
 after(() => { stage?.stop(); });
 
-function cli(...args) {
-  const [task, machine, ...rest] = args;
-  const r = runFile(process.execPath, [RELEASE, task, '--root', stage.root, '--machine', stage.machine(machine), ...rest]);
-  printed += r.stdout + r.stderr;
-  return { code: r.code, text: r.stdout + r.stderr };
-}
-/** Đầu vào cho lời gọi thẳng vào hàm, khi test cần chen vào giữa chừng. */
-function input(task = 'backup', name = 'may-chu') {
-  const { config } = parseConfig(fs.readFileSync(path.join(stage.root, 'harness.json'), 'utf8'));
-  const { machine, errors } = readMachine(stage.machine(name), task, stage.root);
-  assert.deepEqual(errors, []);
-  const temp = tempFolder(machine.workDir);
-  temps.push(temp);
-  return { root: stage.root, config, machine, temp, pg: loadPg(stage.root) };
-}
-const list = async () => JSON.parse(await stage.restic(['snapshots', '--json']));
-const tagged = (snapshots, tag) => snapshots.filter((s) => s.tags?.includes(tag));
+const cli = (...args) => t.cli(...args);
+const input = (task = 'backup', name = 'may-chu') => t.input(task, name);
+const list = async () => t.list();
+const tagged = (snapshots, tag) => t.tagged(snapshots, tag);
 
 test('sao lưu trong lúc có người đang ghi: phiếu và bản dữ liệu cùng một ảnh chụp',async () => {
   const more = () => stage.sql(`insert into khach (x) select 'ghi thêm' from generate_series(1, 50); update khach set x = 'đã sửa' where id = 1; delete from khach where id = 2;`);
@@ -184,7 +166,67 @@ test('bản rác có phiếu trông như thật: khôi phục thử không đạ
   assert.match(w.text, /khôi phục thử gần nhất không đạt/);
 });
 
+// Từ đây mỗi ca dùng một dự án riêng, không phụ thuộc nhau.
+test('★ sao lưu đúng lúc nâng cấp đang viết lại bảng: chờ xong rồi mới chụp, không bảng nào thành rỗng', async () => {
+  const cases = {
+    'doi-cot': 'alter table khach alter column gia type numeric',
+    'lam-rong': 'truncate khach; insert into khach select g, g from generate_series(1, 1000) g',
+    'doi-bang': 'drop table aaa; create table moi (id int); insert into moi values (1)',
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const p = t.project(name, `create table aaa (id int); ${customers(1000)}`);
+    const other = new (loadPg(stage.root).Client)({ connectionString: p.url });
+    await other.connect();
+    try {
+      await other.query(`begin; lock table aaa in access exclusive mode; ${change}`);
+      const running = backup({ ...t.input('backup', `${name}-may`), lock: { tries: 60, waitMs: 1000, pauseMs: 200 } });
+      running.catch(() => {}); // lỗi được xét ở dưới, sau khi bên kia commit
+      const waiting = `select count(*) from pg_stat_activity where datname = '${p.db}' and wait_event_type = 'Lock'`;
+      for (const end = Date.now() + 30_000; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'sao lưu không hề chờ khóa'); await sleep(50); }
+      await other.query('commit');
+      await running;
+    } finally { await other.end(); }
+    const { tables } = t.newestTicket(name);
+    assert.equal(tables['public.khach'].rows, '1000', name);
+    assert.deepEqual(Object.keys(tables), name === 'doi-bang' ? ['public.khach', 'public.moi'] : ['public.aaa', 'public.khach']);
+  }
+});
+
+test('bảng bị khóa mãi: thử đủ số lần rồi dừng, kho không có thêm bản nào', async () => {
+  const p = t.project('khoa-mai', customers(3));
+  const other = new (loadPg(stage.root).Client)({ connectionString: p.url });
+  await other.connect();
+  try {
+    await other.query('begin; lock table khach in access exclusive mode');
+    const guard = setTimeout(() => { other.query('commit').catch(() => {}); }, 15_000); // code sai thì chờ mãi: thả khóa để test còn kết thúc
+    await assert.rejects(backup({ ...t.input('backup', 'khoa-mai-may'), lock: { tries: 2, waitMs: 200, pauseMs: 10 } }), /đang nâng cấp/);
+    clearTimeout(guard);
+  } finally { await other.end(); }
+  assert.deepEqual(t.list('khoa-mai'), []);
+});
+
+test('tài khoản bị lọc dòng, bản chép đứt giữa chừng, ổ đĩa không đủ chỗ: không gửi gì', async () => {
+  const p = t.project('thieu', `${customers(5)} alter table khach enable row level security; create role chi_doc login password '${SECRETS.db}'; grant pg_read_all_data to chi_doc;`);
+  await assert.rejects(backup({ ...t.input('backup', 'thieu-may'), onDumped: (folder) => fs.truncateSync(path.join(folder, 'app.dump'), 100) }), /pg_restore/);
+  await assert.rejects(backup({ ...t.input('backup', 'thieu-may'), free: () => 10n }), /không đủ chỗ/);
+  const url = new URL(p.url);
+  url.username = 'chi_doc';
+  fs.writeFileSync(path.join(stage.dir, 'db-thieu'), url.href);
+  await assert.rejects(backup(t.input('backup', 'thieu-may')), /không đủ quyền đọc mọi bảng/);
+  assert.deepEqual(t.list('thieu'), []);
+});
+
+test('Postgres khôi phục thử: không mạng, có trần RAM, tự tắt khi hết hạn dù không ai dừng nó', async () => {
+  const { command } = await blankCluster(postgresImage(17), { life: 8 });
+  const name = command([])[2];
+  const [network, memory] = runFile('docker', ['inspect', name, '--format', '{{.HostConfig.NetworkMode}} {{.HostConfig.Memory}}']).stdout.trim().split(' ');
+  assert.deepEqual([network, Number(memory)], ['none', 1024 ** 3]);
+  for (const end = Date.now() + 40_000; runFile('docker', ['inspect', name]).code === 0;) { assert.ok(Date.now() < end, 'hết hạn mà vẫn chạy'); await sleep(500); }
+});
+
 test('mọi thứ đã in ra không có khóa, mật khẩu, tên khách; không còn thư mục tạm hay container',() => {
+  assert.deepEqual(stage.strays(), []);
+  printed += t.said.join('\n');
   assert.ok(printed.length > 500);
   for (const leak of [...Object.values(SECRETS), encodeURIComponent(SECRETS.db), PERSON, 'rest:http', 'postgres://']) assert.ok(!printed.includes(leak), 'lộ một giá trị phải giấu');
 });

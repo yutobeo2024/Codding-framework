@@ -20,6 +20,7 @@ import { backup } from './lib/release-backup.mjs';
 import { readMachine, TASKS } from './lib/release-config.mjs';
 import { stopAll } from './lib/release-docker.mjs';
 import { ReleaseError } from './lib/release-errors.mjs';
+import { leftovers, TEMP_PREFIX } from './lib/release-files.mjs';
 import { restore, restoreDrill } from './lib/release-restore.mjs';
 import { prune, watch } from './lib/release-watch.mjs';
 import { removeTree } from './lib/remove-tree.mjs';
@@ -49,10 +50,18 @@ export function readConfig(file) {
 
 /** Thư mục tạm của lần chạy: giữ bí mật và bản chưa mã hóa, luôn bị xóa khi xong. */
 export function tempFolder(workDir) {
-  if (!fs.existsSync(workDir)) throw new ReleaseError('workDir: không có thư mục này');
-  const dir = fs.mkdtempSync(path.join(workDir, 'harness-sl-')); // chỉ tài khoản này đọc được
+  const dir = fs.mkdtempSync(path.join(workDir, TEMP_PREFIX)); // chỉ tài khoản này đọc được
   const folder = (name) => { const p = path.join(dir, name); fs.mkdirSync(p, { mode: 0o700 }); return p; };
   return { dir, secrets: folder('bi-mat'), folder, drop: () => { if (fs.existsSync(dir)) removeTree(dir); } };
+}
+
+/** Dừng container và xóa thư mục tạm của lần chạy này. Trả false và nêu đường dẫn khi không xóa được. */
+export function cleanUp(temp) {
+  stopAll();
+  try { temp.drop(); return true; } catch {
+    console.error(`Không xóa được thư mục tạm, trong đó có thể có khóa và dữ liệu chưa mã hóa; anh tự xóa: ${temp.dir}`);
+    return false;
+  }
 }
 
 /** Lấy harness/ và harness.json của nhánh chính trên GitHub ra dir, không đụng cây làm việc hay chỉ mục của repo. Trả mã commit. */
@@ -93,21 +102,28 @@ async function run(opts) {
   if (errors.length) throw new ReleaseError(errors.join('\n'));
   if (task === 'watch') return report(await watch({ config, machine, out: opts.out }));
 
+  if (!fs.existsSync(machine.workDir)) throw new ReleaseError('workDir: không có thư mục này');
+  const left = leftovers(machine.workDir);
+  if (left) console.log(left);
   const temp = tempFolder(machine.workDir);
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { stopAll(); try { temp.drop(); } catch { console.error(`Còn sót thư mục tạm, có dữ liệu chưa mã hóa: ${temp.dir}`); } process.exit(1); });
-  try {
-    const input = { root, config, machine, temp };
-    if (task === 'backup') {
-      const pg = loadPg(root);
-      if (!pg) throw new ReleaseError('repo chưa cài thư viện pg, thứ dùng để đếm dữ liệu; cài rồi chạy lại');
-      const { text } = await backup({ ...input, pg });
-      return report({ ok: true, text });
-    }
-    if (task === 'restore-drill') return report(await restoreDrill(input));
-    if (task === 'prune') return report(await prune(input));
-    const lines = createInterface({ input: process.stdin, output: process.stdout });
-    try { return report(await restore({ ...input, ask: (q) => lines.question(q), say: console.log, wanted: opts.backup })); } finally { lines.close(); }
-  } finally { stopAll(); temp.drop(); }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { cleanUp(temp); process.exit(1); });
+  let clean = false;
+  let code;
+  try { code = report(await perform(opts, { root, config, machine, temp })); } finally { clean = cleanUp(temp); }
+  return clean ? code : 1;
+}
+
+/** Trả { ok, text }. */
+async function perform({ task, root, backup: wanted }, input) {
+  if (task === 'backup') {
+    const pg = loadPg(root);
+    if (!pg) throw new ReleaseError('repo chưa cài thư viện pg, thứ dùng để đếm dữ liệu; cài rồi chạy lại');
+    return { ok: true, text: (await backup({ ...input, pg })).text };
+  }
+  if (task === 'restore-drill') return restoreDrill(input);
+  if (task === 'prune') return prune(input);
+  const lines = createInterface({ input: process.stdin, output: process.stdout });
+  try { return await restore({ ...input, ask: (q) => lines.question(q), say: console.log, wanted }); } finally { lines.close(); }
 }
 
 function report({ ok, text }) {

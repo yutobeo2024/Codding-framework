@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { parseConfig } from '../core/lib/config.mjs';
 import { readMachine } from '../core/lib/release-config.mjs';
-import { alarms, pairUp, planPrune, shrunkTables, statusOf } from '../core/lib/release-judge.mjs';
+import { alarms, pairUp, planPrune, shrunkSince, shrunkTables, statusOf } from '../core/lib/release-judge.mjs';
 import { CONFIG, tmpDir, write } from './helpers.mjs';
 
 const HOUR = 3600 * 1000;
@@ -179,6 +179,42 @@ test('bảng còn dưới một nửa so với lúc nhiều nhất, và bảng m
   assert.deepEqual(shrunkTables([t({ a: 49, b: 50, d: 1 }), t({ a: 60, b: 100, c: 3, d: 0 }), t({ a: 100, b: 90, c: 3 })]), ['a', 'c']);
   assert.deepEqual(shrunkTables([t({ a: 0 })]), []);
   assert.deepEqual(shrunkTables([]), []);
+});
+
+test('tụt dữ liệu: kêu tới khi về lại quá nửa, không tự hết theo ngày; tính cả tệp; vơi dần thì không kêu', () => {
+  const p = (daysAgo, rows, files) => ({ arrived: NOW - daysAgo * DAY, content: { tables: { a: { rows: String(rows), hash: '0' } }, files: { count: files, dirs: { tep: { count: files, bytes: files } } } } });
+  assert.deepEqual(shrunkSince([p(0, 40, 10), p(1, 100, 10)]), ['a']);
+  assert.deepEqual(shrunkSince([p(0, 40, 10), p(20, 40, 10), p(21, 100, 10)]), ['a'], 'tụt 20 ngày trước mà chưa ai xác nhận');
+  assert.deepEqual(shrunkSince([p(0, 40, 10), p(9, 100, 10)]), ['a'], 'nghỉ sao lưu 9 ngày vẫn so với bản liền trước');
+  assert.deepEqual(shrunkSince([p(0, 90, 10), p(1, 40, 10), p(2, 100, 10)]), []);
+  assert.deepEqual(shrunkSince([p(0, 100, 4), p(1, 100, 10)]), ['thư mục tep']);
+  assert.deepEqual(shrunkSince([p(0, 30, 10), p(20, 50, 10), p(40, 90, 10)]), []);
+  assert.deepEqual(shrunkSince([]), []);
+});
+
+test('báo động khi thiếu số đo ổ đĩa, hay giờ của bản mới nhất, của lần thử nằm ở tương lai', () => {
+  const good = {
+    version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
+    invalid: 0, pruneStopped: null, shrunk: [], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
+  };
+  const of = (change) => alarms({ ...good, ...change }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join('\n');
+  const later = new Date(NOW + 5 * HOUR).toISOString();
+  assert.match(of({ disk: { repository: null, server: 50 } }), /Không đo được ổ đĩa của kho/);
+  assert.match(of({ disk: { repository: 40, server: null } }), /Không đo được ổ đĩa của máy chủ/);
+  assert.match(of({ valid: { count: 3, newestAt: later } }), /bản sao lưu.*tương lai/i);
+  assert.match(of({ drill: { passedAt: later, lastFailed: false } }), /khôi phục thử.*tương lai/i);
+});
+
+test('tệp máy phía kho: thư mục cạnh tệp máy thắng tên ổ đĩa ảo; giờ xác nhận tụt dữ liệu phải là giờ đã qua', () => {
+  const dir = tmpDir('phia-kho');
+  write(dir, { khoa: 'gia' });
+  fs.chmodSync(path.join(dir, 'khoa'), 0o600);
+  const read = (more) => { write(dir, { 'may.json': { project: 'cua-hang', passwordFile: 'khoa', repositoryPath: 'kho', status: 'tt.json', ...more } }); return readMachine(path.join(dir, 'may.json'), 'prune', dir); };
+  assert.equal(read().machine.repositoryPath, 'kho');
+  fs.mkdirSync(path.join(dir, 'kho'));
+  assert.equal(read().machine.repositoryPath, path.join(dir, 'kho'));
+  assert.deepEqual(read({ shrinkAcceptedAt: '2026-01-02T03:04:05.000Z' }).errors, []);
+  for (const bad of ['hôm qua', '2999-01-01T00:00:00.000Z', '2026']) assert.match(read({ shrinkAcceptedAt: bad }).errors.join(), /shrinkAcceptedAt/);
 });
 
 test('báo động: ngừng sao lưu, chỉ bản hỏng là mới, trạng thái cũ, chưa thử khôi phục, ngừng dọn, tụt dòng, đầy ổ', () => {
