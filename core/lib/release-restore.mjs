@@ -12,6 +12,7 @@ import { openStore, pickPair } from './release-store.mjs';
 /** [tạm] Trần RAM của Postgres khôi phục thử, và chỗ trống phải có so với cỡ cơ sở dữ liệu. */
 const DRILL_MEMORY = '1g';
 const DRILL_ROOM = 2;
+const START_MS = 300_000;
 
 /** cluster: { command(lệnh) → tham số docker, conn(tên cơ sở dữ liệu) → chuỗi nối }. */
 const quoteConn = (v) => `'${v.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
@@ -49,10 +50,11 @@ export async function blankCluster(image, { life = LIFE } = {}) {
   });
   const cluster = { command, conn: (db) => `host=127.0.0.1 user=postgres dbname=${quoteConn(db)}` };
   // Lúc khởi tạo, ảnh này bật một máy chủ tạm chỉ nghe ở socket; hỏi qua 127.0.0.1 thì chỉ máy chủ thật mới trả lời.
-  for (const end = Date.now() + 60_000; ;) {
+  // Chờ lâu: ổ đĩa đang bận thì khởi tạo mất hơn một phút [đo]. Container đã tắt thì báo ngay, không chờ hết hạn.
+  for (const end = Date.now() + START_MS; ;) {
     if ((await docker(cluster.command(['psql', '-XqAt', '-d', cluster.conn('postgres'), '-c', 'select 1']))).code === 0) return cluster;
     if ((await docker(['inspect', command([])[2]])).code !== 0) throw new ReleaseError('Postgres dùng để khôi phục thử đã tắt trước khi dùng được');
-    if (Date.now() > end) throw new ReleaseError('Postgres dùng để khôi phục thử không khởi động được trong 60 giây');
+    if (Date.now() > end) throw new ReleaseError('Postgres dùng để khôi phục thử không khởi động được trong 5 phút');
     await new Promise((ok) => { setTimeout(ok, 300); });
   }
 }

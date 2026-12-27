@@ -15,6 +15,8 @@ import { runFile } from '../core/lib/run.mjs';
 import { tmpDir, write } from './helpers.mjs';
 import { customers, noDocker, PERSON, SECRETS, sleep, startStage, tools } from './release-helpers.mjs';
 
+/** Chỉ để test không treo mãi, không phải thứ được đo: ổ đĩa bận thì riêng bật một container đã mất hơn 40 giây. */
+const HANG_MS = 180_000;
 const SCHEMA = `
 create role app_ghi login password 'gia'; create role nhom; grant nhom to app_ghi; alter role app_ghi set work_mem to '8MB';
 create database app owner app_ghi;
@@ -183,7 +185,7 @@ test('★ sao lưu đúng lúc nâng cấp đang viết lại bảng: chờ xong
       const running = backup({ ...t.input('backup', `${name}-may`), lock: { tries: 60, waitMs: 1000, pauseMs: 200 } });
       running.catch(() => {}); // lỗi được xét ở dưới, sau khi bên kia commit
       const waiting = `select count(*) from pg_stat_activity where datname = '${p.db}' and wait_event_type = 'Lock'`;
-      for (const end = Date.now() + 30_000; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'sao lưu không hề chờ khóa'); await sleep(50); }
+      for (const end = Date.now() + HANG_MS; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'sao lưu không hề chờ khóa'); await sleep(50); }
       await other.query('commit');
       await running;
     } finally { await other.end(); }
@@ -196,7 +198,7 @@ test('★ sao lưu đúng lúc nâng cấp đang viết lại bảng: chờ xong
 /** Chờ tới khi có câu lệnh nào đó trong cơ sở dữ liệu này đang xếp hàng chờ khóa. */
 async function waitForLock(db) {
   const waiting = `select count(*) from pg_stat_activity where datname = '${db}' and wait_event_type = 'Lock'`;
-  for (const end = Date.now() + 30_000; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'không ai chờ khóa'); await sleep(20); }
+  for (const end = Date.now() + HANG_MS; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'không ai chờ khóa'); await sleep(20); }
 }
 const connected = async (url) => { const c = new (loadPg(stage.root).Client)({ connectionString: url }); c.on('error', () => {}); await c.connect(); return c; };
 /** Bảng nào đang bị một phiên khác giữ khóa access share. */
@@ -226,7 +228,7 @@ test('nâng cấp xếp hàng lúc sao lưu đang giữ khóa: sao lưu bỏ s�
   const other = await connected(p.url);
   const cancel = () => { stage.sql(`select pg_cancel_backend(pid) from pg_stat_activity where datname = '${p.db}' and wait_event_type = 'Lock' and query like 'alter%'`, 'postgres'); };
   let change;
-  const guard = setTimeout(cancel, 25_000); // code sai thì hai bên chờ nhau mãi
+  const guard = setTimeout(cancel, HANG_MS); // code sai thì hai bên chờ nhau mãi
   try {
     const queue = async () => { change = other.query('alter table khach add column z int').then(() => 'xong', () => 'bị hủy'); await waitForLock(p.db); };
     await assert.rejects(backup({ ...t.input('backup', 'xep-hang-may'), onCounted: queue }), /đang nâng cấp/);
@@ -254,7 +256,7 @@ test('bảng bị khóa mãi: thử đủ số lần rồi dừng, kho không c�
   await other.connect();
   try {
     await other.query('begin; lock table khach in access exclusive mode');
-    const guard = setTimeout(() => { other.query('commit').catch(() => {}); }, 15_000); // code sai thì chờ mãi: thả khóa để test còn kết thúc
+    const guard = setTimeout(() => { other.query('commit').catch(() => {}); }, HANG_MS); // code sai thì chờ mãi: thả khóa để test còn kết thúc
     await assert.rejects(backup({ ...t.input('backup', 'khoa-mai-may'), lock: { tries: 2, waitMs: 200, pauseMs: 10 } }), /đang nâng cấp/);
     clearTimeout(guard);
   } finally { await other.end(); }
@@ -277,12 +279,12 @@ test('tài khoản bị lọc dòng, bản chép đứt giữa chừng, ổ đĩ
 test('Postgres khôi phục thử: không mạng, có trần RAM, tự tắt khi hết hạn dù không ai dừng nó', async () => {
   // Hết hạn ngay lúc còn đang khởi tạo: khi đó tiến trình số 1 của container dễ nuốt mất tín hiệu tắt.
   await assert.rejects(blankCluster(postgresImage(17), { life: 1 }), /đã tắt/);
-  const { command } = await blankCluster(postgresImage(17), { life: 20 });
+  const { command } = await blankCluster(postgresImage(17), { life: 40 }); // đủ để khởi tạo xong khi ổ đĩa đang bận
   const name = command([])[2];
   const [network, memory] = runFile('docker', ['inspect', name, '--format', '{{.HostConfig.NetworkMode}} {{.HostConfig.Memory}}']).stdout.trim().split(' ');
   assert.equal(network, 'none');
   assert.equal(Number(memory), 1024 ** 3);
-  for (const end = Date.now() + 40_000; runFile('docker', ['inspect', name]).code === 0;) { assert.ok(Date.now() < end, 'hết hạn mà vẫn chạy'); await sleep(500); }
+  for (const end = Date.now() + HANG_MS; runFile('docker', ['inspect', name]).code === 0;) { assert.ok(Date.now() < end, 'hết hạn mà vẫn chạy'); await sleep(500); }
 });
 
 test('mọi thứ đã in ra không có khóa, mật khẩu, tên khách; không còn thư mục tạm hay container',() => {
