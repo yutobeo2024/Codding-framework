@@ -43,13 +43,15 @@ async function rebuild({ cluster, store, pair, ticket, name, admin }) {
 export async function blankCluster(image, { life = LIFE } = {}) {
   // Không mạng nên không cần mật khẩu, và bản sao dữ liệu khách không có đường ra ngoài.
   const command = await box(image, {
-    args: ['--network', 'none', '--memory', DRILL_MEMORY, '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--entrypoint', 'timeout'],
-    command: ['-s', 'INT', String(life), 'docker-entrypoint.sh', 'postgres'], // INT: Postgres tắt ngay, không chờ ai ngắt nối
+    // --init: thiếu nó thì Postgres là tiến trình số 1, và tín hiệu tắt tới lúc đang khởi tạo bị nuốt mất, chạy mãi.
+    args: ['--init', '--network', 'none', '--memory', DRILL_MEMORY, '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--entrypoint', 'timeout'],
+    command: ['-s', 'KILL', String(life), 'docker-entrypoint.sh', 'postgres'], // dữ liệu bỏ đi nên không cần tắt êm
   });
   const cluster = { command, conn: (db) => `host=127.0.0.1 user=postgres dbname=${quoteConn(db)}` };
   // Lúc khởi tạo, ảnh này bật một máy chủ tạm chỉ nghe ở socket; hỏi qua 127.0.0.1 thì chỉ máy chủ thật mới trả lời.
   for (const end = Date.now() + 60_000; ;) {
     if ((await docker(cluster.command(['psql', '-XqAt', '-d', cluster.conn('postgres'), '-c', 'select 1']))).code === 0) return cluster;
+    if ((await docker(['inspect', command([])[2]])).code !== 0) throw new ReleaseError('Postgres dùng để khôi phục thử đã tắt trước khi dùng được');
     if (Date.now() > end) throw new ReleaseError('Postgres dùng để khôi phục thử không khởi động được trong 60 giây');
     await new Promise((ok) => { setTimeout(ok, 300); });
   }
