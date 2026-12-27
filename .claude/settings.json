@@ -72,7 +72,11 @@
       "PowerShell(Get-Content *.env.local*)",
       "PowerShell(Get-Content *.env.production*)",
       "PowerShell(git config *core.hookspath *)",
-      "PowerShell(git config *unset*core.hookspath*)"
+      "PowerShell(git config *unset*core.hookspath*)",
+      "Bash(node *release.mjs restore)",
+      "Bash(node *release.mjs restore *)",
+      "PowerShell(node *release.mjs restore)",
+      "PowerShell(node *release.mjs restore *)"
     ],
     "ask": [
       "Bash(rm -r*)",

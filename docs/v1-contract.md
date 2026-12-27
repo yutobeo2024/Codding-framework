@@ -355,7 +355,7 @@ Dòng trông giống mà sai dạng là đỏ và chỉ đúng dòng. Dấu `|` 
 ### Cài đặt
 Mục `heavy` trong `examples/typescript/manifest.json` liệt kê gói cần có, gói phải cài, tệp mẫu và phần khai `config`; `config` phải giống `heavy` trong `harness.json` của app mẫu, riêng `mutation.command` bỏ phần gọi package manager. `init` chỉ chép khi đã chép tính năng mẫu, repo đủ gói và chưa có tệp nào trùng. Còn lại thì `heavy` là `null`, và `init` in đề xuất `paths` theo tên thư mục, tên tệp, tên bảng kèm cách bật theo hai PR; nó không tự khai.
 
-- `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`. Repo chưa khai hai phần đó thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
+- `.gitignore`, mỗi mục dưới một dòng dấu mốc: `.harness-moc/` và `.stryker-tmp/` khi `heavy` đã khai; `ra-mat.html` khi đã khai `heavy.personalData` hoặc `launch`; `khoi-phuc-*/` khi đã khai `release.backup`. Repo chưa khai `heavy.personalData` hay `launch` thì `--launch` nhắc và `/sdlc:launch` thêm dòng này.
 - `init` nhắc, không tự sửa: cấu hình ESLint chưa bỏ qua hai thư mục tạm; `.gitignore` đang bỏ qua `soat/`, vì khi đó CI không thấy báo cáo soát.
 - Đã khai `heavy` hay `secondReview` thì `init` in một dòng: ở kho công khai, `soat/` có thể công bố lỗ hổng chưa vá. Ở đó còn `có hại` hoặc `tái hiện được` chưa vá thì không push gì cho tới khi vá xong; rút gọn báo cáo không đủ, vì từ mã chỗ ai chạy `check` cũng tìm ra dòng. Cách làm ở `commands/review.md` và `agents/reviewer.md`. Máy không biết kho có công khai không và không kiểm việc này.
 - `init` không tạo, không ghi, không xóa `ra-mat.md`. Mẫu của nó do `/sdlc:init` hay `/sdlc:launch` chép khi chưa có.
@@ -451,6 +451,7 @@ Mỗi mục là `ok`, `missing` (THIẾU), `unchecked` (CHƯA KIỂM, cũng ch�
 | `loi-kin`, `dau-vao-lon`, `goi-don-dap`, `phien-het-han`, `tieu-de-bao-mat` | Test khai trong `launch.tests` có thật và xanh. Một test khai cho nhiều mục thì vẫn đạt, nhưng từng mục nêu ra |
 | `du-lieu-ca-nhan` | Mọi bảng, mọi cột đã khai, và chủ dự án đã duyệt đúng bản đó. Thuộc phần máy, vì máy tự so được; riêng lời duyệt đọc từ `ra-mat.md` |
 | `tran-chi-tieu`, `hai-lop`, `khoa-rieng`, `sao-luu`, `nut-dung` | Chủ dự án ghi ngày. Đây là phần chủ dự án |
+| `khoa-sao-luu` | Như trên: đã cất khóa sao lưu ở nơi khác. Chỉ có khi `harness.json` khai `release.backup` |
 
 ### `harness.json`
 `"launch": { "command": "pnpm exec vitest run --reporter=junit --outputFile={out}", "tests": { "loi-kin": "tên đầy đủ" } }`. Để trống (hay `null`) là chưa dùng: năm mục test thành thiếu, `--fast` và `--full` không đổi.
@@ -477,6 +478,91 @@ Ngày viết `YYYY-MM-DD`. Ngày sai dạng, ngày ở tương lai, thiếu lý 
 `| Bảng | Cột cá nhân | Cột khác | Thu để làm gì | Giữ bao lâu | Ai xem | Xóa thế nào |`, cột cách nhau bằng dấu phẩy. Không có cột cá nhân thì ghi `không có`, bốn ô sau để trống được.
 - Bảng và cột thật lấy bằng cách đọc lần lượt các tệp khớp `migrations[].files`, theo tên tệp: tạo, thêm cột, bỏ, đổi tên. Bảng tạm không tính.
 - Lệnh máy không hiểu mà có thể đổi bảng (khối `DO`, gọi hàm lạ, `CREATE TABLE … AS`, `LIKE`, phân vùng, tệp `down.sql`…) thì nêu tệp và dòng, mục này là chưa kiểm.
+
+## Sao lưu và khôi phục (`release`)
+Lệnh: `node harness/release.mjs <việc> --machine <tệp máy> [--root <repo>]`. Tên việc luôn đứng đầu, vì luật quyền khớp theo chỗ đó. Repo không khai `release` thì không việc nào chạy, và `check`, `--launch`, `init` như cũ. Chỉ có Postgres (14 tới 18). Phần phát hành (`pack`, `staging`, `production`, `rollback`, `restore-drill --all`) chưa có trong phiên bản này.
+
+| Việc | Ai chạy, ở đâu | Làm gì |
+|---|---|---|
+| `backup` | Máy chủ, theo lịch | Gửi một bản dữ liệu rồi một bản phiếu |
+| `restore-drill` | Theo lịch, nên khác máy với production | Dựng bản hợp lệ mới nhất trên cụm Postgres trắng, đối chiếu với phiếu, gửi kết quả vào kho |
+| `restore` | **Chỉ chủ dự án**, gõ tên dự án ở cửa sổ thật | Khôi phục vào tên mới, đối chiếu, rồi mới hỏi có đổi chỗ không |
+| `prune` | Phía kho, theo lịch | Soát giờ, dọn theo `keep`, ghi tệp trạng thái |
+| `watch` | Một nơi ngoài máy chủ, theo lịch | Đọc tệp trạng thái, có điều đáng báo thì thoát 1. Không cầm khóa nào |
+
+Mọi việc thoát 0 khi xong và ổn, còn lại thoát 1. Bộ khung không tự đặt lịch.
+
+### `harness.json`
+`"release": { "files": ["du-lieu/tep-tai-len"], "backup": { "maxAgeHours": 26, "drillDays": 35, "maxDownHours": 4, "keep": { "daily": 30, "weekly": 4, "monthly": 6 } } }`. Khai `"backup": {}` là nhận đủ các số mặc định ở trên. `files[]` là thư mục tệp người dùng tải lên, tính từ `filesRoot` của tệp máy. `maxDownHours` chưa có phép kiểm nào dùng, chỉ được in cạnh thời gian khôi phục thử. Khai xong thì chạy lại `init`: nó thêm `khoi-phuc-*/`, nơi `restore` lấy tệp của khách ra, vào `.gitignore`.
+
+### Tệp máy
+JSON, để ngoài repo, mỗi máy một tệp, chỉ chứa **đường dẫn** tới tệp bí mật chứ không chứa bí mật. Đường dẫn tương đối tính từ chỗ tệp máy. Trường lạ là lỗi.
+
+| Trường | Việc cần | Nghĩa |
+|---|---|---|
+| `project` | mọi việc | Tên dự án, chữ thường không dấu, số, gạch nối. Cũng là tên để tách các dự án trong một kho |
+| `databaseUrlFile` | `backup`, `restore` | Tệp chứa địa chỉ `postgres://…` nối được từ chính máy này |
+| `repositoryUrlFile` | `backup`; `restore-drill`, `restore` khi không có `repositoryPath` | Tệp chứa địa chỉ kho `rest:http(s)://…` của rest-server chạy `--append-only` |
+| `repositoryPath` | `prune` | Thư mục kho trên máy này, hoặc tên ổ đĩa ảo (volume) của Docker. Cạnh tệp máy có thư mục trùng tên thì hiểu là thư mục |
+| `passwordFile` | mọi việc trừ `watch` | Tệp chứa khóa mã hóa của kho |
+| `status` | `prune` ghi, `watch` đọc | Tệp trạng thái. Với `watch` có thể là địa chỉ `https://…` không kèm mật khẩu |
+| `filesRoot`, `workDir` | không bắt buộc | Gốc của `files[]` (mặc định là gốc repo); chỗ để bản tạm chưa mã hóa (mặc định là thư mục tạm của hệ điều hành) |
+| `postgresImage` | không bắt buộc | Ảnh có thêm phần mở rộng, ví dụ pgvector, phải kèm `@sha256:` |
+
+Trên Linux và macOS, tệp bí mật mà nhóm hay người khác đọc được thì từ chối.
+
+### Trong kho
+Ba loại bản, phân biệt bằng nhãn, `host` là `project`:
+
+| Nhãn | Nội dung |
+|---|---|
+| `du-lieu` | `app.dump` (`pg_dump -Fc`), `roles.sql` (không có mật khẩu), `harness.json`, `may-chu.json` (tệp máy), `files/<thư mục>` |
+| `phieu`, `cua-<mã bản dữ liệu>` | `phieu.json` |
+| `khoi-phuc-thu`, `dat` hoặc `khong-dat` | `ket-qua.json`: mã bản, tên bảng lệch. Không có dữ liệu khách |
+
+**Hợp lệ** là bản dữ liệu có một bản phiếu chỉ tới nó. Nhiều phiếu cùng chỉ một bản thì chỉ phiếu tới kho sớm nhất có tác dụng, để phiếu gửi thêm sau không làm bản cũ trông như mới. Phiếu chỉ được gửi sau khi `pg_dump` thoát 0, `pg_restore --list` đọc được tệp, và restic thoát đúng 0 (mã 3, thiếu tệp nguồn, là hỏng).
+
+`phieu.json`: `{ version, project, backup, at, postgres, database, tables, constraints, indexes, sequences, largeObjects, roles, files, diskPercent }`.
+- **Khóa trước, chụp sau.** Liệt kê bảng ở một kết nối riêng, khóa mọi bảng (`access share`) trong giao dịch chính, rồi mới xuất ảnh chụp; danh sách trong ảnh chụp khác danh sách đã khóa thì làm lại. Chụp trước thì bảng bị viết lại lúc nâng cấp (đổi kiểu cột, `truncate`) hiện ra 0 dòng mà mọi bước vẫn khớp **[đo]**. Mỗi lần chờ khóa tối đa 0,8 giây, 20 lần, cách nhau 5 giây **[tạm]**; hết lượt thì dừng, không gửi gì. Phải dưới 1 giây (`deadlock_timeout` mặc định): khi hai bên chờ vòng nhau, sao lưu nhả trước lúc Postgres soát, nên bên nâng cấp không bị hủy **[đo]**. Nâng cấp chen vào giữa lúc đếm và lúc chép thì `pg_dump` bỏ sau 10 giây và lần sao lưu đó hỏng.
+- **Migration nên đặt `lock_timeout`, khuyên 2 giây.** Khóa của sao lưu không cản app đọc ghi, nhưng cản lệnh đổi bảng, và nó được giữ suốt lúc đếm và chép. Migration không đặt `lock_timeout` thì xếp hàng sau bản sao lưu, và mọi câu của khách tới sau đó phải chờ theo nó. Đặt `set lock_timeout = '2s'` thì migration tự bỏ, khách chờ tối đa 2 giây, rồi chạy lại khi sao lưu xong. Bộ khung chưa tự đặt; lệnh phát hành sẽ làm việc này.
+- Đếm và `pg_dump --snapshot` dùng chung ảnh chụp đó, nên có người đang ghi vẫn khớp **[đo]**.
+- Không có bảng nào thì từ chối, không gửi gì.
+- `files` là `{ count, dirs: { "<thư mục>": { count, bytes } } }`. Trước khi đụng tới cơ sở dữ liệu: thư mục có liên kết (symlink) thì dừng, nêu số lượng; thư mục về 0 tệp mà phiếu gần nhất ghi là có thì dừng, nêu tên. Cố ý bỏ hết thì bỏ thư mục đó khỏi `release.files`; khi đó `prune` sẽ hỏi xác nhận một lần vì thư mục biến mất khỏi phiếu. Lần đầu đã rỗng thì vẫn gửi, kèm một dòng nhắc.
+- Chỉ mục hỏng (`indisvalid = false`) và sequence của phần mở rộng không tính, vì `pg_dump` không ghi chúng. Large object chỉ so số lượng, và `backup` nói ra điều đó.
+- `tables["schema.bảng"]` là `{ rows, hash }`; `hash` là tổng mã băm từng dòng, không phụ thuộc thứ tự. Cố định múi giờ, kiểu ngày, kiểu khoảng thời gian, `search_path`.
+- **Sequence không nằm trong ảnh chụp [đo]**: `pg_dump` đọc nó muộn hơn. Nên phiếu đọc sequence trước, và bản khôi phục chỉ phải **không nhỏ hơn** phiếu.
+- `database` giữ cả chủ sở hữu, bảng mã, và thiết lập riêng (`alter database … set`), vì `pg_restore` vào tên khác thì bỏ mất.
+
+### Dọn và tệp trạng thái (`prune`)
+- Trước khi dọn, so giờ ghi trong **mọi** bản của dự án với giờ tệp của nó tới kho (giờ sửa tệp trong `snapshots/`). Lệch quá 1 giờ **[tạm]** ở bất kỳ bản nào: không dọn gì, ghi lý do. Bản dữ liệu ghi giờ lúc *bắt đầu* gửi, nên được trừ thời gian gửi mà chính nó khai; giờ đó không dùng để chọn bản giữ lại nên khai gian cũng vô ích.
+- Giữ bản mới nhất của mỗi ngày, tuần, tháng (theo UTC) đủ số trong `keep`, tính theo giờ của phiếu. Giữ hoặc bỏ cả cặp. Bản không hợp lệ và kết quả khôi phục thử cũ thì bỏ sau 7 ngày; kết quả đạt mới nhất luôn giữ.
+- **`keep.daily` là số ngày còn lấy lại được khi mất dữ liệu mà không ai hay.** Mặc định 30: mất kiểu nào, kể cả mất dần mà không thành báo động, thì bản cuối cùng của ngày trước lúc mất vẫn còn tới ngày thứ 28 **[mô phỏng, mỗi ngày một bản]**. Đặt nhỏ hơn thì thời gian này ngắn theo. Mỗi ngày chỉ giữ bản cuối, nên dữ liệu vừa có vừa mất trong cùng một ngày thì không chắc còn. Đừng đặt lịch sao lưu sát nửa đêm UTC (7 giờ sáng Việt Nam): bản và phiếu dễ rơi vào hai ngày khác nhau.
+- `status`: `{ version, project, at, valid: { count, newestAt }, invalid, invalidRecent, unreadable, pruneStopped, shrunk, dipped, disk: { repository, server }, drill: { passedAt, lastFailed } }`. Giờ là giờ tới kho. `invalidRecent` là số bản hỏng tới trong 7 ngày qua; `unreadable` là số bản có phiếu hỏng, cũ hay mới. `shrunk`, `dipped` là danh sách `{ name, was, now }`; `name` là tên bảng hoặc `thư mục <tên>`, `now` là `null` khi không còn trong phiếu. Ghi cả khi việc dọn bị ngừng.
+- **Mất gần hết (`shrunk`): không bỏ bản nào, `watch` thoát 1.** Là khi số dòng của bảng hoặc số tệp của thư mục còn dưới 1/20 lúc **ít nhất** trong 7 ngày trước, hoặc dưới 1/20 lúc ít nhất của ba ngày có sao lưu liền trước (mỗi ngày lấy bản cuối), mốc đó từ 20 trở lên; hoặc một bảng hay thư mục từng có nay không còn trong phiếu (đổi tên bảng cũng tính) **[tạm]**. Bảy ngày trước không có bản nào thì so với bản liền trước. Không tự hết theo ngày: chỉ hết khi dữ liệu về lại hoặc chủ dự án xác nhận. Chỗ còn hở: bảng vừa gần rỗng trong 7 ngày trước, dữ liệu đủ mới có một hai ngày rồi mất, và dữ liệu mất dần qua nhiều bản, thì chỉ bị nhắc trong khoảng 7 ngày; báo động có thể tới rất muộn hoặc không tới. Khi đó chỉ còn `keep.daily` che. Đổi lại, bảng hay đầy lên rồi xóa hết vẫn có lúc phải xác nhận: đầy một hai ngày rồi xóa thì 1 đến 6 lần trong 180 ngày; đầy từ ba ngày trở lên rồi xóa thì gần như lần xóa nào cũng phải, ví dụ mỗi tuần một lần là khoảng 26 lần **[mô phỏng]**.
+- **Tụt quá nửa (`dipped`): chỉ nhắc**, không đổi mã thoát, vẫn dọn. Là khi còn dưới nửa lúc **nhiều** nhất trong 7 ngày mà chưa tới mức trên, kể cả bảng dưới 20 dòng về 0. `prune` và `watch` in tên cùng hai con số.
+- **Lối ra khi chủ dự án cố ý xóa nhiều dữ liệu:** `prune` in cho mỗi chỗ một dòng `<giờ tới kho của bản mới nhất> "<tên>"`. Chủ dự án chép nguyên văn dòng của đúng chỗ đó vào tệp `<tên tệp máy>.xac-nhan.txt` cạnh tệp máy ở phía kho. Từ đó, riêng tên ấy chỉ so các bản tới từ giờ này trở đi, nên lần mất sau, kể cả cùng tên, vẫn bị báo (trừ chỗ còn hở nêu trên). Dòng trống và dòng bắt đầu bằng `#` được bỏ qua; trùng tên thì lấy giờ mới nhất; dòng sai dạng hay giờ ở tương lai là lỗi. Tệp nằm ở phía kho nên máy chủ không tự xác nhận được. Agent không được tự thêm.
+- **Phiếu hỏng** (không đọc được, hoặc ghi mã của bản khác): bản đó tính là bản hỏng, không thay chỗ bản tốt nào, và không bao giờ bị tự bỏ. Tới kho trong 7 ngày qua thì ngừng dọn; cũ hơn thì không ngừng nữa, nhưng còn phiếu hỏng thì `prune` và `watch` còn nhắc.
+- Trên Linux, `repositoryPath` là thư mục thì container chạy bằng chủ của thư mục đó, để rest-server còn đọc được tệp mới. Người chạy phải là chính chủ đó hoặc root.
+
+### Báo động (`watch`)
+Thoát 1 khi: không đọc được tệp trạng thái; tệp cũ quá `maxAgeHours`; không có bản hợp lệ hoặc bản mới nhất quá `maxAgeHours`; khôi phục thử chưa có, lần cuối không đạt, hay quá `drillDays`; việc dọn đang ngừng; `shrunk` khác rỗng; ổ đĩa trên 85% **[tạm]** hoặc không đo được; một giờ trong tệp trạng thái nằm ở tương lai. Chỉ nhắc, không đổi mã thoát: `dipped` khác rỗng; có bản hỏng tới trong 7 ngày qua xen với bản tốt; có phiếu hỏng, cũ hay mới. `--out <tệp>` ghi `{ at, project, ok, alarms, reminders }` ra tệp.
+
+### Khôi phục
+- **Vai trò:** chỉ tạo vai trò chưa có; vai trò đã có thì không đổi quyền. Nhóm hoặc thành viên vừa được tạo thì cấp lại quyền theo nhóm; cả hai đều có sẵn thì không tự cấp, chỉ kê ra phần thiếu. Mật khẩu không nằm trong bản sao lưu, chủ dự án đặt lại.
+- **`restore-drill`:** Postgres trong container không có mạng, có trần RAM, không gắn ổ đĩa của máy. Cần chỗ trống bằng 2 lần cỡ cơ sở dữ liệu cộng byte của tệp tải lên, thiếu thì dừng trước khi làm. Xong hay hỏng đều tắt container, dữ liệu mất theo.
+- **Chỗ trống khi `restore`:** in cỡ cần và chỗ trống ở `filesRoot` trước khi hỏi tên dự án; thiếu chỗ cho tệp thì dừng. Chỗ trống ở máy chủ Postgres thì không đo được, chỉ nêu cỡ cần.
+- **`restore`:** lấy code của chính nó và `harness.json` từ `origin/<nhánh chính>` ra một thư mục sạch. Tạo `<tên cũ>_kp_<giờ>`, không bao giờ đè hay xóa cơ sở dữ liệu có sẵn; hỏng giữa chừng thì cái mới cũng để nguyên và nêu tên. Tệp vào `<filesRoot>/khoi-phuc-<giờ>/`. Khớp phiếu thì mới hỏi đổi chỗ: đổi tên cái đang có thành `<tên>_cu_<giờ>` và cái mới thành tên cũ, trong một giao dịch. `<tên cũ>` bị cắt còn tối đa 44 byte để cả tên không quá 63 byte. App còn đang nối thì Postgres từ chối; tắt app rồi gõ lại. Tệp thì chủ dự án tự chuyển. `--backup <mã>` để chọn bản khác bản mới nhất.
+
+### Docker
+Công cụ Postgres (cùng số bản với máy nguồn) và restic chạy bằng ảnh ghim theo digest trong `core/lib/release-docker.mjs`; máy chưa có thì Docker tự tải lần đầu. Mỗi việc bật mỗi công cụ một container `harness-sl-<mã>` rồi gọi mọi lệnh trong đó, xong hay hỏng đều dừng, và tự tắt sau một ngày nếu tiến trình bị giết ngang. Đầu mỗi việc trừ `watch`, có thư mục tạm hay container `harness-sl-*` của lần chạy khác thì nêu tên, không tự xóa vì có thể một việc khác đang chạy. Tham số trong địa chỉ cơ sở dữ liệu mà công cụ không dùng (mọi thứ trừ `sslmode`) thì `backup` nêu tên. Địa chỉ trỏ về chính máy này thì Linux dùng mạng của máy, Windows và macOS đi qua `host.docker.internal`. `test/release-real.test.mjs` và `test/release-faults.test.mjs` cần Docker, không có là đỏ.
+
+### Không được in
+Khóa, địa chỉ kho, địa chỉ cơ sở dữ liệu, nội dung dòng. Lời lỗi của `pg_dump`, `pg_restore`, `psql`, `restic`, `docker` có thể chứa cả ba, nên không in lại: chỉ dịch các lỗi đã biết sang câu của bộ khung, lỗi lạ thì in tên công cụ và mã thoát. Bí mật tới container bằng tệp gắn chỉ đọc, không qua tham số lệnh hay biến môi trường.
+
+### Giới hạn
+- Quyền cấp ở mức cơ sở dữ liệu (`grant connect on database`) và tablespace không được khôi phục; `restore` nhắc về quyền lúc xong. Bảng ngoài (foreign table) và bảng của phần mở rộng không được đếm.
+- Ai giữ khóa thì đọc được mọi bản. Máy chủ bị chiếm có thể gửi bản rác đúng giờ mỗi ngày; chỉ khôi phục thử và `shrunk` thấy được.
+- Chép kho sang chỗ khác mà không giữ giờ của tệp thì `prune` sẽ ngừng dọn.
 
 ## Lệnh của repo và cơ sở dữ liệu
 Mọi luật chạy lệnh của repo (`commands`, `postgres-tests`, `evidence`, `permissions`, `mutation`, `migration-rollback`, và lệnh test của `--launch`) lấy môi trường từ `repoEnv` trong `core/lib/repo-env.mjs`. Hàm này **đặt đè** chứ không gỡ: biến trống thì thư viện nạp `.env` điền ngay địa chỉ thật vào.

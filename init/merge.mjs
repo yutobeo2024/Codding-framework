@@ -119,6 +119,7 @@ const IGNORES = [
   { mark: '# sdlc-harness: bản cũ chép ra để thử migration có lùi được không', own: (dir) => dir === '.harness-moc' },
   { mark: '# sdlc-harness: nơi cố tình làm sai code để thử test', own: (dir) => dir === '.stryker-tmp' },
   { mark: '# sdlc-harness: trang trước khi ra mắt, mỗi lần chạy --launch dựng lại', own: (dir) => dir === 'ra-mat.html' },
+  { mark: '# sdlc-harness: tệp của khách do release.mjs restore lấy ra, không bao giờ commit', own: (dir) => dir === 'khoi-phuc-*' },
 ];
 const bareDir = (line) => (line ?? '').trim().replace(/^\/|\/$/g, '');
 

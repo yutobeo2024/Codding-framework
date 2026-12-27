@@ -15,10 +15,11 @@ export const HEAVY_DIRS = [COPY_DIR, '.stryker-tmp'];
 const LAUNCH_PAGE = 'ra-mat.html';
 const REPORT_SAMPLE = 'soat/bao-cao.md';
 
-/** Thứ máy dựng lại mỗi lần, không được vào kho. Trang ra mắt chỉ thêm khi đã khai thứ chỉ --launch dùng. */
-export const rebuiltPaths = ({ heavy, launch }) => [
+/** Thứ máy tạo ra, không được vào kho. Trang ra mắt chỉ thêm khi đã khai thứ chỉ --launch dùng. */
+export const rebuiltPaths = ({ heavy, launch, release }) => [
   ...(heavy ? HEAVY_DIRS.map((d) => `${d}/`) : []),
   ...(heavy?.personalData || launch ? [LAUNCH_PAGE] : []),
+  ...(release?.backup ? ['khoi-phuc-*/'] : []), // release.mjs restore đổ tệp của khách ra đây
 ];
 
 /** Báo cáo soát không vào kho thì CI không thấy và luật review đỏ mãi. Hỏi thẳng git, vì mẫu bỏ qua viết được nhiều kiểu. */
