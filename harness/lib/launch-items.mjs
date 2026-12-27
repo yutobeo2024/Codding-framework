@@ -40,9 +40,14 @@ const MACHINE_ITEMS = {
   ...TEST_ITEMS,
   'du-lieu-ca-nhan': 'Dữ liệu cá nhân đã khai và được duyệt',
 };
-const TITLES = { ...MACHINE_ITEMS, ...OWN_ITEMS };
-export const ITEM_IDS = Object.keys(TITLES);
-export const OWN_IDS = Object.keys(OWN_ITEMS);
+/** Chỉ có khi repo khai release.backup: mất khóa mã hóa là mất mọi bản sao lưu. */
+const BACKUP_KEY = 'khoa-sao-luu';
+const TITLES = { ...MACHINE_ITEMS, ...OWN_ITEMS, [BACKUP_KEY]: 'Đã cất khóa sao lưu ở nơi khác' };
+/** Mã các mục áp dụng cho repo này. own: phần chủ dự án tự làm. */
+export function itemIds(config) {
+  const own = [...Object.keys(OWN_ITEMS), ...(config.release?.backup ? [BACKUP_KEY] : [])];
+  return { own, items: [...Object.keys(MACHINE_ITEMS), ...own] };
+}
 /** Lộ bí mật và lộ dữ liệu chéo giữa hai người dùng thì không ai bỏ qua được. */
 export const LOCKED = ['quyen', 'bi-mat'];
 
@@ -221,16 +226,19 @@ function personalData({ config, files, read, words, now }) {
 
 /** input: { root, config, results, exitCode, words, files, tracked, read, audit, now }. */
 export async function launchItems(input) {
-  const { words, now } = input;
+  const { words, now, config } = input;
+  const { own, items } = itemIds(config);
+  // Mẫu ra-mat.md không có dòng này, vì repo không khai sao lưu thì mã đó không có thật.
+  const notDone = (id) => missing(`chủ dự án chưa ghi ngày vào ra-mat.md${id === BACKUP_KEY ? `. Chưa có dòng này thì thêm vào bảng việc tự làm: | ${id} | Cất khóa mã hóa sao lưu ở một nơi ngoài máy chủ và kho | |` : ''}`);
   const done = (id) => { const date = words.done.get(id); return ok(`chủ dự án ghi đã làm ngày ${date}${ageNote(date, now)}`); };
   const found = {
     'kiem-du': fullItem(input), quyen: permissions(input), 'bi-mat': secrets(input), 'lo-hong': vulnerabilities(input), ghim: pinned(input),
     ...(await provenByTests(input)),
     'du-lieu-ca-nhan': personalData(input),
-    ...Object.fromEntries(OWN_IDS.map((id) => [id, words.done.has(id) ? done(id) : missing('chủ dự án chưa ghi ngày vào ra-mat.md')])),
+    ...Object.fromEntries(own.map((id) => [id, words.done.has(id) ? done(id) : notDone(id)])),
   };
-  return ITEM_IDS.map((id) => {
-    const item = { id, title: TITLES[id], part: OWN_IDS.includes(id) ? 'own' : 'machine', ...found[id] };
+  return items.map((id) => {
+    const item = { id, title: TITLES[id], part: own.includes(id) ? 'own' : 'machine', ...found[id] };
     const skip = words.skipped.get(id);
     if (!skip || item.state === 'ok') return item;
     return { ...item, state: 'skipped', reasons: [`chủ dự án bỏ qua ngày ${skip.date}${ageNote(skip.date, now)}: ${skip.reason}`, ...item.reasons] };

@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { CONFIG_FILE, parseConfig } from './lib/config.mjs';
 import { codeVersion, git, listFiles } from './lib/git.mjs';
-import { ITEM_IDS, launchItems, LOCKED, OWN_IDS } from './lib/launch-items.mjs';
+import { itemIds, launchItems, LOCKED } from './lib/launch-items.mjs';
 import { launchPage, STATE, verdicts } from './lib/launch-page.mjs';
 import { readWords, WORDS_FILE } from './lib/launch-words.mjs';
 import { EXIT } from './lib/report.mjs';
@@ -24,7 +24,7 @@ export async function runLaunch({ root, ci = false, config: configPath = null, b
   if (!config) return { text: `${checked.text}\n\nCHƯA ĐƯỢC RA MẮT: ${CONFIG_FILE} chưa dùng được nên chưa chấm mục nào.`, exitCode: EXIT.red };
 
   const read = (p) => { const abs = path.join(root, p); return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null; };
-  const words = readWords(read(WORDS_FILE), { own: OWN_IDS, items: ITEM_IDS, locked: LOCKED, rules: EXPECTED_RULES, now });
+  const words = readWords(read(WORDS_FILE), { ...itemIds(config), locked: LOCKED, rules: EXPECTED_RULES, now });
   const version = codeVersion(root, [PAGE]);
   const tracked = listFiles(root, true);
   const items = await launchItems({

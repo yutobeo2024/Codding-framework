@@ -16,6 +16,7 @@ export const DEFAULTS = {
   heavy: null,
   launch: null,
   secondReview: null,
+  release: null,
   exceptions: [],
 };
 
@@ -50,6 +51,7 @@ const TOP = {
   heavy: [(v) => v === null || isObj(v), '{ paths, permissions, mutation, migrate, personalData } hoặc null'],
   launch: [(v) => v === null || isObj(v), '{ command, tests } hoặc null'],
   secondReview: [(v) => v === null || isObj(v), '{ tool } hoặc null; khai là cho phép check --second-review gửi code sang OpenAI'],
+  release: [(v) => v === null || isObj(v), '{ files, backup } hoặc null'],
   exceptions: [Array.isArray, 'danh sách ngoại lệ'],
 };
 const SECOND_REVIEW = { tool: [(v) => v === 'codex', '"codex"', true] };
@@ -120,6 +122,31 @@ function fillHeavy(heavy) {
   return { permissions: null, migrate: null, personalData: null, ...heavy, mutation };
 }
 
+const isPositive = (v) => Number.isInteger(v) && v > 0;
+const RELEASE = {
+  files: [(v) => Array.isArray(v) && v.every(isInside) && new Set(v).size === v.length, 'danh sách thư mục tệp người dùng tải lên, không trùng, viết như "du-lieu/tep-tai-len"'],
+  backup: [orNull(isObj), '{ maxAgeHours, drillDays, maxDownHours, keep } hoặc null'],
+};
+const BACKUP = {
+  maxAgeHours: [isPositive, 'số giờ, nguyên dương'], drillDays: [isPositive, 'số ngày, nguyên dương'], maxDownHours: [isPositive, 'số giờ, nguyên dương'],
+  keep: [isObj, '{ daily, weekly, monthly }'],
+};
+const KEEP = { daily: [isPositive, 'số bản, nguyên dương'], weekly: [isPositive, 'số bản, nguyên dương'], monthly: [isPositive, 'số bản, nguyên dương'] };
+export const DEFAULT_BACKUP = { maxAgeHours: 26, drillDays: 35, maxDownHours: 4, keep: { daily: 7, weekly: 4, monthly: 6 } };
+
+function checkRelease({ release }, errors) {
+  const at = `${CONFIG_FILE}.release`;
+  checkShape(release, RELEASE, at, errors);
+  if (isObj(release.backup)) checkShape(release.backup, BACKUP, `${at}.backup`, errors);
+  if (isObj(release.backup?.keep)) checkShape(release.backup.keep, KEEP, `${at}.backup.keep`, errors);
+}
+
+function fillRelease(release) {
+  if (!release) return null;
+  const { backup = null } = release;
+  return { files: [], ...release, backup: backup && { ...DEFAULT_BACKUP, ...backup, keep: { ...DEFAULT_BACKUP.keep, ...backup.keep } } };
+}
+
 // Ngoại lệ miễn theo tệp, quá rộng cho các phép kiểm này: một dòng sẽ miễn luôn mọi ví dụ, mọi ô của bảng quyền,
 // hay mọi chỗ test không giữ được trong tệp.
 const NO_EXCEPTIONS = ['evidence', 'permissions', 'mutation', 'review', 'second-review'];
@@ -172,6 +199,7 @@ export function parseConfig(text) {
   if (isObj(raw.launch)) checkShape(raw.launch, LAUNCH, `${CONFIG_FILE}.launch`, errors);
   if (isObj(raw.secondReview)) checkShape(raw.secondReview, SECOND_REVIEW, `${CONFIG_FILE}.secondReview`, errors);
   if (isObj(raw.heavy)) checkHeavy(raw, errors);
+  if (isObj(raw.release)) checkRelease(raw, errors);
   if (raw.profile === 'typescript' && Array.isArray(raw.packages)) {
     if (!raw.packages.length) errors.push(`${CONFIG_FILE}.packages: profile typescript cần ít nhất một package`);
     raw.packages.forEach((p, i) => {
@@ -181,5 +209,5 @@ export function parseConfig(text) {
   if (errors.length) return { config: null, errors };
   const evidence = raw.evidence ? { dir: EVIDENCE_DIR, ...raw.evidence } : null;
   const launch = raw.launch ? { tests: {}, ...raw.launch } : null;
-  return { config: { ...DEFAULTS, ...raw, evidence, launch, heavy: fillHeavy(raw.heavy), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
+  return { config: { ...DEFAULTS, ...raw, evidence, launch, heavy: fillHeavy(raw.heavy), release: fillRelease(raw.release), maxLines: { ...DEFAULT_MAX_LINES, ...raw.maxLines } }, errors };
 }
