@@ -172,9 +172,10 @@ test('★ sao lưu đúng lúc nâng cấp đang viết lại bảng: chờ xong
     'doi-cot': 'alter table khach alter column gia type numeric',
     'lam-rong': 'truncate khach; insert into khach select g, g from generate_series(1, 1000) g',
     'doi-bang': 'drop table aaa; create table moi (id int); insert into moi values (1)',
+    'bo-schema': 'drop schema phu cascade',
   };
   for (const [name, change] of Object.entries(cases)) {
-    const p = t.project(name, `create table aaa (id int); ${customers(1000)}`);
+    const p = t.project(name, `create table aaa (id int); ${customers(1000)} ${name === 'bo-schema' ? 'create schema phu; create table phu.t (id int);' : ''}`);
     const other = new (loadPg(stage.root).Client)({ connectionString: p.url });
     await other.connect();
     try {
@@ -192,6 +193,61 @@ test('★ sao lưu đúng lúc nâng cấp đang viết lại bảng: chờ xong
   }
 });
 
+/** Chờ tới khi có câu lệnh nào đó trong cơ sở dữ liệu này đang xếp hàng chờ khóa. */
+async function waitForLock(db) {
+  const waiting = `select count(*) from pg_stat_activity where datname = '${db}' and wait_event_type = 'Lock'`;
+  for (const end = Date.now() + 30_000; stage.sql(waiting, 'postgres') === '0';) { assert.ok(Date.now() < end, 'không ai chờ khóa'); await sleep(20); }
+}
+const connected = async (url) => { const c = new (loadPg(stage.root).Client)({ connectionString: url }); c.on('error', () => {}); await c.connect(); return c; };
+/** Bảng nào đang bị một phiên khác giữ khóa access share. */
+const isHeld = (p, table) => p.sql(`select count(*) > 0 from pg_locks where relation = '${table}'::regclass and mode = 'AccessShareLock' and granted and pid <> pg_backend_pid()`) === 't';
+
+test('★ khóa vòng với nâng cấp: Postgres không bao giờ hủy bên nâng cấp, và sao lưu vẫn xong', async () => {
+  // Nâng cấp giữ z_cuoi rồi xin a_dau; sao lưu giữ a_dau và chờ z_cuoi. Ai chờ đủ 1 giây trước thì Postgres soát và hủy người đó.
+  for (const [name, wait, lock] of [['vong-cham', 1300, {}], ['vong-nhanh', 0, { lock: { tries: 5, waitMs: 5000, pauseMs: 200 } }]]) {
+    const p = t.project(name, 'create table a_dau (id int); create table z_cuoi (id int); insert into a_dau values (1)');
+    const other = await connected(p.url);
+    try {
+      await other.query('begin; alter table z_cuoi add column x int');
+      const running = backup({ ...t.input('backup', `${name}-may`), ...lock });
+      running.catch(() => {});
+      await waitForLock(p.db);
+      await sleep(wait);
+      await other.query('alter table a_dau add column x int');
+      await other.query('commit');
+      await running;
+    } finally { await other.end(); }
+    assert.equal(t.list(name).length, 2, name);
+  }
+});
+
+test('nâng cấp xếp hàng lúc sao lưu đang giữ khóa: sao lưu bỏ sớm và nói rõ, để nâng cấp đi trước', async () => {
+  const p = t.project('xep-hang', customers(3));
+  const other = await connected(p.url);
+  const cancel = () => { stage.sql(`select pg_cancel_backend(pid) from pg_stat_activity where datname = '${p.db}' and wait_event_type = 'Lock' and query like 'alter%'`, 'postgres'); };
+  let change;
+  const guard = setTimeout(cancel, 25_000); // code sai thì hai bên chờ nhau mãi
+  try {
+    const queue = async () => { change = other.query('alter table khach add column z int').then(() => 'xong', () => 'bị hủy'); await waitForLock(p.db); };
+    await assert.rejects(backup({ ...t.input('backup', 'xep-hang-may'), onCounted: queue }), /đang nâng cấp/);
+    assert.equal(await change, 'xong');
+  } finally { clearTimeout(guard); await other.end(); }
+  assert.deepEqual(t.list('xep-hang'), []);
+});
+
+test('bảng mẹ chia phần cũng bị giữ, kể cả khi nó được tạo xen giữa lúc khóa và lúc chụp', async () => {
+  const parent = (name) => `create table ${name} (id int) partition by range (id); create table ${name}_1 partition of ${name} for values from (0) to (9);`;
+  const p = t.project('bang-me', parent('phan'));
+  let calls = 0;
+  const held = [];
+  await backup({
+    ...t.input('backup', 'bang-me-may'),
+    lock: { tries: 5, waitMs: 800, pauseMs: 10, onLocked: () => { if (calls++ === 0) p.sql(parent('chen')); } },
+    onCounted: () => { held.push(isHeld(p, 'phan'), isHeld(p, 'chen')); },
+  });
+  assert.deepEqual(held, [true, true]);
+});
+
 test('bảng bị khóa mãi: thử đủ số lần rồi dừng, kho không có thêm bản nào', async () => {
   const p = t.project('khoa-mai', customers(3));
   const other = new (loadPg(stage.root).Client)({ connectionString: p.url });
@@ -207,7 +263,9 @@ test('bảng bị khóa mãi: thử đủ số lần rồi dừng, kho không c�
 
 test('tài khoản bị lọc dòng, bản chép đứt giữa chừng, ổ đĩa không đủ chỗ: không gửi gì', async () => {
   const p = t.project('thieu', `${customers(5)} alter table khach enable row level security; create role chi_doc login password '${SECRETS.db}'; grant pg_read_all_data to chi_doc;`);
-  await assert.rejects(backup({ ...t.input('backup', 'thieu-may'), onDumped: (folder) => fs.truncateSync(path.join(folder, 'app.dump'), 100) }), /pg_restore/);
+  // Trên Linux tệp do container ghi thuộc root, không sửa được; nhưng thư mục là của mình nên thay tệp khác vào thì được.
+  const cut = (folder) => { const f = path.join(folder, 'app.dump'); fs.unlinkSync(f); fs.writeFileSync(f, 'PGDMP đứt'); };
+  await assert.rejects(backup({ ...t.input('backup', 'thieu-may'), onDumped: cut }), /pg_restore/);
   await assert.rejects(backup({ ...t.input('backup', 'thieu-may'), free: () => 10n }), /không đủ chỗ/);
   const url = new URL(p.url);
   url.username = 'chi_doc';
@@ -222,7 +280,8 @@ test('Postgres khôi phục thử: không mạng, có trần RAM, tự tắt khi
   const { command } = await blankCluster(postgresImage(17), { life: 20 });
   const name = command([])[2];
   const [network, memory] = runFile('docker', ['inspect', name, '--format', '{{.HostConfig.NetworkMode}} {{.HostConfig.Memory}}']).stdout.trim().split(' ');
-  assert.deepEqual([network, Number(memory)], ['none', 1024 ** 3]);
+  assert.equal(network, 'none');
+  assert.equal(Number(memory), 1024 ** 3);
   for (const end = Date.now() + 40_000; runFile('docker', ['inspect', name]).code === 0;) { assert.ok(Date.now() < end, 'hết hạn mà vẫn chạy'); await sleep(500); }
 });
 

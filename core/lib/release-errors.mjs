@@ -22,7 +22,8 @@ const KNOWN = [
   [new RegExp(`extension ${NAME} is not available|could not open extension control file[^\\n]*/([\\w-]+)\\.control`), (m) => `ảnh Postgres không có phần mở rộng "${m[1] ?? m[2]}"; khai postgresImage trong tệp máy`],
   [/is being accessed by other users/, () => 'cơ sở dữ liệu còn đang có người nối vào'],
   [/server version mismatch/, () => 'công cụ Postgres cũ hơn máy chủ'],
-  [/canceling statement due to lock timeout/, () => 'chờ khóa bảng quá lâu, có thể đang nâng cấp cơ sở dữ liệu'],
+  // --lock-wait-timeout của pg_dump thực ra đặt statement_timeout.
+  [/canceling statement due to (?:lock|statement) timeout/, () => 'chờ khóa bảng quá lâu, có thể đang nâng cấp cơ sở dữ liệu'],
   [/permission denied|must be (?:superuser|owner|member|able)/i, () => 'tài khoản không đủ quyền'],
 ];
 

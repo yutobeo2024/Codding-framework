@@ -16,7 +16,7 @@ export const TASKS = Object.keys(NEEDS);
 
 const SECRET_FILES = ['databaseUrlFile', 'repositoryUrlFile', 'passwordFile'];
 const FOLDERS = ['filesRoot', 'workDir'];
-const FIELDS = ['project', 'repositoryPath', 'status', 'postgresImage', 'shrinkAcceptedAt', ...SECRET_FILES, ...FOLDERS];
+const FIELDS = ['project', 'repositoryPath', 'status', 'postgresImage',...SECRET_FILES, ...FOLDERS];
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 /** Tên ổ đĩa ảo của Docker: không có dấu gạch chéo nào. */
 const isVolume = (v) => /^[A-Za-z0-9][\w.-]+$/.test(v);
@@ -33,6 +33,32 @@ function secretFileProblem(file) {
   // Windows không có bit quyền; ở đó quyền theo thư mục của tài khoản.
   if (process.platform !== 'win32' && stat.mode & 0o077) return 'người khác trên máy đọc được; chạy chmod 600 cho tệp này';
   return null;
+}
+
+/**
+ * Tệp chữ cạnh tệp máy ở phía kho, nơi chủ dự án xác nhận từng chỗ mất dữ liệu là cố ý. Không để trong tệp máy: thêm dòng vào
+ * tệp chữ thì không làm hỏng JSON, và hai lần xác nhận không trùng khóa. Nằm ở phía kho nên máy chủ không tự xác nhận được.
+ */
+export const acceptFile = (machineFile) => `${machineFile.replace(/\.json$/i, '')}.xac-nhan.txt`;
+/** Tên bảng có thể chứa dấu nháy, xuống dòng, nên viết theo kiểu JSON. */
+export const acceptLine = (name, time) => `${new Date(time).toISOString()} ${JSON.stringify(name)}`;
+
+const textOf = (json) => { try { const v = JSON.parse(json); return isText(v) ? v : null; } catch { return null; } };
+
+/** Trả { accepted: Map(tên → giờ mới nhất), errors }. Bỏ qua dòng trống và dòng bắt đầu bằng #. */
+export function parseAccepted(text, now) {
+  const accepted = new Map();
+  const errors = [];
+  text.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const [, at, json] = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (".*")$/.exec(line) ?? [];
+    const [time, name] = [Date.parse(at), json ? textOf(json) : null];
+    // Giờ ở tương lai sẽ tắt phép so của bảng đó, kể cả cho lần mất chưa xảy ra.
+    if (!name || !(time <= now)) errors.push(`dòng ${i + 1} sai; mỗi dòng phải chép nguyên văn dòng mà prune in ra, giờ đã qua, tệp lưu kiểu UTF-8`);
+    else accepted.set(name, Math.max(time, accepted.get(name) ?? 0));
+  });
+  return { accepted, errors };
 }
 
 /** Trả { machine, errors }. machine đã đổi mọi đường dẫn thành tuyệt đối; errors rỗng mới được dùng. */
@@ -55,9 +81,6 @@ export function readMachine(file, task, root) {
   }
   if (raw.project && !/^[a-z0-9][a-z0-9-]{0,40}$/.test(raw.project)) bad('project', 'chỉ gồm chữ thường không dấu, số và gạch nối, ví dụ "cua-hang"');
   if (raw.postgresImage && !/^[\w./:-]+@sha256:[0-9a-f]{64}$/.test(raw.postgresImage)) bad('postgresImage', 'phải ghim kèm @sha256:<mã>');
-  const accepted = raw.shrinkAcceptedAt;
-  // Giờ ở tương lai sẽ tắt hẳn phép so tụt dữ liệu, kể cả cho những lần tụt chưa xảy ra.
-  if (accepted && !(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(accepted) && Date.parse(accepted) <= Date.now())) bad('shrinkAcceptedAt', 'phải là một giờ đã qua, chép đúng giờ mà prune in ra');
   const isWeb = /^[a-z][a-z0-9+.-]+:\/\//i.test(raw.status ?? '');
   if (isWeb && (task !== 'watch' || !isPlainWeb(raw.status))) bad('status', 'chỉ watch dùng được địa chỉ web, phải là https:// và không kèm mật khẩu hay tham số');
 

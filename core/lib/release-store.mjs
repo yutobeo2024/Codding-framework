@@ -23,7 +23,7 @@ export function ownerOf(repositoryPath, platform = process.platform) {
 
 /** Khóa mà chủ của kho đọc được: tệp khóa thường chỉ tài khoản đang chạy việc này đọc được. */
 function keyFor(owner, file, secrets) {
-  if (process.getuid() === owner.uid) return file;
+  if (process.getuid?.() === owner.uid) return file;
   const copy = path.join(secrets, 'khoa-kho');
   fs.copyFileSync(file, copy);
   fs.chmodSync(copy, 0o600);
@@ -44,10 +44,10 @@ export const forgetBatches = (ids, size = 200) => Array.from({ length: Math.ceil
 
 /**
  * secrets: thư mục tạm quyền hạn chế của lần chạy này. local: dùng thẳng thư mục kho, chỉ ở phía kho. args: thư mục gắn thêm.
- * writes: việc này có để lại tệp trong kho; khi đó chạy bằng chủ của kho, để rest-server còn đọc được tệp mới.
+ * writes: việc này có để lại tệp trong kho; khi đó chạy bằng chủ của kho, để rest-server còn đọc được tệp mới. platform: để test.
  */
-export async function openStore(machine, secrets, { local = !machine.repositoryUrlFile, args: extra = [], writes = true } = {}) {
-  const owner = local && writes ? ownerOf(machine.repositoryPath) : null;
+export async function openStore(machine, secrets, { local = !machine.repositoryUrlFile, args: extra = [], writes = true, platform = process.platform } = {}) {
+  const owner = local && writes ? ownerOf(machine.repositoryPath, platform) : null;
   const key = owner ? keyFor(owner, machine.passwordFile, secrets) : machine.passwordFile;
   // Gửi lâu mà restic in tiến độ liên tục thì đầu ra phình mãi; một phút một dòng là đủ.
   const options = [...mount(key, '/bi-mat/khoa'), '-e', 'RESTIC_PASSWORD_FILE=/bi-mat/khoa', '-e', 'RESTIC_PROGRESS_FPS=0.016', ...extra];

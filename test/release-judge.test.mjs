@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { parseConfig } from '../core/lib/config.mjs';
-import { readMachine } from '../core/lib/release-config.mjs';
-import { alarms, pairUp, planPrune, shrunkSince, shrunkTables, statusOf } from '../core/lib/release-judge.mjs';
+import { acceptLine, parseAccepted, readMachine } from '../core/lib/release-config.mjs';
+import { alarms, pairUp, planPrune, reminders, shrinkage, statusOf } from '../core/lib/release-judge.mjs';
+import { watch } from '../core/lib/release-watch.mjs';
 import { CONFIG, tmpDir, write } from './helpers.mjs';
 
 const HOUR = 3600 * 1000;
@@ -166,36 +167,117 @@ test('tệp trạng thái chỉ có giờ, số đếm, tên bảng; giờ là g
   k.pair('tot', NOW - DAY, { arrived: NOW - DAY + 60000 });
   k.add('hong', ['du-lieu'], NOW - HOUR);
   k.add('thu-1', ['khoi-phuc-thu', 'dat'], NOW - 5 * DAY - 60000, { arrived: NOW - 5 * DAY });
-  const status = statusOf({ plan: k.plan(), project: 'cua-hang', now: NOW, shrunk: ['public.khach'], disk: { repository: 40, server: 51 } });
+  k.pair('tot-cu', NOW - 40 * DAY);
+  k.add('hong-cu', ['du-lieu'], NOW - 6 * DAY);
+  const [lost, dipped] = [[{ name: 'public.khach', was: 100, now: 1 }], [{ name: 'public.phien', was: 9, now: 0 }]];
+  const status = statusOf({ plan: k.plan(), project: 'cua-hang', now: NOW, lost, dipped, disk: { repository: 40, server: 51 } });
   assert.deepEqual(status, {
     version: 1, project: 'cua-hang', at: '2026-12-27T12:00:00.000Z',
-    valid: { count: 1, newestAt: '2026-12-26T12:01:01.000Z' }, invalid: 1, pruneStopped: null, shrunk: ['public.khach'],
+    valid: { count: 2, newestAt: '2026-12-26T12:01:01.000Z' }, invalid: 2, invalidRecent: 2, pruneStopped: null, shrunk: lost, dipped,
     disk: { repository: 40, server: 51 }, drill: { passedAt: '2026-12-22T12:00:00.000Z', lastFailed: false },
   });
 });
 
-test('bảng còn dưới một nửa so với lúc nhiều nhất, và bảng mất hẳn, thì nêu tên', () => {
-  const t = (rows) => ({ tables: Object.fromEntries(Object.entries(rows).map(([k, n]) => [k, { rows: String(n), hash: '0' }])) });
-  assert.deepEqual(shrunkTables([t({ a: 49, b: 50, d: 1 }), t({ a: 60, b: 100, c: 3, d: 0 }), t({ a: 100, b: 90, c: 3 })]), ['a', 'c']);
-  assert.deepEqual(shrunkTables([t({ a: 0 })]), []);
-  assert.deepEqual(shrunkTables([]), []);
+/** Một bản trong kho: tới cách đây bấy nhiêu ngày, có bấy nhiêu dòng ở từng bảng và bấy nhiêu tệp ở từng thư mục. */
+const copy = (daysAgo, tables, dirs = {}) => ({
+  arrived: NOW - daysAgo * DAY,
+  content: { tables: Object.fromEntries(Object.entries(tables).map(([k, n]) => [k, { rows: String(n), hash: '0' }])), files: { dirs: Object.fromEntries(Object.entries(dirs).map(([k, n]) => [k, { count: n, bytes: n }])) } },
+});
+const lost = (copies, accepted) => shrinkage(copies, accepted).lost;
+const dipped = (copies, accepted) => shrinkage(copies, accepted).dipped;
+
+test('mất gần hết, hay biến mất khỏi phiếu: tính là mất; tụt quá nửa mà chưa tới mức đó thì chỉ nhắc, kèm hai con số', () => {
+  assert.deepEqual(shrinkage([copy(0, { a: 49 }), copy(1, { a: 1000 })]), { lost: [{ name: 'a', was: 1000, now: 49 }], dipped: [] });
+  assert.deepEqual(shrinkage([copy(0, { a: 50 }), copy(1, { a: 1000 })]), { lost: [], dipped: [{ name: 'a', was: 1000, now: 50 }] }, 'đúng 1/20 thì chưa tới mức');
+  assert.deepEqual(shrinkage([copy(0, { a: 0 }), copy(1, { a: 20 })]).lost, [{ name: 'a', was: 20, now: 0 }]);
+  assert.deepEqual(shrinkage([copy(0, { a: 0 }), copy(1, { a: 19 })]), { lost: [], dipped: [{ name: 'a', was: 19, now: 0 }] }, 'dưới 20 dòng mà về 0 thì chỉ nhắc');
+  assert.deepEqual(shrinkage([copy(0, { a: 0 }), copy(1, { a: 500 }), copy(2, { a: 3 })]), { lost: [], dipped: [{ name: 'a', was: 500, now: 0 }] }, 'so với lúc ít nhất, nên hàng đợi vọt lên rồi hết không tính là mất');
+  assert.deepEqual(shrinkage([copy(0, {}, { tep: 1 }), copy(1, { a: 3 }, { tep: 50 })]).lost, [{ name: 'a', was: 3, now: null }, { name: 'thư mục tep', was: 50, now: 1 }]);
+  assert.deepEqual(shrinkage([copy(0, { a: 50 }), copy(1, { a: 100 })]), { lost: [], dipped: [] });
+  assert.deepEqual(shrinkage([copy(0, { a: 0, moi: 5 })]), { lost: [], dipped: [] });
+  assert.deepEqual(shrinkage([]), { lost: [], dipped: [] });
 });
 
-test('tụt dữ liệu: kêu tới khi về lại quá nửa, không tự hết theo ngày; tính cả tệp; vơi dần thì không kêu', () => {
-  const p = (daysAgo, rows, files) => ({ arrived: NOW - daysAgo * DAY, content: { tables: { a: { rows: String(rows), hash: '0' } }, files: { count: files, dirs: { tep: { count: files, bytes: files } } } } });
-  assert.deepEqual(shrunkSince([p(0, 40, 10), p(1, 100, 10)]), ['a']);
-  assert.deepEqual(shrunkSince([p(0, 40, 10), p(20, 40, 10), p(21, 100, 10)]), ['a'], 'tụt 20 ngày trước mà chưa ai xác nhận');
-  assert.deepEqual(shrunkSince([p(0, 40, 10), p(9, 100, 10)]), ['a'], 'nghỉ sao lưu 9 ngày vẫn so với bản liền trước');
-  assert.deepEqual(shrunkSince([p(0, 90, 10), p(1, 40, 10), p(2, 100, 10)]), []);
-  assert.deepEqual(shrunkSince([p(0, 100, 4), p(1, 100, 10)]), ['thư mục tep']);
-  assert.deepEqual(shrunkSince([p(0, 30, 10), p(20, 50, 10), p(40, 90, 10)]), []);
-  assert.deepEqual(shrunkSince([]), []);
+test('mất dữ liệu: kêu tới khi về lại, không tự hết theo ngày; nghỉ sao lưu lâu vẫn so với bản liền trước', () => {
+  assert.deepEqual(lost([copy(0, { a: 3 }), copy(20, { a: 3 }), copy(21, { a: 100 })]), [{ name: 'a', was: 100, now: 3 }]);
+  assert.deepEqual(lost([copy(0, {}), copy(30, {}), copy(40, { a: 1 })]), [{ name: 'a', was: 1, now: null }]);
+  assert.deepEqual(lost([copy(0, { a: 3 }), copy(9, { a: 100 })]), [{ name: 'a', was: 100, now: 3 }]);
+  assert.deepEqual(lost([copy(0, { a: 3 }), copy(1, {}), copy(9, { a: 100 })]), [{ name: 'a', was: 100, now: 3 }], 'bảng vắng một bản rồi có lại');
+  assert.deepEqual(lost([copy(0, { a: 90 }), copy(1, { a: 3 }), copy(2, { a: 100 })]), []);
+  assert.deepEqual(dipped([copy(0, { a: 30 }), copy(20, { a: 50 }), copy(40, { a: 90 })]), []);
+});
+
+test('xác nhận theo từng tên: chỉ che đúng tên đó và chỉ tới giờ đó; ★ tụt lần nữa ngay sau đó vẫn báo', () => {
+  const accepted = new Map([['a', NOW - 2 * DAY]]);
+  const before = [copy(2, { a: 40, b: 1 }), copy(3, { a: 1000, b: 1000 })];
+  assert.deepEqual(lost(before, accepted), [{ name: 'b', was: 1000, now: 1 }]);
+  assert.deepEqual(lost([copy(1, { a: 1, b: 900 }), ...before], accepted), [{ name: 'a', was: 40, now: 1 }]);
+  assert.deepEqual(lost([copy(1, { a: 1, b: 900 }), ...before], new Map([['a', NOW - DAY]])), []);
+  const gone = [copy(1, { b: 1 }), copy(2, { a: 5, b: 1 })];
+  assert.deepEqual(lost(gone, new Map([['a', NOW - DAY]])), []);
+  assert.deepEqual(lost([copy(0, { b: 1 }), copy(0.5, { a: 5, b: 1 }), ...gone], new Map([['a', NOW - DAY]])), [{ name: 'a', was: 5, now: null }]);
+});
+
+test('nhắc: tụt quá nửa và bản hỏng xen lẫn bản tốt được in ra mà không thành báo động', () => {
+  const status = {
+    version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
+    invalid: 5, invalidRecent: 2, pruneStopped: null, shrunk: [], dipped: [{ name: 'public.khach', was: 100, now: 40 }], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - DAY).toISOString(), lastFailed: false },
+  };
+  assert.deepEqual(alarms(status, { limits: LIMITS, project: 'cua-hang', now: NOW }), []);
+  const said = reminders(status).join('\n');
+  assert.match(said, /public\.khach.*100.*40/);
+  assert.match(said, /2 bản.*7 ngày/);
+  assert.deepEqual(reminders({ ...status, invalidRecent: 0, dipped: [] }), []);
+  assert.deepEqual(reminders(null), []);
+  assert.match(alarms({ ...status, dipped: undefined }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join(), /không đọc được/);
+});
+
+test('phiếu hỏng: mới thì ngừng dọn; cũ thì không làm kẹt kho, không thay chỗ bản tốt cùng ngày, và cũng không bị bỏ', () => {
+  const k = store();
+  k.pair('tot', NOW - 20 * DAY - 2 * HOUR);
+  k.pair('phieu-hong', NOW - 20 * DAY - HOUR);
+  k.pair('moi', NOW - HOUR);
+  const plan = (name) => planPrune({ snapshots: k.snapshots, arrivals: k.arrivals, keep: { daily: 2, weekly: 1, monthly: 1 }, project: 'cua-hang', now: NOW, broken: new Map([[id(name), 'phiếu không đọc được']]) });
+  const old = plan('phieu-hong');
+  assert.equal(old.stopped, null);
+  assert.deepEqual(old.forget, []);
+  assert.deepEqual(names(old.valid.map((p) => p.data.id)), ['moi', 'tot']);
+  assert.equal(statusOf({ plan: old, project: 'cua-hang', now: NOW, lost: [], dipped: [], disk: {} }).invalid, 1);
+  assert.match(plan('moi').stopped, /phiếu không đọc được/);
+  assert.deepEqual(plan('moi').forget, []);
+});
+
+test('watch in lời nhắc mà vẫn thoát êm, và ghi lời nhắc vào tệp kết quả', async () => {
+  const dir = tmpDir('nhac');
+  const status = {
+    version: 1, project: 'cua-hang', at: new Date(NOW).toISOString(), valid: { count: 1, newestAt: new Date(NOW).toISOString() }, invalid: 1, invalidRecent: 1, pruneStopped: null,
+    shrunk: [], dipped: [], disk: { repository: 1, server: 1 }, drill: { passedAt: new Date(NOW).toISOString(), lastFailed: false },
+  };
+  write(dir, { 'tt.json': status });
+  const out = path.join(dir, 'ra.json');
+  const r = await watch({ config: { release: { backup: LIMITS } }, machine: { project: 'cua-hang', status: path.join(dir, 'tt.json') }, out, now: () => NOW });
+  assert.equal(r.ok, true);
+  assert.match(r.text, /Sao lưu ổn\.[\s\S]*1 bản hỏng.*7 ngày/);
+  const saved = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual([saved.ok, saved.alarms.length, saved.reminders.length], [true, 0, 1]);
+});
+
+test('tệp xác nhận: chép nguyên dòng prune in ra là được; trùng tên lấy giờ mới nhất; giờ tương lai hay dòng sai thì nêu số dòng', () => {
+  const [a, b] = ['2026-12-20T00:00:00.000Z', '2026-12-21T00:00:00.000Z'];
+  const odd = 'riêng."lạ"\nthư mục # x';
+  const text = `\uFEFF# ghi chú\r\n\r\n${acceptLine('public.khach', Date.parse(b))}\r\n${acceptLine('public.khach', Date.parse(a))}\n  ${acceptLine(odd, Date.parse(a))}  \n`;
+  assert.deepEqual(parseAccepted(text, NOW), { accepted: new Map([['public.khach', Date.parse(b)], [odd, Date.parse(a)]]), errors: [] });
+  for (const bad of ['hôm qua "a"', '2999-01-01T00:00:00.000Z "a"', `${a}`, `${a} a`, `${a} "a" "b"`, `${a} ""`, '2026-13-41T00:00:00.000Z "a"']) {
+    const { errors } = parseAccepted(`# x\n${bad}`, NOW);
+    assert.equal(errors.length, 1, bad);
+    assert.match(errors[0], /dòng 2/);
+  }
 });
 
 test('báo động khi thiếu số đo ổ đĩa, hay giờ của bản mới nhất, của lần thử nằm ở tương lai', () => {
   const good = {
     version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
-    invalid: 0, pruneStopped: null, shrunk: [], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
+    invalid: 0, invalidRecent: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 50 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
   };
   const of = (change) => alarms({ ...good, ...change }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join('\n');
   const later = new Date(NOW + 5 * HOUR).toISOString();
@@ -205,7 +287,7 @@ test('báo động khi thiếu số đo ổ đĩa, hay giờ của bản mới n
   assert.match(of({ drill: { passedAt: later, lastFailed: false } }), /khôi phục thử.*tương lai/i);
 });
 
-test('tệp máy phía kho: thư mục cạnh tệp máy thắng tên ổ đĩa ảo; giờ xác nhận tụt dữ liệu phải là giờ đã qua', () => {
+test('tệp máy phía kho: thư mục cạnh tệp máy thắng tên ổ đĩa ảo; một giờ xác nhận chung cho mọi bảng không còn được nhận', () => {
   const dir = tmpDir('phia-kho');
   write(dir, { khoa: 'gia' });
   fs.chmodSync(path.join(dir, 'khoa'), 0o600);
@@ -213,14 +295,13 @@ test('tệp máy phía kho: thư mục cạnh tệp máy thắng tên ổ đĩa 
   assert.equal(read().machine.repositoryPath, 'kho');
   fs.mkdirSync(path.join(dir, 'kho'));
   assert.equal(read().machine.repositoryPath, path.join(dir, 'kho'));
-  assert.deepEqual(read({ shrinkAcceptedAt: '2026-01-02T03:04:05.000Z' }).errors, []);
-  for (const bad of ['hôm qua', '2999-01-01T00:00:00.000Z', '2026']) assert.match(read({ shrinkAcceptedAt: bad }).errors.join(), /shrinkAcceptedAt/);
+  assert.match(read({ shrinkAcceptedAt: '2026-01-02T03:04:05.000Z' }).errors.join(), /shrinkAcceptedAt: trường lạ/);
 });
 
 test('báo động: ngừng sao lưu, chỉ bản hỏng là mới, trạng thái cũ, chưa thử khôi phục, ngừng dọn, tụt dòng, đầy ổ', () => {
   const good = {
     version: 1, project: 'cua-hang', at: new Date(NOW - HOUR).toISOString(), valid: { count: 3, newestAt: new Date(NOW - 5 * HOUR).toISOString() },
-    invalid: 0, pruneStopped: null, shrunk: [], disk: { repository: 40, server: 85 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
+    invalid: 0, invalidRecent: 0, pruneStopped: null, shrunk: [], dipped: [], disk: { repository: 40, server: 85 }, drill: { passedAt: new Date(NOW - 10 * DAY).toISOString(), lastFailed: false },
   };
   const of = (change) => alarms({ ...good, ...change }, { limits: LIMITS, project: 'cua-hang', now: NOW }).join('\n');
   assert.equal(of({}), '');
@@ -234,7 +315,8 @@ test('báo động: ngừng sao lưu, chỉ bản hỏng là mới, trạng thá
     [{ drill: { passedAt: new Date(NOW - 36 * DAY).toISOString(), lastFailed: false } }, /khôi phục thử.*36 ngày/],
     [{ drill: { ...good.drill, lastFailed: true } }, /khôi phục thử gần nhất không đạt/],
     [{ pruneStopped: 'giờ lệch' }, /ngừng dọn.*giờ lệch/],
-    [{ shrunk: ['public.khach'] }, /public\.khach/],
+    [{ shrunk: [{ name: 'public.khach', was: 1000, now: 3 }, { name: 'public.don', was: 7, now: null }] }, /public\.khach \(1000 → 3\), public\.don \(7 → không còn\)/],
+    [{ shrunk: ['public.khach'] }, /không đọc được/],
     [{ disk: { repository: 86, server: 1 } }, /kho.*86%/],
     [{ disk: { repository: 1, server: 99 } }, /máy chủ.*99%/],
     [{ project: 'khac' }, /dự án "khac"/],

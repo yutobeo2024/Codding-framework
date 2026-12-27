@@ -2,11 +2,14 @@
 // Mỗi ca dùng một dự án riêng nên không phụ thuộc nhau. Tách khỏi release-real.test.mjs để hai tệp chạy song song.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { restore } from '../core/lib/release-restore.mjs';
-import { write } from './helpers.mjs';
+import { openStore } from '../core/lib/release-store.mjs';
+import { runFile } from '../core/lib/run.mjs';
+import { tmpDir } from './helpers.mjs';
 import { customers, noDocker, PERSON, SECRETS, startStage, tools } from './release-helpers.mjs';
 
 let stage;
@@ -41,25 +44,69 @@ test('★ không có bảng nào, hay thư mục tệp đang có mà về rỗng
   assert.match(first.text, /tai-len.*chưa có tệp nào/);
 });
 
-test('★ dữ liệu tụt quá nửa: không dọn bản nào tới khi chủ dự án xác nhận ở phía kho', () => {
-  const p = t.project('tut', customers(100), { files: { a: '1', b: '2', c: '3', d: '4', e: '5' } });
+test('★ dữ liệu mất gần hết: không dọn tới khi chủ dự án xác nhận từng tên ở phía kho; ★ mất lần nữa ngay sau đó vẫn báo; tụt quá nửa chỉ nhắc', () => {
+  const p = t.project('tut', `${customers(1000)} create table phien (id int); insert into phien select generate_series(1, 100); create table cau_hinh (id int);`, { files: Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`t${i}`, 'x'])) });
   assert.equal(t.cli('backup', 'tut-may').code, 0);
-  p.sql('delete from khach where id > 40');
-  for (const f of ['a', 'b', 'c']) fs.unlinkSync(path.join(p.folder, f));
+  p.sql('delete from khach where id > 30; delete from phien where id > 40; drop table cau_hinh');
+  for (let i = 1; i < 41; i++) fs.unlinkSync(path.join(p.folder, `t${i}`));
   assert.equal(t.cli('backup', 'tut-may').code, 0);
   const stopped = t.cli('prune', 'tut-kho');
   assert.equal(stopped.code, 1, stopped.text);
-  assert.match(stopped.text, /NGỪNG DỌN.*public\.khach.*thư mục tai-len/);
+  assert.match(stopped.text, /NGỪNG DỌN/);
+  for (const want of [/public\.khach \(1000 → 30\)/, /public\.cau_hinh \(0 → không còn\)/, /thư mục tai-len \(41 → 1\)/, /Nhắc.*public\.phien \(100 → 40\)/]) assert.match(stopped.text, want);
   assert.equal(t.list('tut').length, 4);
-  assert.match(t.watch('tut').text, /tụt quá nửa.*public\.khach/);
+  const watched = t.watch('tut');
+  assert.equal(watched.code, 1);
+  assert.match(watched.text, /mất gần hết.*public\.khach/);
 
-  const [, at] = /"shrinkAcceptedAt": "([^"]+)"/.exec(stopped.text);
-  const file = stage.machine('tut-kho');
-  write(stage.dir, { 'tut-kho.json': { ...JSON.parse(fs.readFileSync(file, 'utf8')), shrinkAcceptedAt: at } });
+  // Chép nguyên văn từng dòng đã in vào đúng tệp đã nêu, bắt đầu từ một dòng.
+  const lines = stopped.text.split('\n').filter((l) => /^\d{4}-\S+Z "/.test(l));
+  assert.equal(lines.length, 3, stopped.text);
+  const file = path.join(stage.dir, 'tut-kho.xac-nhan.txt');
+  assert.ok(stopped.text.includes(file));
+  fs.writeFileSync(file, `${lines.find((l) => l.includes('khach'))}\n`);
+  const half = t.cli('prune', 'tut-kho');
+  assert.equal(half.code, 1, 'xác nhận một bảng không được che bảng khác');
+  assert.doesNotMatch(half.text, /khach/);
+  assert.match(half.text, /cau_hinh/);
+  fs.writeFileSync(file, lines.join('\n'));
   const pruned = t.cli('prune', 'tut-kho');
   assert.equal(pruned.code, 0, pruned.text);
   assert.match(pruned.text, /Đã dọn 2 bản/);
   assert.doesNotMatch(t.watch('tut').text, /khach/);
+
+  p.sql('delete from khach');
+  assert.equal(t.cli('backup', 'tut-may').code, 0);
+  const again = t.cli('prune', 'tut-kho');
+  assert.equal(again.code, 1, 'mất lần nữa sau khi xác nhận');
+  assert.match(again.text, /public\.khach \(30 → 0\)/);
+});
+
+test('dọn xong thì kho nhỏ lại thật, không chỉ bớt tên bản trong danh sách', () => {
+  const p = t.project('nho-lai', customers(3), { files: { a: '1' } });
+  fs.writeFileSync(path.join(p.folder, 'to'), randomBytes(3_000_000));
+  assert.equal(t.cli('backup', 'nho-lai-may').code, 0);
+  fs.unlinkSync(path.join(p.folder, 'to'));
+  assert.equal(t.cli('backup', 'nho-lai-may').code, 0);
+  const size = () => Number(stage.shell('du -sk /kho/data').split(/\s/)[0]);
+  const full = size();
+  assert.match(t.cli('prune', 'nho-lai-kho').text, /Đã dọn 2 bản/);
+  assert.ok(size() < full - 2500, `trước ${full} KB, sau ${size()} KB`);
+});
+
+test('kho là thư mục trên Linux: container chạy bằng chủ của thư mục, nên tệp nó ghi rest-server còn đọc được', async () => {
+  const kho = tmpDir('kho');
+  const { uid, gid } = fs.statSync(kho);
+  const { machine, temp } = (t.project('chu-kho', null), t.input('prune', 'chu-kho-kho'));
+  const store = await openStore({ ...machine, repositoryPath: kho }, temp.secrets, { local: true, platform: 'linux' });
+  const args = store.dumpArgs('x', 'y');
+  const box = args.find((a) => a.startsWith('harness-sl-'));
+  assert.equal(runFile('docker', ['inspect', box, '--format', '{{.Config.User}}']).stdout.trim(), `${uid}:${gid}`);
+  assert.equal(runFile('docker', ['exec', box, 'restic', '--no-cache', 'init']).code, 0);
+  await store.sendJson(['thu'], 'thu.json', {});
+  const made = fs.readdirSync(kho, { recursive: true }).map((f) => fs.statSync(path.join(kho, f)));
+  assert.ok(made.length > 5);
+  assert.ok(made.every((s) => s.uid === uid), 'có tệp thuộc tài khoản khác');
 });
 
 test('phiếu hỏng thì ngừng dọn; phiếu ghi mã của bản khác thì không khôi phục', () => {
@@ -84,6 +131,7 @@ grant select on khach to nhom_q;
 create table phan (id int, ngay date) partition by range (ngay);
 create table phan_1 partition of phan for values from ('2026-01-01') to ('2027-01-01');
 create index on phan (ngay);
+create index on only phan (id);
 insert into phan values (1, '2026-02-02');
 insert into khach values (1, 1, 'trùng');
 create sequence cua_mo_rong; select nextval('cua_mo_rong'), nextval('cua_mo_rong'); alter extension plpgsql add sequence cua_mo_rong;
@@ -97,7 +145,8 @@ test('cơ sở dữ liệu có chỉ mục hỏng, bảng chia phần, sequence 
   assert.match(saved.text, /1 large object/);
   assert.match(t.cli('restore-drill', 'phuc-tap-kho').text, /: ĐẠT/);
 
-  const { files } = t.newestTicket('phuc-tap');
+  const { files, indexes } = t.newestTicket('phuc-tap');
+  assert.equal(indexes, 3, 'hai của bảng mẹ, một của bảng con; không tính chỉ mục hỏng của khach');
   t.forge('phuc-tap', { ticket: { files: { count: 2, dirs: { 'tai-len': { count: 2, bytes: 9e15 } } } } });
   assert.match(t.cli('restore-drill', 'phuc-tap-kho').text, /không đủ chỗ trống/);
   t.forge('phuc-tap', { script: 'mv /sao-luu/files/tai-len/a /tmp/a', ticket: { files } });

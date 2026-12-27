@@ -12,8 +12,11 @@ import { INSIDE, openStore } from './release-store.mjs';
 
 /** Số tệp bộ khung tự thêm cạnh files/: app.dump, roles.sql, harness.json, may-chu.json. */
 const OWN_FILES = 4;
-/** [tạm] Mỗi lần chỉ xếp hàng chờ khóa 3 giây, vì câu lệnh nào tới sau cũng phải chờ theo; cả thảy khoảng 2 phút. */
-const LOCK = { tries: 10, waitMs: 3000, pauseMs: 10_000 };
+/**
+ * [tạm] Mỗi lần chờ khóa phải ngắn hơn 1 giây: chờ tới 1 giây thì Postgres mới soát khóa vòng (deadlock_timeout) rồi hủy bên
+ * vừa soát, có thể là bên nâng cấp. Sao lưu luôn nhả trước lúc đó. Cả thảy khoảng 2 phút.
+ */
+const LOCK = { tries: 20, waitMs: 800, pauseMs: 5000 };
 /** Hết giờ chờ khóa, khóa vòng, bảng hay schema vừa bị xóa: đang nâng cấp, thử lại được. */
 const UPGRADING = ['55P03', '40P01', '42P01', '3F000'];
 
@@ -33,13 +36,14 @@ async function connect(pg, address) {
  * truncate) sau lúc chụp sẽ hiện ra rỗng trong ảnh chụp đó, Postgres không giữ dòng cũ cho nó. lister: kết nối khác để liệt
  * kê bảng, vì câu select đầu tiên trong giao dịch chính đã là chụp.
  */
-async function holdTables(client, lister, { tries, waitMs, pauseMs }) {
+async function holdTables(client, lister, { tries, waitMs, pauseMs, onLocked = null }) {
   for (let n = 1; ; n++) {
     const tables = only(await query(lister, LOCKABLE));
     try {
       await client.query('begin isolation level repeatable read read only');
       await client.query(`set local lock_timeout to ${waitMs}`);
       if (JSON.parse(tables).length) await client.query(lockSql(JSON.parse(tables)));
+      onLocked?.();
       const snapshot = only((await client.query('select pg_export_snapshot()')).rows);
       // Bảng tạo xen giữa hai câu trên thì có trong ảnh chụp mà chưa bị khóa.
       if (only((await client.query(LOCKABLE)).rows) === tables) return snapshot;
@@ -88,7 +92,7 @@ async function countFolders(store, files, last) {
 
 /**
  * pg: thư viện của repo. temp: { secrets, folder(tên) } do người gọi dọn. Các tham số sau now chỉ để test: free(thư mục) → số
- * byte trống; onCounted, onDumped chen vào sau lúc đếm, sau lúc chép.
+ * byte trống; lock.onLocked, onCounted, onDumped chen vào sau lúc khóa, sau lúc đếm, sau lúc chép.
  */
 export async function backup({ root, config, machine, pg, temp, now = () => new Date(), lock = LOCK, free = freeBytes, onCounted = null, onDumped = null }) {
   const { files } = config.release;
