@@ -279,7 +279,7 @@ test('tài khoản bị lọc dòng, bản chép đứt giữa chừng, ổ đĩ
 test('Postgres khôi phục thử: không mạng, có trần RAM, tự tắt khi hết hạn dù không ai dừng nó', async () => {
   // Hết hạn ngay lúc còn đang khởi tạo: khi đó tiến trình số 1 của container dễ nuốt mất tín hiệu tắt.
   await assert.rejects(blankCluster(postgresImage(17), { life: 1 }), /đã tắt/);
-  const { command } = await blankCluster(postgresImage(17), { life: 40 }); // đủ để khởi tạo xong khi ổ đĩa đang bận
+  const { command } = await blankCluster(postgresImage(17), { life: 120 }); // đủ để khởi tạo xong khi ổ đĩa đang bận
   const name = command([])[2];
   const [network, memory] = runFile('docker', ['inspect', name, '--format', '{{.HostConfig.NetworkMode}} {{.HostConfig.Memory}}']).stdout.trim().split(' ');
   assert.equal(network, 'none');

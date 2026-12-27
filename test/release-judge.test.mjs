@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { parseConfig } from '../core/lib/config.mjs';
 import { acceptLine, parseAccepted, readMachine } from '../core/lib/release-config.mjs';
-import { alarms, beforeDrops, pairUp, planPrune, reminders, shrinkage, statusOf } from '../core/lib/release-judge.mjs';
+import { alarms, pairUp, planPrune, reminders, shrinkage, statusOf } from '../core/lib/release-judge.mjs';
 import { watch } from '../core/lib/release-watch.mjs';
 import { CONFIG, tmpDir, write } from './helpers.mjs';
 
@@ -14,7 +14,7 @@ const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const KEEP = { daily: 7, weekly: 4, monthly: 6 };
-const LIMITS = { maxAgeHours: 26, drillDays: 35, maxDownHours: 4, keep: KEEP };
+const LIMITS = { maxAgeHours: 26, drillDays: 35, maxDownHours: 4, keep: { daily: 30, weekly: 4, monthly: 6 } };
 const id = (name) => Buffer.from(name).toString('hex').padEnd(64, '0');
 
 /** Kho giả: mỗi lời gọi thêm một bản, có giờ ghi và giờ tới. */
@@ -218,41 +218,39 @@ test('xác nhận theo từng tên: chỉ che đúng tên đó và chỉ tới g
   assert.deepEqual(lost([copy(0, { b: 1 }), copy(0.5, { a: 5, b: 1 }), ...gone], new Map([['a', NOW - DAY]])), [{ name: 'a', was: 5, now: null }]);
 });
 
-test('★ vừa có lúc gần rỗng rồi đầy lại từ hai bản trở lên thì mất hết vẫn báo; vọt lên đúng một bản thì không', () => {
-  assert.deepEqual(lost([copy(0, { a: 0 }), copy(1, { a: 900 }), copy(2, { a: 1000 }), copy(3, { a: 0 })]), [{ name: 'a', was: 900, now: 0 }]);
-  assert.deepEqual(lost([copy(0, { a: 0 }), copy(1, { a: 900 }), copy(2, { a: 0 })]), []);
+test('★ vừa có lúc gần rỗng rồi đủ lại ba ngày thì mất hết vẫn báo; đủ hai ngày, hay nhiều bản trong một ngày, thì chỉ nhắc', () => {
+  const [now, empty] = [copy(0, { a: 0 }), copy(4, { a: 0 })];
+  assert.deepEqual(lost([now, copy(1, { a: 900 }), copy(2, { a: 1000 }), copy(3, { a: 950 }), empty]), [{ name: 'a', was: 900, now: 0 }]);
+  for (const some of [[copy(1, { a: 900 }), copy(2, { a: 1000 })], [copy(1, { a: 900 }), copy(1.1, { a: 900 }), copy(1.2, { a: 900 })]]) {
+    assert.deepEqual(shrinkage([now, ...some, empty]), { lost: [], dipped: [{ name: 'a', was: some.at(-1) === some[1] ? 1000 : 900, now: 0 }] });
+  }
+  assert.deepEqual(lost([now, copy(1, { a: 900 }), copy(1.1, { a: 0 })]), [], 'kho chưa có đủ ba ngày');
+  assert.deepEqual(lost([now, copy(1, { a: 0 }), copy(1.1, { a: 300 }), copy(2, { a: 0 }), copy(2.1, { a: 300 }), copy(3, { a: 0 }), copy(3.1, { a: 300 }), empty]), [], 'mỗi ngày lấy bản cuối');
 });
 
-test('bản ngay trước mỗi lần tụt quá nửa, hay trước khi mất tên, được giữ riêng 30 ngày', () => {
-  const named = (name, ...rest) => ({ id: id(name), ...copy(...rest) });
-  const copies = [named('nay', 1, { a: 100 }), named('truoc-mat-b', 2, { a: 100, b: 1 }), named('sau', 3, { a: 100, b: 1 }), named('truoc-tut', 4, { a: 201, b: 1 }), named('dung-nua', 5, { a: 400, b: 1 }), named('qua-han', 31, { a: 9000, b: 1 })];
-  assert.deepEqual(names([...beforeDrops(copies, NOW)]), ['truoc-mat-b', 'truoc-tut']);
-  assert.deepEqual([...beforeDrops([named('moi', 0, { a: 0 }), named('it', 1, { a: 19 })], NOW)], [], 'bảng vài dòng thì không');
-});
-
-test('★ mọi lịch: ít dòng, rồi đủ dữ liệu vài ngày, rồi mất hết: 30 ngày sau vẫn còn bản đủ, và đủ từ hai ngày thì báo động ngay', () => {
+test('★ số mặc định: mất kiểu nào, bắt đầu ngày nào, tới ngày thứ 28 vẫn còn bản đủ; từng đủ ba ngày rồi mất hết thì báo động ngay', () => {
+  const full = (n) => Array(n).fill(1000);
+  const cases = [
+    ...[1, 2, 3, 6].map((n) => [`rỗng, đủ ${n} ngày, mất hết`, [0, ...full(n)], () => 0, n >= 3]),
+    ['mất qua hai bản', full(20), (i) => (i ? 30 : 520), false],
+    ['mỗi ngày còn một nửa', full(20), (i) => Math.floor(500 / 2 ** i), false],
+  ];
   for (let start = 0; start < 31; start += 3) {
-    for (const [full, confirmed] of [1, 2, 3, 5, 6, 7, 10].flatMap((n) => [[n, false], [n, true]])) {
-      const early = confirmed ? [1000, 1000, 1000, 0] : [0];
-      const rows = [...early, ...Array(full).fill(1001), ...Array(29).fill(0)];
-      const accepted = new Map();
+    for (const [name, early, tail, atOnce] of cases) {
+      const rows = [...early, ...Array.from({ length: 29 }, (_, i) => tail(i))];
       let kept = [];
       let alarm = null;
       rows.forEach((n, day) => {
         const time = NOW + (start + day) * DAY;
-        if (confirmed && day === early.length - 1) accepted.set('a', time);
         kept.push({ name: `n${day}`, id: id(`n${day}`), arrived: time, content: { tables: { a: { rows: String(n) } }, files: { dirs: {} } } });
+        if (shrinkage(kept.toReversed()).lost.length) { alarm ??= day; return; }
         const k = store();
         for (const c of kept) k.pair(c.name, c.arrived - 1000);
-        const copies = kept.toReversed();
-        const spare = beforeDrops(copies, time);
-        if (shrinkage(copies, accepted).lost.length) { alarm ??= day; return; }
-        const { forget } = planPrune({ snapshots: k.snapshots, arrivals: k.arrivals, keep: KEEP, project: 'cua-hang', now: time, spare });
+        const { forget } = planPrune({ snapshots: k.snapshots, arrivals: k.arrivals, keep: LIMITS.keep, project: 'cua-hang', now: time });
         kept = kept.filter((c) => !forget.includes(c.id));
       });
-      const where = `bắt đầu ${start}, đủ ${full} ngày, ${confirmed ? 'đã xác nhận' : 'app mới'}`;
-      assert.ok(kept.some((c) => c.content.tables.a.rows === '1001'), `mất hết bản tốt: ${where}`);
-      if (full >= 2) assert.equal(alarm, early.length + full, `không báo ngay: ${where}`);
+      assert.ok(kept.some((c) => c.content.tables.a.rows === '1000'), `mất hết bản đủ: ${name}, bắt đầu ${start}`);
+      if (atOnce) assert.equal(alarm, early.length, `không báo ngay: ${name}, bắt đầu ${start}`);
     }
   }
 });

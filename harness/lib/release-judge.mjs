@@ -7,8 +7,8 @@ const DAY = 24 * HOUR;
 const MAX_SKEW = HOUR;
 /** [tạm] Bản hỏng và kết quả thử cũ nằm lại bao lâu, để người còn xem được. */
 const LINGER = 7 * DAY;
-/** [tạm] Bản ngay trước một lần dữ liệu tụt mạnh được giữ thêm bao lâu, ngoài số trong keep. */
-const SPARE = 30 * DAY;
+/** [tạm] Mốc phụ khi trong 7 ngày có bản gần rỗng: dữ liệu phải đủ ở chừng này ngày liền trước. Ít hơn thì bảng tạm hay đầy rồi xóa bị báo sai. */
+const FULL_DAYS = 3;
 /** [tạm] Còn dưới 1/20 của một mốc từ 20 trở lên là mất gần hết. Dưới 20 thì bảng cấu hình vài dòng cũng thành báo động. */
 const NEARLY_ALL = 20;
 const MIN_BASE = 20;
@@ -80,10 +80,9 @@ function keptIds(valid, keep) {
  * broken: Map(mã bản dữ liệu → vì sao phiếu của nó không dùng được). Các cặp đó không phải bản hợp lệ, nên không thay chỗ bản
  * tốt nào; cũng không bao giờ bị bỏ, vì có thể chỉ là một lần đọc hỏng. Mới tới trong 7 ngày thì ngừng dọn để người xem;
  * cũ hơn thì thôi, kẻo một phiếu hỏng làm kẹt kho mãi.
- * spare: mã các bản dữ liệu giữ thêm ngoài số trong keep, lấy từ beforeDrops.
  * Trả { stopped, forget, valid, broken, invalid, drills, arrivals }. stopped khác null thì forget rỗng.
  */
-export function planPrune({ snapshots, arrivals, keep, project, now, broken = new Map(), spare = new Set() }) {
+export function planPrune({ snapshots, arrivals, keep, project, now, broken = new Map() }) {
   const { own, valid, ...rest } = pairUp(snapshots, project, arrivals);
   const isBroken = (p) => broken.has(p.data.id);
   const sorted = { ...rest, valid: valid.filter((p) => !isBroken(p)), broken: valid.filter(isBroken), arrivals };
@@ -94,7 +93,7 @@ export function planPrune({ snapshots, arrivals, keep, project, now, broken = ne
   const stale = (s) => now - arrivals.get(s.id) > LINGER;
   const spared = new Set([sorted.drills[0], sorted.drills.find((s) => has(s, TAGS.passed))]);
   const forget = [
-    ...sorted.valid.filter((p) => !kept.has(p.data.id) && !spare.has(p.data.id)).flatMap((p) => [p.data, p.ticket]),
+    ...sorted.valid.filter((p) => !kept.has(p.data.id)).flatMap((p) => [p.data, p.ticket]),
     ...sorted.invalid.filter(stale),
     ...sorted.drills.filter((s) => stale(s) && !spared.has(s)),
   ].map((s) => s.id);
@@ -107,25 +106,21 @@ const sizes = ({ tables, files }) => new Map([
   ...Object.entries(files?.dirs ?? {}).map(([name, { count }]) => [`thư mục ${name}`, count]),
 ]);
 
-/**
- * Mã các bản ngay trước một lần tụt quá nửa (từ 20 trở lên) hoặc trước khi mất một tên, tới kho trong 30 ngày qua. Giữ thêm chúng
- * để lần mất chỉ bị nhắc, chưa thành báo động, vẫn còn bản đủ mà lấy lại. copies: [{ id, arrived, content }], mới nhất trước.
- */
-export function beforeDrops(copies, now) {
-  const all = copies.map((c) => ({ ...c, sizes: sizes(c.content) }));
-  const dropped = (older, newer) => [...older.sizes].some(([name, n]) => !newer.sizes.has(name) || (n >= MIN_BASE && newer.sizes.get(name) * 2 < n));
-  return new Set(all.filter((c, i) => i > 0 && now - c.arrived <= SPARE && dropped(c, all[i - 1])).map((c) => c.id));
-}
-
 /** Các số đếm để so với points[i]: mọi bản trong 7 ngày trước nó; không có bản nào thì bản liền trước. */
 const before = (points, i) => {
   const week = points.slice(i + 1).filter((p) => points[i].arrived - p.arrived <= LINGER);
   return (week.length ? week : points.slice(i + 1, i + 2)).map((p) => p.n);
 };
-/** Mốc của points[i]: lúc ít nhất trong 7 ngày, hoặc của hai bản liền trước nếu cao hơn; -Infinity khi chưa có bản nào trước đó. */
+/** Số đếm ở bản cuối của mỗi ngày trong FULL_DAYS ngày có sao lưu gần nhất, trước ngày của points[i]. */
+const fullDays = (points, i) => {
+  const dayOf = (p) => BUCKETS.daily(p.arrived);
+  return points.slice(i + 1).filter((p, k) => dayOf(p) !== dayOf(points[i + k])).slice(0, FULL_DAYS).map((p) => p.n);
+};
+/** Mốc của points[i]: lúc ít nhất trong 7 ngày, hoặc của ba ngày liền trước nếu cao hơn; -Infinity khi chưa có bản nào trước đó. */
 const baseOf = (points, i) => {
-  const lastTwo = points.slice(i + 1, i + 3).map((p) => p.n);
-  return lastTwo.length ? Math.max(Math.min(...before(points, i)), Math.min(...lastTwo)) : -Infinity;
+  if (i + 1 === points.length) return -Infinity;
+  const days = fullDays(points, i);
+  return Math.max(Math.min(...before(points, i)), days.length === FULL_DAYS ? Math.min(...days) : -Infinity);
 };
 const nearlyGone = (n, base) => base >= MIN_BASE && n * NEARLY_ALL < base;
 
@@ -133,7 +128,7 @@ const nearlyGone = (n, base) => base >= MIN_BASE && n * NEARLY_ALL < base;
  * Chỗ nào mất dữ liệu. copies: [{ arrived, content: phiếu }], mới nhất trước. accepted: Map(tên → giờ chủ dự án đã xác nhận);
  * với tên đó chỉ so các bản tới từ giờ ấy trở đi. Trả hai danh sách { name, was, now }, now null là không còn trong phiếu:
  * - lost, ngừng dọn: từng có lúc còn dưới 1/20 của mốc (baseOf) mà nay chưa về lại, hoặc nay không còn tên trong phiếu. So với lúc
- *   ÍT nhất để hàng đợi vọt lên rồi hết không bị báo; thêm mốc hai bản liền trước vì một bản gần rỗng trong tuần (app mới mở, vừa
+ *   ÍT nhất để hàng đợi vọt lên rồi hết không bị báo; thêm mốc ba ngày liền trước vì một bản gần rỗng trong tuần (app mới mở, vừa
  *   xóa có xác nhận) kéo mốc 7 ngày xuống gần 0. Không tự hết theo ngày: máy chủ cứ gửi bản thiếu đều đặn thì không thể thành
  *   bình thường.
  * - dipped, chỉ nhắc: nay còn dưới nửa lúc NHIỀU nhất trong 7 ngày.

@@ -72,8 +72,7 @@ test('★ dữ liệu mất gần hết: không dọn tới khi chủ dự án x
   fs.writeFileSync(file, lines.join('\n'));
   const pruned = t.cli('prune', 'tut-kho');
   assert.equal(pruned.code, 0, pruned.text);
-  assert.match(pruned.text, /Đã dọn 0 bản/);
-  assert.equal(t.list('tut').length, 4, 'xác nhận rồi vẫn giữ bản ngay trước lúc mất');
+  assert.match(pruned.text, /Đã dọn 2 bản/);
   assert.doesNotMatch(t.watch('tut').text, /khach/);
 
   p.sql('delete from khach');

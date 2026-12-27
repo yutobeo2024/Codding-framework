@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { acceptFile, acceptLine, parseAccepted } from './release-config.mjs';
 import { ReleaseError } from './release-errors.mjs';
-import { alarms, beforeDrops, pairUp, planPrune, reminders, sayChanges, shrinkage, statusOf } from './release-judge.mjs';
+import { alarms, pairUp, planPrune, reminders, sayChanges, shrinkage, statusOf } from './release-judge.mjs';
 import { openStore } from './release-store.mjs';
 
 /** Ghi sang tệp cạnh nó rồi đổi tên: watch đọc đúng lúc đang ghi cũng không thấy tệp dở. */
@@ -19,7 +19,7 @@ async function readTickets(store, pairs) {
   const copies = [];
   const broken = new Map();
   for (const pair of pairs) {
-    try { copies.push({ id: pair.data.id, arrived: pair.arrived, content: await store.readTicket(pair) }); } catch (e) {
+    try { copies.push({ arrived: pair.arrived, content: await store.readTicket(pair) }); } catch (e) {
       if (!(e instanceof ReleaseError)) throw e;
       broken.set(pair.data.id, e.message);
     }
@@ -45,7 +45,7 @@ export async function prune({ config, machine, temp, now = Date.now }) {
   const { times, diskPercent } = await store.arrivals();
   const at = now();
   const { copies, broken } = await readTickets(store, pairUp(snapshots, project, times).valid);
-  const plan = planPrune({ snapshots, arrivals: times, keep: config.release.backup.keep, project, now: at, broken, spare: beforeDrops(copies, at) });
+  const plan = planPrune({ snapshots, arrivals: times, keep: config.release.backup.keep, project, now: at, broken });
   const { lost, dipped } = shrinkage(copies, accepted);
   if (lost.length) Object.assign(plan, { stopped: plan.stopped ?? `dữ liệu mất gần hết hoặc biến mất ở ${lost.length} chỗ`, forget: [] });
   await store.forget(plan.forget);

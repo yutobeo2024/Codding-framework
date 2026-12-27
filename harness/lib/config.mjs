@@ -132,7 +132,8 @@ const BACKUP = {
   keep: [isObj, '{ daily, weekly, monthly }'],
 };
 const KEEP = { daily: [isPositive, 'số bản, nguyên dương'], weekly: [isPositive, 'số bản, nguyên dương'], monthly: [isPositive, 'số bản, nguyên dương'] };
-export const DEFAULT_BACKUP = { maxAgeHours: 26, drillDays: 35, maxDownHours: 4, keep: { daily: 7, weekly: 4, monthly: 6 } };
+/** 30 bản ngày: mất dữ liệu kiểu nào, kể cả mất dần mà không thành báo động, cũng còn gần 30 ngày để thấy và lấy lại. */
+export const DEFAULT_BACKUP = { maxAgeHours: 26, drillDays: 35, maxDownHours: 4, keep: { daily: 30, weekly: 4, monthly: 6 } };
 
 function checkRelease({ release }, errors) {
   const at = `${CONFIG_FILE}.release`;
