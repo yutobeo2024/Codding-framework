@@ -65,6 +65,7 @@ test('lời lỗi: dịch lỗi đã biết, lỗi lạ chỉ còn mã thoát; k
   }
   assert.match(explain('docker', { missing: true }), /chưa có Docker/);
   assert.match(explain('restic', { code: null, stderr: '', timedOut: true }), /quá giờ/);
+  assert.match(explain('restic', { code: null, stderr: 'connect: connection refused, retrying', timedOut: true }), /không nối được/);
   const e = Object.assign(new Error(`password ${SECRET}`), { code: '28P01', detail: row });
   assert.match(explainPg(e), /sai tên đăng nhập/);
   assert.equal(explainPg(Object.assign(new Error(row), { code: 'XX999' })), 'cơ sở dữ liệu báo lỗi mã XX999');

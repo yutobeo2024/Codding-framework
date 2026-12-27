@@ -29,11 +29,11 @@ const KNOWN = [
 /** tool: tên công cụ. result: { code, stderr, missing, timedOut }. */
 export function explain(tool, { code = null, stderr = '', missing = false, timedOut = false }) {
   if (missing) return 'máy này chưa có Docker';
-  if (timedOut) return `${tool}: quá giờ, đã dừng`;
   for (const [pattern, say] of KNOWN) {
     const m = pattern.exec(stderr);
     if (m) return `${tool}: ${say(m)}`;
   }
+  if (timedOut) return `${tool}: quá giờ, đã dừng`;
   return `${tool}: hỏng, mã thoát ${code}. Lời gốc không in ra vì có thể chứa dữ liệu khách hoặc mật khẩu`;
 }
 

@@ -14,6 +14,7 @@ import { chooseEvidence, evidenceNotes, resultDir, sampleTask, specs, tsconfigAd
 import { HEAVY_DIRS, chooseHeavy, heavyNotes, rebuiltPaths, reportAdvice, reviewNotes, setupDir } from './heavy.mjs';
 import { claudeBlock, mergeJson, printJson, putBlock, putIgnore, putReleaseAge, subtractJson } from './merge.mjs';
 import { digest, forBranch, harnessState, hasHarnessFiles, recordedWorkflow, unsavedHarness, workflowPath, workflowState } from './ownership.mjs';
+import { releaseNotes } from './release.mjs';
 
 export const RECORD = RECORD_FILE;
 export const SETTINGS = '.claude/settings.json';
@@ -254,6 +255,7 @@ export async function planInstall(root, kit) {
   const common = { config: plan.config, upgradeFrom: record, addDev: ADD_DEV[facts.manager.name] };
   plan.notes.push(...evidenceNotes({ ...common, evidence: kit.evidence, reason: evidence.reason }));
   plan.notes.push(...heavyNotes({ ...common, root, facts, heavy: kit.heavy, reason: heavy.reason }));
+  plan.notes.push(...releaseNotes({ facts, config: plan.config }));
   plan.notes.push(...reviewNotes(plan.config));
   pnpmOps(root, facts, plan);
   plan.ops.push(...kit.gitHookOperations(root).map((o) => fileOp(root, o.path, o.content, 'chạy check --fast --staged trước khi commit', o.executable)));

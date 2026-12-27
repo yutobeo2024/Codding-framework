@@ -541,6 +541,9 @@ Thoát 1 khi: không đọc được tệp trạng thái; tệp cũ quá `maxAge
 - **`restore-drill`:** Postgres trong container không có mạng, có trần RAM, không gắn ổ đĩa của máy. Thiếu chỗ trống thì dừng trước khi làm. Xong hay hỏng đều tắt container, dữ liệu mất theo.
 - **`restore`:** lấy code của chính nó và `harness.json` từ `origin/<nhánh chính>` ra một thư mục sạch. Tạo `<tên cũ>_kp_<giờ>`, không bao giờ đè hay xóa cơ sở dữ liệu có sẵn; hỏng giữa chừng thì cái mới cũng để nguyên và nêu tên. Tệp vào `<filesRoot>/khoi-phuc-<giờ>/`. Khớp phiếu thì mới hỏi đổi chỗ: đổi tên cái đang có thành `<tên>_cu_<giờ>` và cái mới thành tên cũ, trong một giao dịch. App còn đang nối thì Postgres từ chối; tắt app rồi gõ lại. Tệp thì chủ dự án tự chuyển. `--backup <mã>` để chọn bản khác bản mới nhất.
 
+### Docker
+Công cụ Postgres (cùng số bản với máy nguồn) và restic chạy bằng ảnh ghim theo digest trong `core/lib/release-docker.mjs`; máy chưa có thì Docker tự tải lần đầu. Mỗi việc bật mỗi công cụ một container `harness-sl-<mã>` rồi gọi mọi lệnh trong đó, xong hay hỏng đều dừng. Địa chỉ trỏ về chính máy này thì Linux dùng mạng của máy, Windows và macOS đi qua `host.docker.internal`. `test/release-real.test.mjs` cần Docker, không có là đỏ.
+
 ### Không được in
 Khóa, địa chỉ kho, địa chỉ cơ sở dữ liệu, nội dung dòng. Lời lỗi của `pg_dump`, `pg_restore`, `psql`, `restic`, `docker` có thể chứa cả ba, nên không in lại: chỉ dịch các lỗi đã biết sang câu của bộ khung, lỗi lạ thì in tên công cụ và mã thoát. Bí mật tới container bằng tệp gắn chỉ đọc, không qua tham số lệnh hay biến môi trường.
 

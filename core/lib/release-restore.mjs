@@ -49,7 +49,7 @@ async function blankCluster(image) {
 }
 
 async function checkRoom(cluster, bytes) {
-  const line = (await mustDocker('docker', cluster.command(['df', '-Pk', '/var/lib/postgresql/data']))).trim().split('\n').at(-1).split(/\s+/);
+  const line = (await mustDocker('docker', cluster.command(['sh', '-c', 'df -Pk "$PGDATA"']))).trim().split('\n').at(-1).split(/\s+/);
   if (Number(line[3]) * 1024 < Number(bytes) * DRILL_ROOM) throw new ReleaseError(`không đủ chỗ trống để khôi phục thử, cần ${DRILL_ROOM} lần cỡ cơ sở dữ liệu`);
 }
 
