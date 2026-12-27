@@ -60,7 +60,7 @@ export function readMachine(file, task, root) {
 
   const base = path.dirname(path.resolve(file));
   const abs = (p) => path.resolve(base, p);
-  const machine = { ...raw, filesRoot: root, workDir: os.tmpdir() };
+  const machine = { ...raw, file: path.resolve(file), filesRoot: root, workDir: os.tmpdir() };
   for (const f of [...SECRET_FILES, ...FOLDERS]) if (raw[f]) machine[f] = abs(raw[f]);
   if (raw.status && !isWeb) machine.status = abs(raw.status);
   if (raw.repositoryPath && !isVolume(raw.repositoryPath)) machine.repositoryPath = abs(raw.repositoryPath);
